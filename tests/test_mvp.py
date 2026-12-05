@@ -149,3 +149,33 @@ def test_previous_conditions_kept():
     second = interpret("식재는 136㎡면 좋겠어요", previous=first, use_llm=False)["requirements"]
     assert second["shelters"]["value"] == 2 and second["shelters"]["priority"] == "필수"
     assert second["planting_m2"]["value"] == 136
+
+
+# ---------- 설문 실제 응답 유형 (사업화 전략 4쪽: R040, R051, R119, R125~R131) ----------
+SURVEY_CASES = [
+    ("여름철에 그늘이 있고 큰 나무가 있으면 좋겠어요", {"그늘", "수목·경관"}),            # R051
+    ("높낮이가 있는 공간이면 좋겠어요", {"높낮이·지형"}),                                 # R119
+    ("고령자와 어린이가 함께 이용할 수 있는 공간이었으면 해요", {"연령·접근성"}),          # R125
+    ("반려견 산책로와 야간 조명이 필요해요", {"반려동물", "조명·안전"}),                  # R128
+    ("조명 밝기가 균일했으면 좋겠어요", {"조명·안전"}),                                   # R129
+    ("그늘 벤치와 반려견 활동 구역이 있었으면 해요", {"그늘", "반려동물"}),               # R130
+    ("겨울철에도 유지관리가 쉬웠으면 해요", {"유지관리"}),                                # R131
+]
+
+
+@pytest.mark.parametrize("text,cats", SURVEY_CASES)
+def test_survey_requests_go_to_review(text, cats):
+    out = interpret(text, use_llm=False)
+    got = {o["category"] for o in out["requirements"]["other_requests"]}
+    assert cats <= got
+    assert out["requirements"]["shelters"]["value"] is None      # 수치를 지어내지 않음
+
+
+def test_long_track_is_infeasible_and_asks():                        # R040
+    out = interpret("약 50m 직선 주로가 있으면 좋겠어요", use_llm=False)
+    assert out["notices"] and "50m" in out["notices"][0]
+    assert out["follow_up"] is not None
+
+
+def test_short_length_has_no_notice():
+    assert interpret("쉼터 사이 길이 10m 정도면 좋겠어요", use_llm=False)["notices"] == []

@@ -22,9 +22,21 @@
     result: null, abShow: 'A', chosen: null, reason: '',
     edit: { selected: null, preview: null, error: null },
     review: { items: null, log: [], approved: null },
+    confirmLog: [], votes: [],
   });
 
   let S = (() => { try { return { ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return fresh(); } })();
+  const SRC = { claude: 'AI 해석', rules: '규칙 해석', user: '직접 입력' };
+  const VOTES = [
+    { k: 'A', label: 'A안 선호' }, { k: 'B', label: 'B안 선호' },
+    { k: 'more', label: '추가 정보 필요' }, { k: 'none', label: '둘 다 비선호' },
+  ];
+  // 사업화 전략 4쪽: 같은 가상 부지의 A(쉼터 2곳·132㎡) / B(쉼터 1곳·136㎡) 도면에 대한 사전 설문 136명
+  const SURVEY = { n: 136, A: 75, B: 24, more: 32, none: 5 };
+  const surveyMatches = (R) => R && R.plans.length === 2
+    && R.plans[0].layout.shelter_count === 2 && R.plans[0].layout.planting_m2 === 132
+    && R.plans[1].layout.shelter_count === 1 && R.plans[1].layout.planting_m2 === 136;
+  const logConfirm = (what) => S.confirmLog.push({ what, who: ROLES[S.role], at: now() });
   let SITE = null, STATUSES = [], busy = false, modal = null, listening = false;
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
   const now = () => new Date().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -80,13 +92,19 @@
     '산책로는 그대로 두고 그늘 쉼터를 두 곳 만들어 주세요.',
     '저는 쉼터 1곳이면 되는데 옆집은 쉼터 2곳을 원해요. 밤에 어두워서 조명도 있었으면 해요.',
   ];
+  // 설문 서술형 응답 요지 (R040, R128, R131)
+  const SURVEY_EXAMPLES = [
+    '약 50m 직선 주로가 있으면 좋겠어요.',
+    '반려견 산책로와 야간 조명이 필요해요. 쉼터는 한 곳이면 돼요.',
+    '고령자와 어린이가 같이 쓰는 공간이고, 겨울철에도 유지관리가 쉬웠으면 해요.',
+  ];
 
   function renderListen() {
     const r = S.req || blankReq();
     const msgs = S.messages.map((m, i) => {
       if (m.who === 'me') return `<div class="msg me"><div class="bubble">${esc(m.text)}</div></div>`;
       const fu = m.followUp && !m.answered && i === S.messages.length - 1 ? m.followUp : null;
-      return `<div class="msg ai"><div class="bubble">
+      return `<div class="msg ai ${m.notice ? 'notice' : ''}"><div class="bubble">
           <div class="${m.followUp ? 'q' : ''}">${esc(m.text)}</div>
           ${m.read ? `<div class="read">${m.read.map((x) => `<span class="tag ${x.kind}">${esc(x.label)}</span>`).join('')}</div>` : ''}
         </div></div>
@@ -116,7 +134,8 @@
           <p>평소 말투로 적으면 쉼터 수와 식재 면적을 조건으로 옮겨요.</p>
         </div>
         <div class="chat-body">
-          ${S.messages.length ? '' : `<div class="examples"><span class="label">예시 문장</span>${EXAMPLES.map((t) => `<button data-action="example" data-text="${esc(t)}">${esc(t)}</button>`).join('')}</div>`}
+          ${S.messages.length ? '' : `<div class="examples"><span class="label">예시 문장</span>${EXAMPLES.map((t) => `<button data-action="example" data-text="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+          <div class="examples"><span class="label">설문 응답 136건에서 나온 요청 (요지)</span>${SURVEY_EXAMPLES.map((t) => `<button data-action="example" data-text="${esc(t)}">${esc(t)}</button>`).join('')}</div>`}
           <div class="chat-log">${msgs}
             ${busy ? '<div class="msg ai"><div class="bubble"><span class="typing">해석 중…</span></div></div>' : ''}
           </div>
@@ -160,7 +179,7 @@
           <div class="cond">
             <div class="cond-top"><span class="cond-label">그 밖의 요청</span><span class="small muted">${r.other_requests.length}건 · 시공 전 검토로</span></div>
             ${r.other_requests.length ? `<div class="others">${r.other_requests.map((o, i) => `<div class="other"><span class="cat">${esc(o.category)}</span><span style="flex:1">${esc(o.text)}</span><button class="del" data-action="other-del" data-i="${i}" aria-label="${esc(o.category)} 요청 빼기">빼기</button></div>`).join('')}</div>`
-              : '<div class="evidence">조명, 배수, 높낮이처럼 배치 계산 밖의 요청</div>'}
+              : '<div class="evidence">조명, 배수, 높낮이, 반려동물, 유지관리처럼 배치 계산 밖의 요청</div>'}
           </div>
         </div>
         <button class="btn primary big" data-action="solve" ${canSolve && !busy ? '' : 'disabled'}>배치 계산</button>
@@ -195,7 +214,7 @@
     return out;
   }
 
-  function invalidate() { S.result = null; S.chosen = null; S.edit = { selected: null, preview: null, error: null }; S.review = { items: null, log: [], approved: null }; }
+  function invalidate() { S.votes = []; S.result = null; S.chosen = null; S.edit = { selected: null, preview: null, error: null }; S.review = { items: null, log: [], approved: null }; }
 
   async function send(text) {
     text = (text || '').trim();
@@ -215,6 +234,8 @@
       invalidate();
       const fu = nextFollowUp();
       S.messages.push({ who: 'ai', text: '이렇게 받아 적었어요.', read: readPills(S.req) });
+      for (const n of res.notices || []) S.messages.push({ who: 'ai', text: n, notice: true });
+      logConfirm(`요청 해석 (${SRC[res.source] || res.source}): “${text}” → ${condText(S.req)}`);
       if (fu) S.messages.push({ who: 'ai', text: fu.text, followUp: fu });
       else S.messages.push({ who: 'ai', text: '조건이 다 모였어요. 확인하고 배치 계산을 눌러 주세요.' });
     } catch (e) {
@@ -238,6 +259,7 @@
       S.src[field] = 'user';
     }
     S.req.question = null;
+    logConfirm(`되물음 답변: ${label}`);
     invalidate();
     const fu = nextFollowUp();
     if (fu) S.messages.push({ who: 'ai', text: fu.text, followUp: fu });
@@ -253,7 +275,9 @@
         shelters: { value: r.shelters.value, priority: priOf(r.shelters) },
         planting_m2: { value: r.planting_m2.value, priority: priOf(r.planting_m2) },
       });
-      S.chosen = null; S.abShow = 'A'; S.step = 2;
+      S.chosen = null; S.abShow = 'A'; S.step = 2; S.votes = [];
+      const srcOf = (f) => SRC[S.src[f]] || '—';
+      logConfirm(`조건 확인 후 배치 계산: ${condText(r)} (쉼터 ${srcOf('shelters')}, 식재 ${S.plantingOpen && r.planting_m2.value == null ? '기준 없음' : srcOf('planting_m2')})`);
       S.edit = { selected: null, preview: null, error: null };
     } catch (e) {
       alertBox('계산 서버에 연결하지 못했어요. 서버가 켜져 있는지 확인해 주세요.');
@@ -297,6 +321,7 @@
     </div>
     ${R.plans.length > 1 ? `<div class="ab-toggle seg" role="group" aria-label="안 전환">${R.plans.map((p) => `<button data-action="ab" data-key="${p.key}" aria-pressed="${S.abShow === p.key}">${p.key}안</button>`).join('')}</div>` : ''}
     <div class="plans" data-show="${S.abShow}">${plans}</div>
+    ${R.plans.length > 1 ? renderVotes(R) : ''}
     <div class="below">
       <section class="card">
         <h2>쉼터 수별 최대 식재 면적</h2>
@@ -319,6 +344,43 @@
       </section>
     </div>
     ${S.chosen ? renderEditPanel() : ''}`;
+  }
+
+  function voteCounts() {
+    const c = { A: 0, B: 0, more: 0, none: 0 };
+    for (const v of S.votes) c[v.k] += 1;
+    return c;
+  }
+  const pct = (n, d) => (d ? `${((n / d) * 100).toFixed(1)}%` : '—');
+
+  function renderVotes(R) {
+    const c = voteCounts(), n = S.votes.length, sv = surveyMatches(R);
+    const rows = VOTES.map((o) => `<tr><th scope="row">${o.label}</th>
+        <td class="bar-cell"><span class="bar"><i style="width:${n ? (c[o.k] / n) * 100 : 0}%"></i></span><b>${c[o.k]}</b><span class="muted">${pct(c[o.k], n)}</span></td>
+        ${sv ? `<td><b>${SURVEY[o.k]}</b><span class="muted">${pct(SURVEY[o.k], SURVEY.n)}</span></td>` : ''}</tr>`).join('');
+    const comments = S.votes.filter((v) => v.comment).slice(-4).reverse();
+    return `<section class="card votes" aria-label="주민 선호 집계">
+      <div class="votes-head">
+        <div><h2>주민 선호 집계</h2><p class="sub">입주민 무료 참여. 집계는 참고 자료이며 법정 의결이 아님.</p></div>
+        <span class="small muted">이번 집계 ${n}명</span>
+      </div>
+      <div class="votes-grid">
+        <form class="vote-form" data-form="vote">
+          <label for="voteComment" class="field">한 줄 의견 <span class="small muted">선택</span></label>
+          <input id="voteComment" autocomplete="off" maxlength="80" placeholder="예: 그늘이 더 중요해요">
+          <div class="vote-btns">${VOTES.map((o) => `<button type="button" class="btn" data-action="vote" data-k="${o.k}">${o.label}</button>`).join('')}</div>
+          <p class="small muted" style="margin:0">${ROLES[S.role]} 이름으로 기록${S.role === 'resident' ? '' : ' (입주민 의견 대리 입력)'}</p>
+        </form>
+        <div>
+          <table class="vote-table">
+            <thead><tr><th></th><th>이번 집계</th>${sv ? `<th>사전 설문 ${SURVEY.n}명</th>` : ''}</tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+          ${sv ? '<p class="small muted" style="margin:8px 0 0">사전 설문: 같은 가상 부지의 A·B 도면을 보여 주고 받은 응답</p>' : ''}
+          ${comments.length ? `<ul class="vote-comments">${comments.map((v) => `<li><span class="muted">${esc(VOTES.find((o) => o.k === v.k).label)}</span> ${esc(v.comment)}</li>`).join('')}</ul>` : ''}
+        </div>
+      </div>
+    </section>`;
   }
 
   function cellMap(l) {
@@ -467,6 +529,7 @@
             <dt>조건 변경</dt><dd>${esc(C.consentReason || '없음')}</dd>
             <dt>고친 내용</dt><dd>${esc(C.edits.join(' · ') || '없음')}</dd>
             <dt>선택 이유</dt><dd>${esc(S.reason || '기록 없음')}</dd>
+            <dt>주민 선호</dt><dd>${S.votes.length ? `${S.votes.length}명 · ${VOTES.map((o) => `${o.label.replace(' 선호', '')} ${voteCounts()[o.k]}`).join(' · ')}` : '집계 없음'}</dd>
             <dt>원래 요청</dt><dd>${original.map((t) => `“${esc(t)}”`).join('<br>') || '직접 입력'}</dd>
           </dl>
         </div>
@@ -480,10 +543,11 @@
         <button class="btn primary big" data-action="approve" ${S.role === 'pro' && judged === Rv.items.length && !Rv.approved ? '' : 'disabled'}>${Rv.approved ? '시공 승인 기록됨' : '시공 승인 기록'}</button>
         ${S.role === 'pro' ? (judged < Rv.items.length ? `<p class="small muted" style="margin:-6px 0 0;text-align:center">모든 항목에 판단을 적어야 기록 가능 (${judged}/${Rv.items.length})</p>` : '') : '<p class="small muted" style="margin:-6px 0 0;text-align:center">시공 승인은 설계·시공 담당만 기록</p>'}
         <div class="no-print exports">
-          <button class="btn" data-action="download-md">요약 MD</button>
+          <button class="btn" data-action="download-md">보고서 MD</button>
           <button class="btn" data-action="download-json">데이터 JSON</button>
           <button class="btn" data-action="print">인쇄</button>
         </div>
+        <p class="scope-note">전문 설계, 현장 안전 판정, 법적 시공 승인을 대신하지 않음. 실측·정식 설계도·구조 검토·공사는 제외 범위.</p>
       </aside>
     </div>`;
     if (opts.sideOnly) {
@@ -497,22 +561,55 @@
   }
 
   function summaryMarkdown() {
-    const C = S.chosen, L = C.layout, r = S.req || blankReq();
+    const C = S.chosen, L = C.layout, r = S.req || blankReq(), R = S.result;
+    const cell = (t) => String(t ?? '—').replace(/\|/g, '/').replace(/\n/g, ' ');
+    const condRow = (f, lab, unit) => {
+      const e = r[f];
+      const v = e.value != null ? `${e.value}${unit} 이상` : f === 'planting_m2' && S.plantingOpen ? '기준 없음 (최대로)' : '미정';
+      return `| ${lab} | ${v} | ${e.value != null ? priOf(e) : '—'} | ${cell(e.evidence ? `“${e.evidence}”` : '—')} | ${SRC[S.src[f]] || '—'} |`;
+    };
+    const plans = R ? R.plans : [];
+    const pRow = (lab, fn) => `| ${lab} | ${plans.map((p) => cell(fn(p))).join(' | ')} |`;
+    const c = voteCounts(), n = S.votes.length, sv = surveyMatches(R);
     const lines = [
-      `# 같은공간 검토 요약 — ${L.site_id}-${C.key}-v${C.version}`, '',
-      `- 부지: ${SITE.name}`,
-      `- 고른 안: ${C.key}안 (${C.title}) · 쉼터 ${L.shelter_count}곳 · 벤치 ${L.bench_count}개 · 식재 ${L.planting_m2}㎡ · 산책로 침범 ${L.walkway_intrusions}건`,
-      `- 요청 조건: ${condText(r)}`,
-      `- 목표와 차이: ${C.diffs.length ? C.diffs.map(diffText).join(' / ') : '없음'}`,
-      `- 필수 조건 변경: ${C.consentReason || '없음'}`,
+      `# 같은공간 납품 보고서 — ${L.site_id}-${C.key}-v${C.version}`, '',
+      `- 대상: ${SITE.name} · 개선 구역 1곳`,
+      `- 작성: ${now()} · ${ROLES[S.role]}`, '',
+      '## 1. 요구 수집 및 AI 분석', '',
+      '### 원문', ...(S.messages.filter((m) => m.who === 'me').map((m) => `> ${m.text}`)), '',
+      '### 조건표', '| 항목 | 값 | 중요도 | 근거 원문 | 출처 |', '|---|---|---|---|---|',
+      condRow('shelters', '그늘 쉼터', '곳'), condRow('planting_m2', '식재 면적', '㎡'),
+      '| 산책로·출입구 | 유지 | 고정 | — | 부지 조건 |', '',
+      '### 배치 계산 밖의 요청 (시공 전 검토로 이관)',
+      ...(r.other_requests.length ? ['| 분류 | 원문 |', '|---|---|', ...r.other_requests.map((o) => `| ${o.category} | ${cell(o.text)} |`)] : ['없음']), '',
+      '### 사용자 확인 이력', ...(S.confirmLog.length ? S.confirmLog.map((l) => `- ${l.at} · ${l.who} · ${l.what}`) : ['- 기록 없음']), '',
+      '## 2. 정량 배치 비교', '',
+      R ? `판단: ${R.headline}. ${R.detail}` : '', '',
+      `| 항목 | ${plans.map((p) => `${p.key}안 (${p.title})`).join(' | ')} |`, `|---|${plans.map(() => '---').join('|')}|`,
+      pRow('그늘 쉼터', (p) => `${p.layout.shelter_count}곳`),
+      pRow('벤치', (p) => `${p.layout.bench_count}개`),
+      pRow('식재 면적', (p) => `${p.layout.planting_m2}㎡`),
+      pRow('산책로 침범', (p) => `${p.layout.walkway_intrusions + p.layout.entrance_intrusions}건`),
+      pRow('목표와 차이', (p) => (p.diffs.length ? p.diffs.map(diffText).join(' / ') : '없음')),
+      pRow('필수 조건 변경', (p) => p.consent_reason || '없음'), '',
+      `- 선택: ${C.key}안 v${C.version} · 쉼터 ${L.shelter_count}곳 · 벤치 ${L.bench_count}개 · 식재 ${L.planting_m2}㎡`,
+      `- 필수 조건 변경 동의: ${C.consentReason || '해당 없음'}`,
       `- 고친 내용: ${C.edits.join(' · ') || '없음'}`,
-      `- 고른 이유: ${S.reason || '기록 없음'}`, '',
-      '## 원래 요청', ...S.messages.filter((m) => m.who === 'me').map((m) => `> ${m.text}`), '',
-      '## 시공 전 점검', '| 항목 | 필요 자료 | 담당 | 자료 상태 | 담당자 판단 |', '|---|---|---|---|---|',
-      ...S.review.items.map((i) => `| ${i.title} | ${i.docs} | ${i.owner} | ${i.status} | ${i.judgement || '—'} |`),
-      '', '## 기록', ...S.review.log.map((l) => `- ${l.at} · ${l.who} · ${l.what}`),
-      `- 시공 승인: ${S.review.approved ? `${S.review.approved.who} · ${S.review.approved.at}` : '아직 아님'}`,
-      '', '_AI 제안과 선호안 선택은 시공 승인이 아님. 수치는 가상 부지 계산값._',
+      `- 선택 이유: ${S.reason || '기록 없음'}`,
+      `- 계산 범위: 산책로 옆 쉼터 후보 ${R ? R.site.candidates : '—'}곳 전수 계산. 수치는 계산값이며 AI가 만든 값이 아님`, '',
+      '## 3. 주민 의견 수렴', '',
+      `| 구분 | 이번 집계 (${n}명) |${sv ? ` 사전 설문 (${SURVEY.n}명) |` : ''}`, `|---|---|${sv ? '---|' : ''}`,
+      ...VOTES.map((o) => `| ${o.label} | ${c[o.k]} (${pct(c[o.k], n)}) |${sv ? ` ${SURVEY[o.k]} (${pct(SURVEY[o.k], SURVEY.n)}) |` : ''}`), '',
+      ...(S.votes.some((v) => v.comment) ? ['의견', ...S.votes.filter((v) => v.comment).map((v) => `- ${VOTES.find((o) => o.k === v.k).label}: ${v.comment}`), ''] : []),
+      '선호도 집계는 참고 자료이며 법정 의결이 아님.', '',
+      '## 4. 시공 전 점검', '', '| 항목 | 필요 자료 | 담당 | 자료 상태 | 담당자 판단 |', '|---|---|---|---|---|',
+      ...S.review.items.map((i) => `| ${i.title} | ${i.docs} | ${i.owner} | ${i.status} | ${cell(i.judgement || '—')} |`),
+      '', '### 기록', ...S.review.log.map((l) => `- ${l.at} · ${l.who} · ${l.what}`),
+      `- 시공 승인: ${S.review.approved ? `${S.review.approved.who} · ${S.review.approved.at}` : '아직 아님'}`, '',
+      '## 제외 범위', '',
+      '- 실측, 정식 설계도, 구조 검토, 공사, 법적 승인, 복잡한 3D 모델링',
+      '- 전문 설계·현장 안전 판정·법적 시공 승인을 대신하지 않음. 선호안 선택은 시공 승인이 아님',
+      `- 수치는 ${SITE.name} 계산값. 실제 단지 적용 시 도면·실측 자료로 다시 계산`,
     ];
     return lines.join('\n');
   }
@@ -610,10 +707,17 @@
       case 'edit-cancel': S.edit.preview = null; S.edit.error = null; render(); break;
       case 'to-review': S.step = 3; render(); window.scrollTo(0, 0); break;
       case 'approve': S.review.approved = { who: ROLES[S.role], at: now() }; S.review.log.push({ what: '시공 승인 기록', who: ROLES[S.role], at: now() }); render(); break;
-      case 'download-md': download(`같은공간_검토요약_${S.chosen.key}-v${S.chosen.version}.md`, summaryMarkdown(), 'text/markdown'); break;
-      case 'download-json': download(`같은공간_계획안_${S.chosen.key}-v${S.chosen.version}.json`, JSON.stringify({ site: SITE.id, request: S.req, messages: S.messages.filter((m) => m.who === 'me').map((m) => m.text), chosen: S.chosen, reason: S.reason, review: S.review }, null, 2), 'application/json'); break;
+      case 'download-md': download(`같은공간_납품보고서_${S.chosen.key}-v${S.chosen.version}.md`, summaryMarkdown(), 'text/markdown'); break;
+      case 'download-json': download(`같은공간_계획안_${S.chosen.key}-v${S.chosen.version}.json`, JSON.stringify({ site: SITE.id, request: S.req, messages: S.messages.filter((m) => m.who === 'me').map((m) => m.text), chosen: S.chosen, reason: S.reason, votes: S.votes, confirm_log: S.confirmLog, review: S.review }, null, 2), 'application/json'); break;
       case 'print': window.print(); break;
       case 'mic': toggleMic(); break;
+      case 'vote': {
+        const inp = document.getElementById('voteComment');
+        const comment = (inp?.value || '').trim().slice(0, 80);
+        S.votes.push({ k: el.dataset.k, comment, who: ROLES[S.role], at: now() });
+        if (inp) inp.value = '';
+        render(); break;
+      }
     }
   });
 
@@ -625,6 +729,7 @@
 
   document.addEventListener('submit', (ev) => {
     if (ev.target.dataset.form === 'send') { ev.preventDefault(); send(document.getElementById('msg').value); }
+    if (ev.target.dataset.form === 'vote') ev.preventDefault();
   });
 
   document.addEventListener('change', (ev) => {

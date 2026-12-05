@@ -15,7 +15,8 @@ from pydantic import BaseModel, Field
 
 MODEL = os.environ.get("AURA_MODEL", "claude-opus-5-5")
 
-Category = Literal["그늘", "조명·안전", "배수·관리", "놀이·운동", "높낮이·지형", "보행", "수목·경관", "반려동물", "기타"]
+Category = Literal["그늘", "조명·안전", "배수·관리", "유지관리", "놀이·운동", "높낮이·지형", "보행", "연령·접근성",
+                   "수목·경관", "반려동물", "기타"]
 
 
 class Extracted(BaseModel):
@@ -49,7 +50,7 @@ Rules:
 - If an area is in 평 or another unit, do not convert; set value null and ask for ㎡.
 - priority "필수" only for explicit must-words (꼭, 반드시, 필수, 무조건, 없으면 안 돼). Wishes (좋겠다, 가능하면, 되도록) are "선호". A plain number with no cue is "선호".
 - evidence must be copied verbatim from the resident text (a short span). Use "" when there is none.
-- Anything else (shade trees, lighting, drainage, play, height changes, accessibility, pets, views) goes to other_requests with verbatim text. The calculator cannot handle these; they become pre-construction review items.
+- Anything else (shade trees, lighting, drainage, seasonal upkeep, play, height changes, elderly/child access, pets, views) goes to other_requests with verbatim text. The calculator cannot handle these; they become pre-construction review items.
 - You receive the conditions already confirmed earlier. Keep them unless the new text changes them, and return the full updated set.
 - Ask at most one question, in short polite Korean (해요체), only when a value is missing or contradictory and it changes the result.
 """
@@ -115,10 +116,12 @@ VAGUE_SHELTER = r"(쉼터|그늘막|정자|쉴\s*곳|쉬는\s*곳|벤치)[^.,!?]
 OTHER_RULES: list[tuple[str, Category]] = [
     (r"그늘(?!\s*(쉼터|막))|햇빛|햇볕|차양|그늘진", "그늘"),
     (r"조명|가로등|밤에|야간|어두|CCTV|안전", "조명·안전"),
-    (r"배수|물웅덩이|물이\s*고|관리|청소|잡초|모기", "배수·관리"),
-    (r"놀이|어린이|아이들|운동|체육|헬스|산책\s*코스", "놀이·운동"),
+    (r"배수|물웅덩이|물이\s*고|청소|잡초|모기", "배수·관리"),
+    (r"유지\s*관리|겨울|제설|낙엽|관리\s*(가|하기|비|주기)", "유지관리"),
+    (r"놀이|아이들|운동|체육|헬스|산책\s*코스", "놀이·운동"),
     (r"높낮이|언덕|경사|단차|입체|레벨|수평", "높낮이·지형"),
     (r"휠체어|유모차|턱\s|턱이|계단|보행", "보행"),
+    (r"고령|어르신|노인|노약자|어린이|유아", "연령·접근성"),
     (r"단풍|벚꽃|벚나무|계절|큰\s*나무|키\s*큰|창밖|조망|경관|꽃길", "수목·경관"),
     (r"반려|강아지|애견|펫", "반려동물"),
 ]
@@ -215,20 +218,40 @@ def extract_with_rules(text: str, previous: Optional[dict]) -> Requirements:
                 planting = Extracted(value=None, priority="미정", evidence=_clause_at(text, mv.start()))
 
     # 그 밖의 요청
-    seen = {o.text for o in others}
+    seen = {(o.text, o.category) for o in others}
     for pat, cat in OTHER_RULES:
         for m in re.finditer(pat, text):
             clause = _clause_at(text, m.start())
-            if re.fullmatch(r"[^가-힣]*", clause) or clause in seen:
+            if re.fullmatch(r"[^가-힣]*", clause) or (clause, cat) in seen:
                 continue
             # 쉼터 수·식재 면적만 말한 절은 제외
             if clause in (shelters.evidence, planting.evidence) and cat in ("그늘",):
                 continue
             others.append(OtherRequest(text=clause, category=cat))
-            seen.add(clause)
+            seen.add((clause, cat))
             break
 
     return Requirements(shelters=shelters, planting_m2=planting, other_requests=others, question=question)
+
+
+# ---------------------------------------------------------------- 부지 크기 확인
+
+SITE_W, SITE_H = 16, 12
+LENGTH = r"(\d+(?:\.\d+)?)\s*(m|미터|M)(?![²2])"
+LINEAR_KW = r"(주로|산책로|트랙|코스|직선|달리|조깅|러닝|길이)"
+
+
+def site_notices(text: str) -> list[str]:
+    """부지에 들어갈 수 없는 길이 요청을 찾아 안내 문구로 돌려준다. 해석 방식(Claude·규칙)과 관계없이 실행."""
+    out = []
+    diag = (SITE_W ** 2 + SITE_H ** 2) ** 0.5
+    for m in re.finditer(LENGTH, text):
+        v = float(m.group(1))
+        clause = _clause_at(text, m.start())
+        if v > diag and re.search(LINEAR_KW, clause):
+            out.append(f"{m.group(1)}m 직선은 이 부지(가로 {SITE_W}m, 대각선 약 {diag:.0f}m)에 들어가지 않음. "
+                       "기존 산책로를 유지하고 쉼터·식재 조건으로 계산함.")
+    return out
 
 
 # ---------------------------------------------------------------- 검증과 공통 처리
@@ -297,4 +320,5 @@ def interpret(text: str, previous: Optional[dict] = None, use_llm: bool = True) 
         req = extract_with_rules(text, previous)
         note = note or (_llm_disabled_reason or "규칙 해석")
     req = _clean(req, text, previous)
-    return {"requirements": req.model_dump(), "source": source, "note": note, "follow_up": follow_up(req)}
+    return {"requirements": req.model_dump(), "source": source, "note": note, "follow_up": follow_up(req),
+            "notices": site_notices(text)}
