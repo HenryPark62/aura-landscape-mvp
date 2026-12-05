@@ -41,7 +41,11 @@
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
   const now = () => new Date().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
+  // 서버(/api)가 없으면 브라우저 안 계산(static/local.js)으로 전환. GitHub Pages 배포용
+  let LOCAL = false;
   async function api(path, body) {
+    if (LOCAL) return window.AuraLocal.handle(path, body === undefined ? {} : JSON.parse(JSON.stringify(body)));
+    path = path.replace(/^\//, '');
     const res = await fetch(path, body === undefined ? {} : {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
@@ -123,7 +127,7 @@
     const sv = r.shelters, pv = r.planting_m2;
     const mode = !S.mode ? '' : S.mode.source === 'claude'
       ? '<span class="mode on">Claude 해석</span>'
-      : `<span class="mode" title="${esc(S.mode.note || '')}">체험 모드 · 규칙 해석</span>`;
+      : `<span class="mode" title="${esc(S.mode.note || '')}">${LOCAL ? '웹 체험판' : '체험 모드'} · 규칙 해석</span>`;
     const canSolve = sv.value != null;
 
     $app.innerHTML = `
@@ -784,7 +788,16 @@
     history.replaceState(null, '', location.pathname);
   }
 
-  api('/api/status').then((st) => {
+  async function boot() {
+    try { return await api('/api/status'); } catch (e) {
+      const res = await fetch('static/engine-data.json');
+      if (!res.ok || !window.AuraLocal) throw e;
+      window.AuraLocal.init(await res.json());
+      LOCAL = true;
+      return api('/api/status');
+    }
+  }
+  boot().then((st) => {
     SITE = st.site; STATUSES = st.statuses; render();
     if (location.hash === '#demo' || location.hash === '#demo-review') runDemo(location.hash === '#demo-review');
   })

@@ -20,6 +20,16 @@ python -m venv .venv
 - 발표용 바로가기: `http://127.0.0.1:8000/#demo` (예시 문장 → 비교 화면 자동 진행), `#demo-review` (검토 화면까지)
 - 같은 와이파이의 휴대폰으로 보기: `set HOST=0.0.0.0` 후 실행, `http://<PC IP>:8000`
 
+## 웹 체험판 (GitHub Pages)
+
+**https://henrypark62.github.io/aura-landscape-mvp/** (발표용: 주소 끝에 `#demo`)
+
+- 서버 없이 브라우저 안에서 계산. 대기 시간 없음
+- 쉼터 수별 최적 배치는 Python 엔진으로 미리 계산(`tools/build_static.py` → `static/engine-data.json`), 조건 비교·쉼터 이동·규칙 해석·점검표는 `static/local.js`
+- Claude 해석은 없음(키를 브라우저에 둘 수 없음). 규칙 해석만 사용
+- `main`에 push하면 `.github/workflows/pages.yml`이 데이터를 다시 만들고 자동 배포
+- Python과 같은 결과인지 `tests/test_static_parity.py`로 확인 (문장 해석, 조건 224가지, 쉼터 이동, 점검표)
+
 ## 웹 배포 (Render 무료 플랜)
 
 1. 위 **Deploy to Render** 버튼 → GitHub 계정으로 Render 로그인
@@ -54,7 +64,10 @@ set AURA_MODEL=claude-opus-5-5   # 기본값. 바꿀 때만 설정
 | `data/site.json` | 16m × 12m 가상 부지, 폭 2m 중앙 산책로, 출입구 2곳 |
 | `static/` | 화면 (HTML/CSS/JS, 빌드 없음, 서체 Pretendard) |
 | `render.yaml` | Render 배포 설정 |
-| `tests/test_mvp.py` | 문서 수치 재현 + 한국어 입력 12건 + 설문 서술형 응답 유형 8건 (35개) |
+| `static/local.js`, `tools/build_static.py` | GitHub Pages용 브라우저 계산과 미리 계산한 배치 데이터 |
+| `.github/workflows/pages.yml` | GitHub Pages 자동 배포 |
+| `tests/test_mvp.py` | 문서 수치 재현 + 한국어 입력 12건 + 설문 서술형 응답 유형 8건 |
+| `tests/test_static_parity.py` | 브라우저 계산과 Python 엔진 결과 일치 확인 (node 필요) |
 
 ## 계산 결과 (문서 수치 재현)
 
