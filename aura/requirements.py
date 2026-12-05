@@ -58,7 +58,17 @@ Rules:
 # ---------------------------------------------------------------- Claude
 
 _client = None
-_llm_disabled_reason: Optional[str] = None
+
+
+def _initial_disabled_reason() -> Optional[str]:
+    # Render 같은 배포 서버에서 키가 없으면 처음부터 규칙 해석 (매번 연결 시도로 첫 요청이 느려지지 않게)
+    # 로컬에서는 ant auth login 자격 증명도 쓸 수 있으므로 그대로 시도함
+    if os.environ.get("RENDER") and not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
+        return "Claude 키 없음, 규칙 해석 사용"
+    return None
+
+
+_llm_disabled_reason: Optional[str] = _initial_disabled_reason()
 
 
 def llm_status() -> dict:
@@ -314,8 +324,8 @@ def interpret(text: str, previous: Optional[dict] = None, use_llm: bool = True) 
             name = type(exc).__name__
             if name in ("AuthenticationError", "PermissionDeniedError") or "api_key" in str(exc).lower() \
                     or "auth" in str(exc).lower():
-                _llm_disabled_reason = "Claude 자격 증명이 없어 규칙 해석으로 진행해요"
-            note = f"Claude 호출 실패({name}) → 규칙 해석으로 대신했어요"
+                _llm_disabled_reason = "Claude 키 없음, 규칙 해석 사용"
+            note = f"Claude 호출 실패({name}), 규칙 해석 사용"
     if req is None:
         req = extract_with_rules(text, previous)
         note = note or (_llm_disabled_reason or "규칙 해석")
