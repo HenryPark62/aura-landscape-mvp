@@ -77,11 +77,11 @@
 
   async function run() {
     await waitFor('#msg', 15000);
-    await sleep(900);
+    await sleep(500);
 
     // 1. 요청 듣기
     await caption('1 · 요청 듣기', '주민이 평소 말로 요청');
-    await type('#msg', '쉼터 두 곳은 꼭 필요하고, 식재 면적도 136㎡ 이상이면 좋겠어요.', 45);
+    await type('#msg', '쉼터 두 곳은 꼭 필요하고, 식재 면적도 136㎡ 이상이면 좋겠어요.', 32);
     await click('button.send', 300);
     await caption('1 · 요청 듣기', '필수·선호를 나눠 받아 적고, 원문 근거를 함께 표시');
     await waitFor(btn('solve'));
@@ -102,14 +102,14 @@
     const votes = await waitFor('.votes');
     await caption('2 · 주민 의견', '주민 선호 집계 · 사전 설문 136명 결과와 나란히');
     await pointAt(votes);
-    await type('#voteComment', '아이들이 앉아 쉴 곳이 두 곳은 있어야 해요', 35);
+    await type('#voteComment', '아이들이 앉아 쉴 곳이 두 곳은 있어야 해요', 25);
     await click(btn('vote', '[data-k="A"]'), 400);
     await click(btn('vote', '[data-k="more"]'), 400);
     await sleep(1600);
 
     // 필수 조건 변경은 동의 필요
     await caption('2 · 배치 비교', '필수 조건을 바꾸는 B안은 동의 확인을 거쳐야 선택 가능');
-    await click(byText('[data-action="choose"]', 'B안'), 2400);
+    await click(byText('[data-action="choose"]', 'B안'), 2000);
     await click(btn('modal-close'), 400);
     await caption('2 · 배치 비교', 'A안 선택');
     await click(byText('[data-action="choose"]', 'A안'), 900);
@@ -152,7 +152,7 @@
     if (log) await pointAt(log);
     await sleep(2600);
     await caption('', '같은공간 · AURA<br><span style="font-weight:500;font-size:15px">henrypark62.github.io/aura-landscape-mvp</span>');
-    await sleep(3000);
+    await sleep(2600);
     document.body.dataset.tourDone = '1';
   }
 

@@ -131,15 +131,20 @@
     const canSolve = sv.value != null;
 
     $app.innerHTML = `
+    <div class="page-title intro">
+      <div><h1>어떤 조경 공간을 원하세요?</h1>
+        <p class="muted">평소 말투로 적으면 조건으로 정리하고, 이 부지에 실제로 들어가는 배치안을 계산해서 보여 드려요.</p>
+        <ol class="guide" aria-label="진행 순서"><li class="now"><b>1</b>원하는 점을 말로 적기</li><li><b>2</b>계산된 배치안 비교·선택</li><li><b>3</b>시공 전 확인할 것 정리</li></ol></div>
+    </div>
     <div class="listen">
       <section class="chat" aria-label="요청 대화">
         <div class="chat-head">
-          <h2>입주민 요청</h2>
-          <p>평소 말투로 적으면 쉼터 수와 식재 면적을 조건으로 옮겨요.</p>
+          <h2>요청 적기</h2>
+          <p>아래에 직접 적거나, 예시를 눌러 바로 시작해 보세요.</p>
         </div>
         <div class="chat-body">
-          ${S.messages.length ? '' : `<div class="examples"><span class="label">예시 문장</span>${EXAMPLES.map((t) => `<button data-action="example" data-text="${esc(t)}">${esc(t)}</button>`).join('')}</div>
-          <div class="examples"><span class="label">설문 응답 136건에서 나온 요청 (요지)</span>${SURVEY_EXAMPLES.map((t) => `<button data-action="example" data-text="${esc(t)}">${esc(t)}</button>`).join('')}</div>`}
+          ${S.messages.length ? '' : `<div class="examples"><span class="label">예시로 시작하기</span>${EXAMPLES.map((t) => `<button data-action="example" data-text="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+          <div class="examples"><span class="label">설문에서 많이 나온 요청</span>${SURVEY_EXAMPLES.map((t) => `<button data-action="example" data-text="${esc(t)}">${esc(t)}</button>`).join('')}</div>`}
           <div class="chat-log">${msgs}
             ${busy ? '<div class="msg ai"><div class="bubble"><span class="typing">해석 중…</span></div></div>' : ''}
           </div>
@@ -147,7 +152,7 @@
         <form class="composer" data-form="send">
           <button type="button" class="round mic ${listening ? 'on' : ''} ${'webkitSpeechRecognition' in window || 'SpeechRecognition' in window ? '' : 'hidden'}" data-action="mic" aria-label="${listening ? '듣기 멈추기' : '말로 입력'}">${icon.mic}</button>
           <label for="msg" class="hidden">요청 입력</label>
-          <input id="msg" autocomplete="off" placeholder="예: 쉼터는 두 곳 꼭 필요해요" ${busy ? 'disabled' : ''}>
+          <input id="msg" autocomplete="off" placeholder="원하는 점을 적어 주세요. 예: 쉼터는 두 곳 꼭 필요해요" ${busy ? 'disabled' : ''}>
           <button class="round send" type="submit" aria-label="보내기" ${busy ? 'disabled' : ''}>${icon.send}</button>
         </form>
       </section>
@@ -155,8 +160,9 @@
       <aside class="notes" aria-label="정리된 조건">
         <div class="card">
           <div class="notes-head"><h2>정리된 조건</h2>${mode}</div>
+          <p class="help"><b>필수</b> 꼭 지켜야 함 · <b>선호</b> 되면 좋음. 값과 중요도는 여기서 바로 고칠 수 있어요.</p>
           <div class="cond">
-            <div class="cond-top"><span class="cond-label">그늘 쉼터 (최소)${srcText('shelters')}</span>${priSeg('shelters', sv)}</div>
+            <div class="cond-top"><span class="cond-label">그늘 쉼터${srcText('shelters')}</span>${priSeg('shelters', sv)}</div>
             <div class="cond-top">
               <span class="cond-val">
                 <button class="step-btn" data-action="s-dec" aria-label="쉼터 줄이기">−</button>
@@ -168,12 +174,12 @@
             ${ev(sv)}
           </div>
           <div class="cond">
-            <div class="cond-top"><span class="cond-label">식재 면적 (최소)${srcText('planting_m2')}</span>${priSeg('planting_m2', pv)}</div>
+            <div class="cond-top"><span class="cond-label">식재 면적 <span class="src">나무·화단</span>${srcText('planting_m2')}</span>${priSeg('planting_m2', pv)}</div>
             <div class="cond-top">
               <span class="cond-val">
                 <input class="num-in" type="number" min="0" step="4" inputmode="numeric" data-input="planting" value="${pv.value ?? ''}" placeholder="${S.plantingOpen ? '최대' : '미정'}" aria-label="식재 면적 ㎡"><span>㎡</span>
               </span>
-              <label class="small"><input type="checkbox" data-input="planting-open" ${S.plantingOpen && pv.value == null ? 'checked' : ''}> 기준 없음 (최대로)</label>
+              <label class="small"><input type="checkbox" data-input="planting-open" ${S.plantingOpen && pv.value == null ? 'checked' : ''}> 최대한 넓게</label>
             </div>
             ${ev(pv)}
           </div>
@@ -186,8 +192,8 @@
               : '<div class="evidence">조명, 배수, 높낮이, 반려동물, 유지관리처럼 배치 계산 밖의 요청</div>'}
           </div>
         </div>
-        <button class="btn primary big" data-action="solve" ${canSolve && !busy ? '' : 'disabled'}>배치 계산</button>
-        <p class="solve-note">${canSolve ? '배치 가능 여부와 면적은 계산값으로만 표시해요.' : '쉼터 수를 정하면 계산할 수 있어요.'}</p>
+        <button class="btn primary big" data-action="solve" ${canSolve && !busy ? '' : 'disabled'}>배치안 계산하기</button>
+        <p class="solve-note">${canSolve ? '배치 가능 여부와 면적은 계산값으로만 표시해요.' : '쉼터 수가 정해지면 계산할 수 있어요. 왼쪽에 적거나 + 버튼으로 정해 주세요.'}</p>
         ${S.messages.length ? '<button class="btn ghost" data-action="reset">처음부터 다시</button>' : ''}
       </aside>
     </div>`;
@@ -313,19 +319,28 @@
         ${metricsHTML(p.layout)}
         ${p.diffs.length ? p.diffs.map((d) => `<div class="diff">${esc(diffText(d))}</div>`).join('') : '<div class="diff ok">요청 조건 충족</div>'}
         ${p.requires_consent ? `<div class="consent-note">${esc(p.consent_reason)}. 선택하려면 변경 동의 필요.</div>` : ''}
-        <button class="btn ${chosen ? '' : 'primary'}" data-action="choose" data-key="${p.key}" ${chosen ? 'disabled' : ''}>${chosen ? '선택됨' : `${p.key}안 선택`}</button>
+        <button class="btn ${chosen || (p.requires_consent && R.plans.some((q) => !q.requires_consent)) ? '' : 'primary'}" data-action="choose" data-key="${p.key}" ${chosen ? 'disabled' : ''}>${chosen ? '선택됨' : `${p.key}안 선택`}</button>
       </article>`;
     }).join('');
     const checked = R.frontier.reduce((a, f) => a + f.combos_checked, 0);
 
     $app.innerHTML = `
     <div class="page-title ${tone}">
-      <div><h1>${esc(R.headline)}</h1><p>${esc(R.detail)}</p><p class="small muted">요청: ${esc(condText(S.req))}</p></div>
+      <div><h1>${esc(R.headline)}</h1><p>${esc(R.detail)}</p><p class="small muted">요청: ${esc(condText(S.req))}</p>
+        <p class="next-hint">${S.chosen ? `<span><b>${S.chosen.key}안 선택됨.</b> 아래에서 쉼터 위치를 다듬고 시공 전 검토로 넘어가요.</span>` : `<span><b>다음 할 일</b> ${R.plans.length > 1 ? '두 안의 도면과 수치를 보고 하나를 골라 주세요.' : '배치안을 확인하고 선택해 주세요.'}</span>`}</p></div>
       <button class="btn" data-action="go" data-step="1">조건 수정</button>
     </div>
     ${R.plans.length > 1 ? `<div class="ab-toggle seg" role="group" aria-label="안 전환">${R.plans.map((p) => `<button data-action="ab" data-key="${p.key}" aria-pressed="${S.abShow === p.key}">${p.key}안</button>`).join('')}</div>` : ''}
     <div class="plans" data-show="${S.abShow}">${plans}</div>
+    <div class="legend inline">
+      <span><i class="sw" style="background:var(--shelter)"></i>그늘 쉼터 3m×3m, 벤치 2개</span>
+      <span><i class="sw" style="background:var(--tile)"></i>식재 구역 2m×2m</span>
+      <span><i class="sw" style="background:var(--walk)"></i>산책로 (고정)</span>
+      <span><i class="sw" style="background:var(--sun)"></i>출입구</span>
+    </div>
     ${R.plans.length > 1 ? renderVotes(R) : ''}
+    <details class="more">
+      <summary>계산 근거 보기 (쉼터 수별 최대 식재 면적, 수목 규격)</summary>
     <div class="below">
       <section class="card">
         <h2>쉼터 수별 최대 식재 면적</h2>
@@ -333,13 +348,7 @@
         ${frontierSVG(R.frontier, R.request, R.plans)}
       </section>
       <section class="card" style="display:flex;flex-direction:column;gap:14px">
-        <h2>도면 범례</h2>
-        <div class="legend">
-          <span><i class="sw" style="background:var(--shelter)"></i>그늘 쉼터 3m×3m, 벤치 2개</span>
-          <span><i class="sw" style="background:var(--tile)"></i>식재 구역 2m×2m</span>
-          <span><i class="sw" style="background:var(--walk)"></i>산책로 (고정)</span>
-          <span><i class="sw" style="background:var(--sun)"></i>출입구</span>
-        </div>
+        <h2>도면 기준</h2>
         <dl class="spec">
           <dt>대상지</dt><dd>16m × 12m 가상 부지, 격자 1m</dd>
           <dt>수목 규격</dt><dd><code>H4.0×R15</code> = 수고 4m, 근원직경 15cm (식재 시점)</dd>
@@ -347,6 +356,7 @@
         </dl>
       </section>
     </div>
+    </details>
     ${S.chosen ? renderEditPanel() : ''}`;
   }
 
