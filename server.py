@@ -107,6 +107,12 @@ def index():
     return FileResponse(ROOT / "static" / "index.html")
 
 
+@app.get("/sw.js")
+def service_worker():
+    # 서비스 워커는 사이트 맨 위 경로에 있어야 전체 페이지를 담당함
+    return FileResponse(ROOT / "static" / "sw.js", media_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
+
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 if __name__ == "__main__":

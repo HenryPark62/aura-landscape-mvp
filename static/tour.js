@@ -83,7 +83,7 @@
     await sleep(1400);
     await type('#msg', '쉼터 두 곳은 꼭 필요하고, 식재 면적도 136㎡ 이상이면 좋겠어요.', 32);
     await click('button.send', 300);
-    await caption('1 · 요청 듣기', '필수·선호를 나눠 받아 적고, 원문 근거를 함께 표시');
+    await caption('1 · 요청 듣기', '필수·선호로 나눠 정리, 원문 근거 표시');
     await waitFor(btn('solve'));
     await sleep(2000);
     await click(btn('solve'), 300);

@@ -26,7 +26,7 @@
   });
 
   let S = (() => { try { return { ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return fresh(); } })();
-  const SRC = { claude: 'AI 해석', rules: '규칙 해석', user: '직접 입력' };
+  const SRC = { claude: '자동 정리(Claude)', rules: '자동 정리(규칙)', user: '직접 입력' };
   const VOTES = [
     { k: 'A', label: 'A안 선호' }, { k: 'B', label: 'B안 선호' },
     { k: 'more', label: '추가 정보 필요' }, { k: 'none', label: '둘 다 비선호' },
@@ -37,7 +37,7 @@
     && R.plans[0].layout.shelter_count === 2 && R.plans[0].layout.planting_m2 === 132
     && R.plans[1].layout.shelter_count === 1 && R.plans[1].layout.planting_m2 === 136;
   const logConfirm = (what) => S.confirmLog.push({ what, who: ROLES[S.role], at: now() });
-  let SITE = null, STATUSES = [], busy = false, modal = null, listening = false;
+  let SITE = null, STATUSES = [], busy = false, modal = null, listening = false, viewer = null;
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch {} };
   const now = () => new Date().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
@@ -55,6 +55,7 @@
 
   // ------------------------------------------------------------ 공통 조각
   const icon = {
+    cube: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/></svg>',
     send: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
     mic: '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
     chat: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>',
@@ -106,10 +107,11 @@
   function renderListen() {
     const r = S.req || blankReq();
     const msgs = S.messages.map((m, i) => {
-      if (m.who === 'me') return `<div class="msg me"><div class="bubble">${esc(m.text)}</div></div>`;
+      if (m.who === 'me') return `<div class="msg me"><span class="who">요청</span><div class="bubble">${esc(m.text)}</div></div>`;
       const fu = m.followUp && !m.answered && i === S.messages.length - 1 ? m.followUp : null;
-      return `<div class="msg ai ${m.notice ? 'notice' : ''}"><div class="bubble">
-          <div class="${m.followUp ? 'q' : ''}">${esc(m.text)}</div>
+      const who = m.notice ? '안내' : m.followUp ? '확인' : m.read ? '정리' : '다음';
+      return `<div class="msg ai ${m.notice ? 'notice' : ''} ${m.followUp ? 'ask' : ''}"><span class="who">${who}</span><div class="bubble">
+          ${m.text ? `<div class="${m.followUp ? 'q' : ''}">${esc(m.text)}</div>` : ''}
           ${m.read ? `<div class="read">${m.read.map((x) => `<span class="tag ${x.kind}">${esc(x.label)}</span>`).join('')}</div>` : ''}
         </div></div>
         ${fu ? `<div class="chips">${fu.options.map((o) => `<button class="chip" data-action="chip" data-field="${fu.field}" data-value="${o.value === null ? '' : o.value}" data-label="${esc(o.label)}">${esc(o.label)}</button>`).join('')}<button class="chip dashed" data-action="focus-input">직접 입력</button></div>` : ''}`;
@@ -118,35 +120,33 @@
     const srcText = (f) => {
       const s = S.src[f];
       if (!s) return '';
-      return `<span class="src">${s === 'user' ? '직접 수정' : s === 'claude' ? 'AI 해석' : '규칙 해석'}</span>`;
+      return s === 'user' ? '<span class="src">직접 수정</span>' : '';
     };
     const priSeg = (f, e) => `<span class="seg" role="group" aria-label="중요도">
         <button class="must" data-action="pri" data-field="${f}" data-p="필수" aria-pressed="${e.value != null && e.priority === '필수'}" ${e.value == null ? 'disabled' : ''}>필수</button>
         <button data-action="pri" data-field="${f}" data-p="선호" aria-pressed="${e.value != null && e.priority !== '필수'}" ${e.value == null ? 'disabled' : ''}>선호</button></span>`;
     const ev = (e) => e.evidence ? `<div class="evidence">원문 <q>${esc(e.evidence)}</q></div>` : '';
     const sv = r.shelters, pv = r.planting_m2;
-    const mode = !S.mode ? '' : S.mode.source === 'claude'
-      ? '<span class="mode on">Claude 해석</span>'
-      : `<span class="mode" title="${esc(S.mode.note || '')}">${LOCAL ? '웹 체험판' : '체험 모드'} · 규칙 해석</span>`;
+    const mode = '';
     const canSolve = sv.value != null;
 
     $app.innerHTML = `
     <div class="page-title intro">
       <div><h1>어떤 조경 공간을 원하세요?</h1>
-        <p class="muted">평소 말투로 적으면 조건으로 정리하고, 이 부지에 실제로 들어가는 배치안을 계산해서 보여 드려요.</p>
+        <p class="muted">요청을 쉼터 수와 식재 면적으로 정리하고, 16m × 12m 부지에 들어가는 배치안을 계산해요.</p>
         <ol class="guide" aria-label="진행 순서"><li class="now"><b>1</b>원하는 점을 말로 적기</li><li><b>2</b>계산된 배치안 비교·선택</li><li><b>3</b>시공 전 확인할 것 정리</li></ol></div>
     </div>
     <div class="listen">
       <section class="chat" aria-label="요청 대화">
         <div class="chat-head">
           <h2>요청 적기</h2>
-          <p>아래에 직접 적거나, 예시를 눌러 바로 시작해 보세요.</p>
+          <p>직접 적거나 예시를 눌러 시작하세요.</p>
         </div>
         <div class="chat-body">
           ${S.messages.length ? '' : `<div class="examples"><span class="label">예시로 시작하기</span>${EXAMPLES.map((t) => `<button data-action="example" data-text="${esc(t)}">${esc(t)}</button>`).join('')}</div>
           <div class="examples"><span class="label">설문에서 많이 나온 요청</span>${SURVEY_EXAMPLES.map((t) => `<button data-action="example" data-text="${esc(t)}">${esc(t)}</button>`).join('')}</div>`}
           <div class="chat-log">${msgs}
-            ${busy ? '<div class="msg ai"><div class="bubble"><span class="typing">해석 중…</span></div></div>' : ''}
+            ${busy ? '<div class="msg ai"><div class="bubble"><span class="typing">정리 중…</span></div></div>' : ''}
           </div>
         </div>
         <form class="composer" data-form="send">
@@ -160,7 +160,7 @@
       <aside class="notes" aria-label="정리된 조건">
         <div class="card">
           <div class="notes-head"><h2>정리된 조건</h2>${mode}</div>
-          <p class="help"><b>필수</b> 꼭 지켜야 함 · <b>선호</b> 되면 좋음. 값과 중요도는 여기서 바로 고칠 수 있어요.</p>
+          <p class="help"><b>필수</b> 꼭 지켜야 함 · <b>선호</b> 되면 좋음 · 값은 직접 고칠 수 있음</p>
           <div class="cond">
             <div class="cond-top"><span class="cond-label">그늘 쉼터${srcText('shelters')}</span>${priSeg('shelters', sv)}</div>
             <div class="cond-top">
@@ -193,7 +193,7 @@
           </div>
         </div>
         <button class="btn primary big" data-action="solve" ${canSolve && !busy ? '' : 'disabled'}>배치안 계산하기</button>
-        <p class="solve-note">${canSolve ? '배치 가능 여부와 면적은 계산값으로만 표시해요.' : '쉼터 수가 정해지면 계산할 수 있어요. 왼쪽에 적거나 + 버튼으로 정해 주세요.'}</p>
+        <p class="solve-note">${canSolve ? '' : '쉼터 수를 정하면 계산할 수 있어요.'}</p>
         ${S.messages.length ? '<button class="btn ghost" data-action="reset">처음부터 다시</button>' : ''}
       </aside>
     </div>`;
@@ -209,7 +209,7 @@
     }
     if (r.planting_m2.value == null && !S.plantingOpen) {
       return { field: 'planting_m2', text: r.question && /식재|㎡/.test(r.question) ? r.question : '식재 면적의 최소 기준이 있나요? 없으면 남는 자리에 최대로 배치해요.',
-        options: [{ label: '120㎡ 이상', value: 120 }, { label: '136㎡ 이상', value: 136 }, { label: '기준 없음 (최대로)', value: null }] };
+        options: [{ label: '120㎡ 이상', value: 120 }, { label: '136㎡ 이상', value: 136 }, { label: '최대한 넓게', value: null }] };
     }
     return null;
   }
@@ -243,13 +243,13 @@
       S.mode = { source: res.source, note: res.note };
       invalidate();
       const fu = nextFollowUp();
-      S.messages.push({ who: 'ai', text: '이렇게 받아 적었어요.', read: readPills(S.req) });
+      S.messages.push({ who: 'ai', text: '', read: readPills(S.req) });
       for (const n of res.notices || []) S.messages.push({ who: 'ai', text: n, notice: true });
       logConfirm(`요청 해석 (${SRC[res.source] || res.source}): “${text}” → ${condText(S.req)}`);
       if (fu) S.messages.push({ who: 'ai', text: fu.text, followUp: fu });
-      else S.messages.push({ who: 'ai', text: '조건이 다 모였어요. 확인하고 배치 계산을 눌러 주세요.' });
+      else S.messages.push({ who: 'ai', text: '빠진 조건 없음. 조건 칸에서 값을 확인하고 배치안을 계산하세요.' });
     } catch (e) {
-      S.messages.push({ who: 'ai', text: '해석하지 못했어요. 조건 칸에 직접 넣어도 같은 계산을 해요.' });
+      S.messages.push({ who: 'ai', text: '조건을 찾지 못한 문장이에요. 조건 칸에 직접 넣을 수 있어요.', notice: true });
     } finally {
       busy = false; render();
       document.getElementById('msg')?.focus();
@@ -273,7 +273,7 @@
     invalidate();
     const fu = nextFollowUp();
     if (fu) S.messages.push({ who: 'ai', text: fu.text, followUp: fu });
-    else S.messages.push({ who: 'ai', text: '조건이 다 모였어요. 확인하고 배치 계산을 눌러 주세요.', read: readPills(S.req) });
+    else S.messages.push({ who: 'ai', text: '빠진 조건 없음. 조건 칸에서 값을 확인하고 배치안을 계산하세요.', read: readPills(S.req) });
     render();
   }
 
@@ -319,7 +319,10 @@
         ${metricsHTML(p.layout)}
         ${p.diffs.length ? p.diffs.map((d) => `<div class="diff">${esc(diffText(d))}</div>`).join('') : '<div class="diff ok">요청 조건 충족</div>'}
         ${p.requires_consent ? `<div class="consent-note">${esc(p.consent_reason)}. 선택하려면 변경 동의 필요.</div>` : ''}
-        <button class="btn ${chosen || (p.requires_consent && R.plans.some((q) => !q.requires_consent)) ? '' : 'primary'}" data-action="choose" data-key="${p.key}" ${chosen ? 'disabled' : ''}>${chosen ? '선택됨' : `${p.key}안 선택`}</button>
+        <div class="plan-actions">
+          <button class="btn ${chosen || (p.requires_consent && R.plans.some((q) => !q.requires_consent)) ? '' : 'primary'}" data-action="choose" data-key="${p.key}" ${chosen ? 'disabled' : ''}>${chosen ? '선택됨' : `${p.key}안 선택`}</button>
+          <button class="btn" data-action="view3d" data-src="plan" data-key="${p.key}">${icon.cube}3D</button>
+        </div>
       </article>`;
     }).join('');
     const checked = R.frontier.reduce((a, f) => a + f.combos_checked, 0);
@@ -418,11 +421,11 @@
     <section class="card edit-panel" id="editPanel" aria-label="고른 안 다듬기">
       <div class="plot-wrap">
         <div class="plan-head" style="margin-bottom:8px"><span class="key">${C.key}</span><h3>선택한 안 수정</h3><span class="status gray">v${C.version}${E.preview ? ' → 미리보기' : ''}</span></div>
-        ${planSVG(shown, SITE, { interactive: true, selectedId: E.selected, changed, label: '고른 안 배치도. 쉼터를 눌러 고를 수 있어요' })}
+        ${planSVG(shown, SITE, { interactive: true, selectedId: E.selected, changed, label: '고른 안 배치도. 쉼터를 누르면 선택됨' })}
         ${E.preview ? `<div class="legend" style="margin-top:8px"><span><i class="sw" style="border:2px solid var(--changed)"></i>바뀌는 칸 ${changed.length}개</span></div>` : ''}
       </div>
       <div class="side">
-        <p>도면에서 쉼터를 누르고 화살표로 1m씩 옮겨요. 다른 쉼터와 산책로는 그대로 두고 겹친 식재 구역만 다시 놓아요.</p>
+        <p>도면에서 쉼터를 누른 뒤 화살표로 1m씩 옮겨요. 겹친 식재 구역만 다시 배치돼요.</p>
         <div class="dpad" aria-label="쉼터 옮기기">
           <span></span><button data-action="move" data-dx="0" data-dy="-1" aria-label="위로 1m" ${E.selected ? '' : 'disabled'}>↑</button><span></span>
           <button data-action="move" data-dx="-1" data-dy="0" aria-label="왼쪽으로 1m" ${E.selected ? '' : 'disabled'}>←</button>
@@ -434,6 +437,7 @@
         ${E.preview ? `<div class="preview-note"><b>식재 ${C.layout.planting_m2}㎡ → ${E.preview.layout.planting_m2}㎡ (${delta >= 0 ? '+' : ''}${delta}㎡)</b><br>${esc(E.preview.note)}</div>
           <div style="display:flex;gap:8px"><button class="btn primary" data-action="edit-apply">이대로 적용</button><button class="btn" data-action="edit-cancel">되돌리기</button></div>` : ''}
         ${C.edits.length ? `<div class="small muted">고친 내용: ${C.edits.map((e) => esc(e)).join(' · ')}</div>` : ''}
+        <button class="btn" data-action="view3d" data-src="edit">${icon.cube}3D로 보기${E.preview ? ' (미리보기)' : ''}</button>
         <label for="reason" class="field">선택 이유 <span class="small muted">검토 요약에 남음</span></label>
         <textarea id="reason" data-input="reason" placeholder="예: 쉼터 두 곳이 더 중요해서 식재 4㎡를 줄이는 쪽을 골랐어요">${esc(S.reason)}</textarea>
         <button class="btn primary big" data-action="to-review">시공 전 검토로</button>
@@ -534,6 +538,7 @@
         <div class="card summary">
           <h2>검토 요약</h2>
           ${planSVG(L, SITE, { label: '고른 안 배치도' })}
+          <button class="btn sm no-print" data-action="view3d" data-src="review" style="margin-top:8px">${icon.cube}3D로 보기</button>
           <dl>
             <dt>배치 ID</dt><dd>${esc(id)}</dd>
             <dt>선택한 안</dt><dd>${C.key}안 · 쉼터 ${L.shelter_count}곳 · 벤치 ${L.bench_count}개 · 식재 ${L.planting_m2}㎡</dd>
@@ -579,7 +584,7 @@
     const cell = (t) => String(t ?? '—').replace(/\|/g, '/').replace(/\n/g, ' ');
     const condRow = (f, lab, unit) => {
       const e = r[f];
-      const v = e.value != null ? `${e.value}${unit} 이상` : f === 'planting_m2' && S.plantingOpen ? '기준 없음 (최대로)' : '미정';
+      const v = e.value != null ? `${e.value}${unit} 이상` : f === 'planting_m2' && S.plantingOpen ? '최대한 넓게' : '미정';
       return `| ${lab} | ${v} | ${e.value != null ? priOf(e) : '—'} | ${cell(e.evidence ? `“${e.evidence}”` : '—')} | ${SRC[S.src[f]] || '—'} |`;
     };
     const plans = R ? R.plans : [];
@@ -610,7 +615,7 @@
       `- 필수 조건 변경 동의: ${C.consentReason || '해당 없음'}`,
       `- 고친 내용: ${C.edits.join(' · ') || '없음'}`,
       `- 선택 이유: ${S.reason || '기록 없음'}`,
-      `- 계산 범위: 산책로 옆 쉼터 후보 ${R ? R.site.candidates : '—'}곳 전수 계산. 수치는 계산값이며 AI가 만든 값이 아님`, '',
+      `- 계산 범위: 산책로 옆 쉼터 후보 ${R ? R.site.candidates : '—'}곳 전수 계산. 수치는 배치 엔진 계산값`, '',
       '## 3. 주민 의견 수렴', '',
       `| 구분 | 이번 집계 (${n}명) |${sv ? ` 사전 설문 (${SURVEY.n}명) |` : ''}`, `|---|---|${sv ? '---|' : ''}`,
       ...VOTES.map((o) => `| ${o.label} | ${c[o.k]} (${pct(c[o.k], n)}) |${sv ? ` ${SURVEY[o.k]} (${pct(SURVEY[o.k], SURVEY.n)}) |` : ''}`), '',
@@ -636,9 +641,45 @@
 
   // ------------------------------------------------------------ 모달
   function alertBox(text) { modal = { kind: 'alert', text }; renderModal(); }
+  const VIEWS = [['oblique', '비스듬히'], ['top', '위에서'], ['eye', '눈높이']];
+  function open3D(src, key) {
+    let layout, selectedId = null, changed = [], title;
+    if (src === 'plan') { const p = S.result.plans.find((x) => x.key === key); layout = p.layout; title = `${p.key}안 · ${p.title}`; }
+    else {
+      const C = S.chosen;
+      layout = src === 'edit' && S.edit.preview ? S.edit.preview.layout : C.layout;
+      if (src === 'edit') { selectedId = S.edit.selected; changed = S.edit.preview ? changedCells(C.layout, S.edit.preview.layout) : []; }
+      title = `${C.key}안 v${C.version}${src === 'edit' && S.edit.preview ? ' 미리보기' : ''}`;
+    }
+    modal = { kind: '3d', title, layout, selectedId, changed };
+    renderModal();
+  }
+
   function renderModal() {
     const root = document.getElementById('modalRoot');
+    if (viewer) { viewer.dispose(); viewer = null; }
+    document.body.classList.toggle('modal-open', !!modal);
     if (!modal) { root.innerHTML = ''; return; }
+    if (modal.kind === '3d') {
+      const L = modal.layout;
+      root.innerHTML = `<div class="modal viewer-modal" role="dialog" aria-modal="true" aria-labelledby="vt"><div class="viewer">
+        <div class="viewer-head"><div><h2 id="vt">${esc(modal.title)}</h2><p class="small muted">쉼터 ${L.shelter_count}곳 · 벤치 ${L.bench_count}개 · 식재 ${L.planting_m2}㎡</p></div>
+          <button class="btn sm" data-action="modal-close">닫기</button></div>
+        <div class="viewer-canvas" id="v3d"><p class="viewer-msg">3D 모형 불러오는 중…</p></div>
+        <div class="viewer-foot">
+          <span class="seg" role="group" aria-label="시점">${VIEWS.map(([k, t], i) => `<button data-action="view" data-view="${k}" aria-pressed="${i === 0}">${t}</button>`).join('')}</span>
+          <span class="small muted">한 손가락 회전 · 두 손가락 확대 · 나무 높이 4m(식재 시점), 쉼터 높이 2.6m</span>
+        </div>
+      </div></div>`;
+      const box = root.querySelector('#v3d'), m = modal;
+      import('./view3d.js').then((mod) => {
+        if (modal !== m) return;
+        box.innerHTML = '';
+        viewer = mod.mount(box, { layout: m.layout, site: SITE, selectedId: m.selectedId, changed: m.changed });
+      }).catch(() => { box.innerHTML = '<p class="viewer-msg">이 기기에서는 3D 보기를 열 수 없어요. 인터넷 연결을 확인해 주세요.</p>'; });
+      root.querySelector('button')?.focus();
+      return;
+    }
     if (modal.kind === 'alert') {
       root.innerHTML = `<div class="modal" role="dialog" aria-modal="true"><div class="card"><p>${esc(modal.text)}</p><div class="row"><button class="btn primary" data-action="modal-close">확인</button></div></div></div>`;
     } else {
@@ -646,7 +687,7 @@
       root.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="mt"><div class="card">
         <h2 id="mt">필수 조건이 바뀌는 안</h2>
         <p style="margin:0">${esc(p.consent_reason)}.</p>
-        <p class="small muted">원래 요청은 그대로 두고, 바뀐 내용을 검토 요약에 함께 기록해요.</p>
+        <p class="small muted">바뀐 조건은 검토 요약에 기록돼요.</p>
         <label><input type="checkbox" id="consentBox"> 필수 조건 변경에 동의하고 ${p.key}안을 선택</label>
         <div class="row"><button class="btn" data-action="modal-close">취소</button><button class="btn primary" data-action="consent-ok" id="consentOk" disabled>${p.key}안 선택</button></div>
       </div></div>`;
@@ -709,6 +750,12 @@
       case 'choose': choose(el.dataset.key); break;
       case 'consent-ok': { const p = S.result.plans.find((x) => x.key === modal.key); modal = null; renderModal(); setChosen(p, true); break; }
       case 'modal-close': modal = null; renderModal(); break;
+      case 'view3d': open3D(el.dataset.src, el.dataset.key); break;
+      case 'view': {
+        if (viewer) viewer.setView(el.dataset.view);
+        el.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
+        break;
+      }
       case 'move': move(+el.dataset.dx, +el.dataset.dy); break;
       case 'edit-apply': {
         const E = S.edit, C = S.chosen;

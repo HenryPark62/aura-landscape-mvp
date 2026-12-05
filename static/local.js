@@ -308,7 +308,7 @@
       return { field: 'planting_m2',
         text: req.question && (req.question.includes('식재') || req.question.includes('㎡')) ? req.question
           : '식재 면적의 최소 기준이 있나요? 없으면 쉼터를 놓고 남는 자리에 최대로 배치해요.',
-        options: [{ label: '120㎡ 이상', value: 120 }, { label: '136㎡ 이상', value: 136 }, { label: '기준 없음 (최대로)', value: null }] };
+        options: [{ label: '120㎡ 이상', value: 120 }, { label: '136㎡ 이상', value: 136 }, { label: '최대한 넓게', value: null }] };
     }
     return null;
   }

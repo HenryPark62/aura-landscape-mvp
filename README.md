@@ -21,6 +21,14 @@ python -m venv .venv
 - 시연 영상용 자동 진행: 주소 끝에 `#tour` (요청 → 비교 → 주민 선호 → 쉼터 이동 → 시공 전 검토, 약 57초, 자막·커서 표시)
 - 같은 와이파이의 휴대폰으로 보기: `set HOST=0.0.0.0` 후 실행, `http://<PC IP>:8000`
 
+## 휴대폰에 설치 · 3D 보기
+
+- 웹앱(PWA): 휴대폰 브라우저에서 주소를 연 뒤 '홈 화면에 추가'(iPhone Safari 공유 메뉴, Android Chrome 메뉴). 주소창 없이 앱처럼 열림
+- 한 번 연 뒤에는 오프라인에서도 화면이 열림 (`static/sw.js`가 앱 파일을 캐시, 사이트 맨 위 `/sw.js`로 배포)
+- 3D 보기: 안 카드·수정 패널·검토 요약의 '3D' 버튼. 시점은 비스듬히 / 위에서 / 눈높이(남측 출입구 1.6m)
+  - 치수: 쉼터 3m×3m·높이 2.6m, 벤치 1.8m, 식재 구역 2m×2m, 교목 H4.0×R15(식재 시점). 단순화한 모형
+  - Three.js r170을 jsDelivr에서 불러옴 (`static/view3d.js`, 첫 3D 열 때만 내려받음)
+
 ## 웹 체험판 (GitHub Pages)
 
 **https://henrypark62.github.io/aura-landscape-mvp/** (발표용: 주소 끝에 `#demo`)
