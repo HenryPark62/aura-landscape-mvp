@@ -128,7 +128,7 @@ export function mount(el, { layout, site, selectedId = null, changed = [] }) {
       return { pos: dir.normalize().multiplyScalar(d).toArray(), target: [0, 0.5, 0] };
     },
     top: () => ({ pos: [0, Math.max(24, fit(W + 2, H + 2) + 1), 0.01], target: [0, 0, 0] }),
-    eye: () => ({ pos: [south.x + south.w / 2 - W / 2, 1.6, H / 2 + 2], target: [south.x + south.w / 2 - W / 2, 1.6, -H / 2] }),
+    eye: () => ({ pos: [south.x + south.w / 2 - W / 2, 1.6, H / 2 + (camera.aspect < 1 ? 7 : 2)], target: [south.x + south.w / 2 - W / 2, 1.6, -H / 2] }),
   };
   let anim = null;
   function setView(name, instant) {
