@@ -1,0 +1,164 @@
+// 시연 영상 녹화용 자동 진행: 주소 끝에 #tour
+// 화면 조작은 실제 사용자와 같은 DOM 이벤트로만 함 (앱 내부 상태를 직접 건드리지 않음)
+(function () {
+  if (location.hash !== '#tour') return;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const $ = (s) => document.querySelector(s);
+
+  const css = document.createElement('style');
+  css.textContent = `
+    .tour-cursor{position:fixed;left:0;top:0;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;
+      background:rgba(20,24,22,.55);border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.25);z-index:9999;pointer-events:none;
+      transition:transform .55s cubic-bezier(.3,.7,.3,1),background .15s}
+    .tour-cursor.down{background:rgba(30,106,68,.85)}
+    .tour-cap{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:9998;pointer-events:none;
+      background:#141816;color:#fff;font:600 17px/1.45 Pretendard,system-ui,sans-serif;padding:10px 18px;border-radius:6px;
+      max-width:min(880px,92vw);text-align:center;opacity:0;transition:opacity .25s}
+    .tour-cap.on{opacity:1}
+    .tour-cap small{display:block;font-weight:500;font-size:13px;opacity:.7;margin-bottom:2px}`;
+  document.head.appendChild(css);
+  const cur = document.createElement('div'); cur.className = 'tour-cursor';
+  const cap = document.createElement('div'); cap.className = 'tour-cap';
+  document.body.append(cur, cap);
+  let cx = innerWidth * 0.6, cy = innerHeight * 0.6;
+  cur.style.transform = `translate(${cx}px,${cy}px)`;
+
+  async function caption(step, text) {
+    cap.classList.remove('on'); await sleep(200);
+    cap.innerHTML = `${step ? `<small>${step}</small>` : ''}${text}`;
+    cap.classList.add('on');
+  }
+  async function waitFor(sel, ms = 8000) {
+    const t0 = Date.now();
+    for (;;) {
+      const el = typeof sel === 'function' ? sel() : $(sel);
+      if (el && !el.disabled) return el;
+      if (Date.now() - t0 > ms) throw new Error('tour: not found ' + sel);
+      await sleep(80);
+    }
+  }
+  async function scrollTo(el, block = 'center') {
+    const r = el.getBoundingClientRect();
+    if (r.top < 70 || r.bottom > innerHeight - 120) { el.scrollIntoView({ behavior: 'smooth', block }); await sleep(650); }
+  }
+  async function pointAt(el) {
+    await scrollTo(el);
+    const r = el.getBoundingClientRect();
+    cx = r.left + r.width / 2; cy = r.top + r.height / 2;
+    cur.style.transform = `translate(${cx}px,${cy}px)`;
+    await sleep(600);
+  }
+  async function click(sel, after = 500) {
+    const el = await waitFor(sel);
+    await pointAt(el);
+    cur.classList.add('down'); await sleep(140);
+    el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+    cur.classList.remove('down');
+    await sleep(after);
+  }
+  async function type(sel, text, perChar = 55) {
+    const el = await waitFor(sel);
+    await pointAt(el);
+    el.focus();
+    for (const ch of text) { el.value += ch; await sleep(perChar); }
+  }
+  async function smoothScroll(y, ms = 900) {
+    const y0 = scrollY, t0 = performance.now();
+    for (;;) {
+      const k = Math.min(1, (performance.now() - t0) / ms);
+      window.scrollTo(0, y0 + (y - y0) * (1 - Math.pow(1 - k, 3)));
+      if (k === 1) break;
+      await sleep(16);
+    }
+  }
+  function change(el, value) { el.value = value; el.dispatchEvent(new Event('change', { bubbles: true })); }
+  const btn = (action, extra = '') => `[data-action="${action}"]${extra}`;
+  const byText = (sel, text) => () => [...document.querySelectorAll(sel)].find((e) => e.textContent.trim().startsWith(text));
+
+  async function run() {
+    await waitFor('#msg', 15000);
+    await sleep(900);
+
+    // 1. 요청 듣기
+    await caption('1 · 요청 듣기', '주민이 평소 말로 요청');
+    await type('#msg', '쉼터 두 곳은 꼭 필요하고, 식재 면적도 136㎡ 이상이면 좋겠어요.', 45);
+    await click('button.send', 300);
+    await caption('1 · 요청 듣기', '필수·선호를 나눠 받아 적고, 원문 근거를 함께 표시');
+    await waitFor(btn('solve'));
+    await sleep(2600);
+    await click(btn('solve'), 300);
+
+    // 2. 배치 비교
+    await waitFor(byText('[data-action="choose"]', 'A안'));
+    await caption('2 · 배치 비교', '쉼터 2곳과 식재 136㎡는 동시 충족 불가 → 같은 축척 도면 2장으로 비교');
+    window.scrollTo(0, 0);
+    await sleep(3200);
+    const plans = $('.plans') || $('.plan');
+    if (plans) await smoothScroll(plans.getBoundingClientRect().top + scrollY - 64, 900);
+    await caption('2 · 배치 비교', 'A안 쉼터 2곳·식재 132㎡(−4㎡) / B안 쉼터 1곳·식재 136㎡(−1곳)');
+    await sleep(3200);
+
+    // 주민 선호
+    const votes = await waitFor('.votes');
+    await caption('2 · 주민 의견', '주민 선호 집계 · 사전 설문 136명 결과와 나란히');
+    await pointAt(votes);
+    await type('#voteComment', '아이들이 앉아 쉴 곳이 두 곳은 있어야 해요', 35);
+    await click(btn('vote', '[data-k="A"]'), 400);
+    await click(btn('vote', '[data-k="more"]'), 400);
+    await sleep(1600);
+
+    // 필수 조건 변경은 동의 필요
+    await caption('2 · 배치 비교', '필수 조건을 바꾸는 B안은 동의 확인을 거쳐야 선택 가능');
+    await click(byText('[data-action="choose"]', 'B안'), 2400);
+    await click(btn('modal-close'), 400);
+    await caption('2 · 배치 비교', 'A안 선택');
+    await click(byText('[data-action="choose"]', 'A안'), 900);
+
+    // 일부 수정
+    await caption('2 · 일부 수정', '쉼터를 눌러 1m씩 이동 → 바뀌는 칸과 식재 변화를 미리 보기');
+    const sh = await waitFor(() => $('#editPanel [data-shelter="S02"]') || $('#editPanel [data-shelter]'));
+    await click(() => $(`#editPanel [data-shelter="${sh.dataset.shelter}"]`), 500);
+    await click('#editPanel [data-action="move"][data-dy="1"]', 2600);
+    await click(btn('edit-apply'), 1200);
+    await caption('2 · 일부 수정', '적용하면 v2로 기록. 다른 쉼터와 산책로는 그대로');
+    await sleep(2000);
+    await click(btn('to-review'), 600);
+
+    // 3. 시공 전 검토
+    await waitFor('.review .item');
+    await caption('3 · 시공 전 검토', '항목별 필요 도면·담당 정리. 입주민은 열람만');
+    await sleep(2200);
+    await click(btn('role', '[data-role="pro"]'), 500);
+    await caption('3 · 시공 전 검토', '설계·시공 담당이 자료 상태와 판단을 기록');
+    const judgements = [
+      ['보행', '산책로 폭 유지, 쉼터 앞 단차 없음'], ['배수', '배수 경사 2% 확보, 급수전 위치 확인'],
+      ['식재', '토심 60cm 확보 확인'], ['구조', '기초 위치 매설관 없음, 방수층 보호 상세 반영'],
+      ['공용부', '입주자대표회의 동의 절차 확인'], ['조명', '야간 조도 기준 확인'],
+    ];
+    const items = [...document.querySelectorAll('.review .item h3')].map((h) => h.textContent);
+    const n = items.length;
+    const say = (i) => (judgements.find(([k]) => items[i].includes(k)) || [, '확인함'])[1];
+    for (let i = 0; i < n; i++) {
+      const sel = await waitFor(`select[data-input="status"][data-i="${i}"]`);
+      if (i < 2) await pointAt(sel);
+      change(sel, sel.options[sel.options.length - 1].value);
+      const ta = await waitFor(`textarea[data-input="judge"][data-i="${i}"]`);
+      if (i < 2) { await type(`textarea[data-input="judge"][data-i="${i}"]`, say(i), 30); change(ta, ta.value); }
+      else { change(ta, say(i)); await sleep(200); }
+    }
+    await caption('3 · 시공 전 검토', '선호안 선택과 시공 승인은 따로 기록');
+    await click(btn('approve'), 900);
+    const log = $('.log');
+    if (log) await pointAt(log);
+    await sleep(2600);
+    await caption('', '같은공간 · AURA<br><span style="font-weight:500;font-size:15px">henrypark62.github.io/aura-landscape-mvp</span>');
+    await sleep(3000);
+    document.body.dataset.tourDone = '1';
+  }
+
+  // 녹화 시작 신호를 기다림 (녹화 도구가 window.__tourStart를 부름). 직접 열면 1.5초 뒤 시작
+  let started = false;
+  const start = () => { if (started) return; started = true; history.replaceState(null, '', location.pathname); run().catch((e) => { console.error(e); document.body.dataset.tourDone = 'error'; }); };
+  window.__tourStart = start;
+  if (!new URLSearchParams(location.search).has('wait')) setTimeout(start, 1500);
+})();

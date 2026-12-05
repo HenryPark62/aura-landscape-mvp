@@ -14,10 +14,11 @@ cd mvp
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 .venv\Scripts\python server.py          # http://127.0.0.1:8000
-.venv\Scripts\python -m pytest -q       # 26개 테스트
+.venv\Scripts\python -m pytest -q       # 40개 테스트
 ```
 
 - 발표용 바로가기: `http://127.0.0.1:8000/#demo` (예시 문장 → 비교 화면 자동 진행), `#demo-review` (검토 화면까지)
+- 시연 영상용 자동 진행: 주소 끝에 `#tour` (요청 → 비교 → 주민 선호 → 쉼터 이동 → 시공 전 검토, 약 57초, 자막·커서 표시)
 - 같은 와이파이의 휴대폰으로 보기: `set HOST=0.0.0.0` 후 실행, `http://<PC IP>:8000`
 
 ## 웹 체험판 (GitHub Pages)
@@ -29,6 +30,20 @@ python -m venv .venv
 - Claude 해석은 없음(키를 브라우저에 둘 수 없음). 규칙 해석만 사용
 - `main`에 push하면 `.github/workflows/pages.yml`이 데이터를 다시 만들고 자동 배포
 - Python과 같은 결과인지 `tests/test_static_parity.py`로 확인 (문장 해석, 조건 224가지, 쉼터 이동, 점검표)
+
+## 시연 영상 녹화
+
+`#tour`를 headless Chrome으로 재생해 1080p MP4로 만듦. Chrome, Node 22 이상 필요.
+
+```bat
+.venv\Scripts\python -m pip install imageio-ffmpeg
+.venv\Scripts\python -m http.server 8010 --directory <Pages와 같은 구조의 _site>
+node tools\record_tour.mjs http://127.0.0.1:8010/ frames 1440 810 1.3334
+<ffmpeg> -f concat -safe 0 -i frames\list.txt -vf "fps=30,scale=1920:1080,format=yuv420p" -c:v libx264 -crf 20 tour.mp4
+```
+
+- 배포된 주소를 그대로 녹화해도 됨: `node tools\record_tour.mjs https://henrypark62.github.io/aura-landscape-mvp/ frames 1440 810 1.3334`
+- 라이트 모드로 녹화. 다크 모드는 `set SCHEME=dark`
 
 ## 웹 배포 (Render 무료 플랜)
 
