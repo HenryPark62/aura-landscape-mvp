@@ -361,6 +361,7 @@
     </div>
     </details>
     ${S.chosen ? renderEditPanel() : ''}`;
+    (window.requestIdleCallback || setTimeout)(() => load3D().catch(() => {}));
   }
 
   function voteCounts() {
@@ -642,6 +643,9 @@
   // ------------------------------------------------------------ 모달
   function alertBox(text) { modal = { kind: 'alert', text }; renderModal(); }
   const VIEWS = [['oblique', '비스듬히'], ['top', '위에서'], ['eye', '눈높이']];
+  // 비교 화면에 들어오면 3D 모듈을 미리 받아 둠 (버튼을 눌렀을 때 바로 열리도록)
+  let view3dLoad = null;
+  const load3D = () => (view3dLoad = view3dLoad || import('./view3d.js').catch((e) => { view3dLoad = null; throw e; }));
   function open3D(src, key) {
     let layout, selectedId = null, changed = [], title;
     if (src === 'plan') { const p = S.result.plans.find((x) => x.key === key); layout = p.layout; title = `${p.key}안 · ${p.title}`; }
@@ -672,7 +676,7 @@
         </div>
       </div></div>`;
       const box = root.querySelector('#v3d'), m = modal;
-      import('./view3d.js').then((mod) => {
+      load3D().then((mod) => {
         if (modal !== m) return;
         box.innerHTML = '';
         viewer = mod.mount(box, { layout: m.layout, site: SITE, selectedId: m.selectedId, changed: m.changed });
