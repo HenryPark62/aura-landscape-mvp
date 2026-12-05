@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: aura-same-space
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/status
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: AURA_LLM_PER_IP_HOUR
+        value: "20"
+      - key: AURA_LLM_PER_DAY
+        value: "300"

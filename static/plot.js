@@ -1,0 +1,97 @@
+/* 도면과 그래프. 좌표는 모두 서버 계산값을 그대로 그린다. */
+(function () {
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function planSVG(layout, site, opts = {}) {
+    const C = 24, mx = 10, mt = 30, mb = 30;
+    const W = site.width, H = site.height;
+    const vw = W * C + mx * 2, vh = H * C + mt + mb;
+    const X = (x) => mx + x * C, Y = (y) => mt + y * C;
+    const sel = opts.selectedId, changed = opts.changed || [];
+    let s = `<svg class="plot" viewBox="0 0 ${vw} ${vh}" role="img" aria-label="${esc(opts.label || '배치도')}">`;
+    s += `<rect x="${X(0)}" y="${Y(0)}" width="${W * C}" height="${H * C}" style="fill:var(--plot-bg);stroke:var(--ink)" stroke-width="2"/>`;
+    for (let x = 1; x < W; x++) s += `<line x1="${X(x)}" y1="${Y(0)}" x2="${X(x)}" y2="${Y(H)}" style="stroke:var(--plot-grid)"/>`;
+    for (let y = 1; y < H; y++) s += `<line x1="${X(0)}" y1="${Y(y)}" x2="${X(W)}" y2="${Y(y)}" style="stroke:var(--plot-grid)"/>`;
+    for (const w of site.walkways || []) {
+      s += `<rect x="${X(w.x)}" y="${Y(w.y)}" width="${w.w * C}" height="${w.h * C}" style="fill:var(--walk)"/>`;
+      const cx = X(w.x + w.w / 2);
+      s += `<line x1="${cx}" y1="${Y(w.y) + 6}" x2="${cx}" y2="${Y(w.y + w.h) - 6}" style="stroke:var(--walk-line)" stroke-dasharray="6 6" stroke-width="2"/>`;
+    }
+    for (const e of site.entrances || []) {
+      const cx = X(e.x + e.w / 2), top = e.y === 0;
+      const yy = top ? Y(0) : Y(H);
+      const tip = top ? yy + 2 : yy - 2, base = top ? yy - 12 : yy + 12;
+      s += `<path d="M${cx - 9} ${base} L${cx + 9} ${base} L${cx} ${tip} Z" style="fill:var(--sun)"/>`;
+      s += `<text x="${cx + 14}" y="${top ? yy - 10 : yy + 20}" font-size="12" style="fill:var(--muted)">${esc(e.label || '출입구')}</text>`;
+    }
+    for (const t of layout.tiles) {
+      const x = X(t.x), y = Y(t.y), w = t.w * C, h = t.h * C;
+      s += `<rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h - 4}" rx="3" style="fill:var(--tile);stroke:var(--tile-line)" stroke-width="1.6"/>`;
+      s += `<circle cx="${x + w / 2}" cy="${y + h / 2}" r="${C * 0.5}" style="fill:var(--tree)" opacity=".9"/>`;
+    }
+    for (const sh of layout.shelters) {
+      const x = X(sh.x), y = Y(sh.y), w = sh.w * C, h = sh.h * C, on = sh.id === sel;
+      const attrs = opts.interactive ? `data-shelter="${esc(sh.id)}" tabindex="0" role="button" aria-label="${esc(sh.id)} 쉼터 고르기" style="cursor:pointer"` : '';
+      s += `<g ${attrs}>`;
+      s += `<rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h - 4}" rx="4" style="fill:var(--shelter);stroke:${on ? 'var(--accent)' : 'var(--shelter-line)'}" stroke-width="${on ? 4 : 2}"/>`;
+      s += `<rect x="${x + 8}" y="${y + 8}" width="${w - 16}" height="${h - 16}" rx="3" fill="none" style="stroke:var(--shelter-line)" stroke-dasharray="4 4" opacity=".6"/>`;
+      s += `<rect x="${x + C * 0.6}" y="${y + C * 0.45}" width="${w - C * 1.2}" height="${C * 0.32}" rx="2" style="fill:var(--bench)"/>`;
+      s += `<rect x="${x + C * 0.6}" y="${y + h - C * 0.77}" width="${w - C * 1.2}" height="${C * 0.32}" rx="2" style="fill:var(--bench)"/>`;
+      s += `<text x="${x + w / 2}" y="${y + h / 2 + 5}" text-anchor="middle" font-size="13" font-weight="700" style="fill:var(--ink)">${esc(sh.id)}</text>`;
+      s += `</g>`;
+    }
+    for (const c of changed) {
+      s += `<rect x="${X(c.x) + 1.5}" y="${Y(c.y) + 1.5}" width="${C - 3}" height="${C - 3}" fill="none" style="stroke:var(--changed)" stroke-width="2.5"/>`;
+    }
+    s += `<text x="${X(0)}" y="${vh - 8}" font-size="12" style="fill:var(--muted)">${W}m × ${H}m · 격자 1m</text>`;
+    s += `</svg>`;
+    return s;
+  }
+
+  const fmaxAt = (frontier, n) => (frontier.find((f) => f.shelters === n) || frontier[0]).planting_m2;
+
+  function frontierSVG(allFrontier, req, plans) {
+    const w = 560, h = 230, ml = 46, mr = 30, mt = 28, mb = 40;
+    const maxAll = Math.max(...allFrontier.map((f) => f.shelters));
+    const want = Math.max(3, ((req && req.shelters && req.shelters.value) || 0) + 1, ...(plans || []).map((p) => p.layout.shelter_count + 1));
+    const frontier = allFrontier.filter((f) => f.shelters <= Math.min(maxAll, want));
+    const ns = frontier.map((f) => f.shelters);
+    const vals = frontier.map((f) => f.planting_m2);
+    const P = req && req.planting_m2 && req.planting_m2.value;
+    const n = req && req.shelters && req.shelters.value;
+    let lo = Math.min(...vals), hi = Math.max(...vals);
+    if (P != null) { lo = Math.min(lo, P); hi = Math.max(hi, P); }
+    lo = Math.floor((lo - 4) / 4) * 4; hi = Math.ceil((hi + 4) / 4) * 4;
+    const maxN = Math.max(...ns);
+    const X = (k) => ml + (k / maxN) * (w - ml - mr);
+    const Y = (v) => mt + (1 - (v - lo) / (hi - lo)) * (h - mt - mb);
+    let s = `<svg class="plot" viewBox="0 0 ${w} ${h}" role="img" aria-label="쉼터 수에 따른 최대 식재 면적">`;
+    const step = (hi - lo) > 40 ? 16 : 8;
+    for (let v = lo; v <= hi; v += step) {
+      s += `<line x1="${ml}" y1="${Y(v)}" x2="${w - mr}" y2="${Y(v)}" style="stroke:var(--plot-grid)"/>`;
+      s += `<text x="${ml - 8}" y="${Y(v) + 4}" text-anchor="end" font-size="11" style="fill:var(--muted)">${v}</text>`;
+    }
+    s += `<line x1="${ml}" y1="${h - mb}" x2="${w - mr}" y2="${h - mb}" style="stroke:var(--hair-strong)"/>`;
+    s += `<path d="${frontier.map((f, i) => `${i ? 'L' : 'M'}${X(f.shelters)} ${Y(f.planting_m2)}`).join(' ')}" fill="none" style="stroke:var(--hair-strong)" stroke-width="1.5"/>`;
+    const planAt = {};
+    for (const p of plans || []) planAt[p.layout.shelter_count] = (planAt[p.layout.shelter_count] || '') + p.key;
+    for (const f of frontier) {
+      const x = X(f.shelters), y = Y(f.planting_m2), mark = planAt[f.shelters];
+      s += `<circle cx="${x}" cy="${y}" r="${mark ? 7 : 5}" style="fill:${mark ? 'var(--accent)' : 'var(--tile-line)'}"/>`;
+      s += `<text x="${x}" y="${h - mb + 18}" text-anchor="middle" font-size="12" style="fill:var(--muted)">${f.shelters}곳</text>`;
+      // 값 라벨은 점 아래, 요청 라벨은 점 위에 두어 겹치지 않게
+      s +=`<text x="${x + 9}" y="${y + 18}" font-size="12" font-weight="700" style="fill:var(--accent-text)">${f.planting_m2}${mark ? ' · ' + mark + '안' : ''}</text>`;
+    }
+    if (P != null && n != null && n <= maxN) {
+      const x = X(n), y = Y(P), yA = Y(fmaxAt(frontier, n));
+      s += `<line x1="${x}" y1="${y}" x2="${x}" y2="${yA}" style="stroke:var(--warn)" stroke-dasharray="4 4" stroke-width="1.5"/>`;
+      s += `<circle cx="${x}" cy="${y}" r="7" style="fill:var(--surface);stroke:var(--warn)" stroke-width="2.5"/>`;
+      s += `<text x="${x}" y="${Math.min(y, yA) - 12}" text-anchor="middle" font-size="12" font-weight="700" style="fill:var(--warn)">요청 ${P}㎡</text>`;
+    }
+    s += `<text x="${w - mr}" y="${h - 4}" text-anchor="end" font-size="11" style="fill:var(--muted)">쉼터 수 → (세로: 최대 식재 ㎡)</text>`;
+    s += `</svg>`;
+    return s;
+  }
+
+  window.AuraPlot = { planSVG, frontierSVG, esc };
+})();
