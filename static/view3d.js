@@ -124,7 +124,7 @@ export function mount(el, { layout, site, selectedId = null, changed = [] }) {
   };
   const views = {
     oblique: () => {
-      const dir = new THREE.Vector3(-W * 0.75, 13, H * 1.15), d = Math.max(15, fit(W + 4, H + 4) * 0.92);
+      const dir = new THREE.Vector3(-W * 0.75, 13, H * 1.15), d = Math.max(15, fit(W + 4, H + 4) * (camera.aspect < 1 ? 1.05 : 0.92));
       return { pos: dir.normalize().multiplyScalar(d).toArray(), target: [0, 0.5, 0] };
     },
     top: () => ({ pos: [0, Math.max(24, fit(W + 2, H + 2) + 1), 0.01], target: [0, 0, 0] }),
