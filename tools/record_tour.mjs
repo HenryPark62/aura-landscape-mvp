@@ -69,11 +69,9 @@ handlers['Page.screencastFrame'] = ({ data, metadata, sessionId }) => {
 };
 await send('Page.startScreencast', { format: 'jpeg', quality: 90, maxWidth: Math.round(w * scale), maxHeight: Math.round(h * scale), everyNthFrame: 1 });
 await sleep(600);
-const t0 = Date.now() / 1000;
 await evaluate('window.__tourStart()');
 let done = '';
 for (let i = 0; i < 1200 && !done; i++) { await sleep(250); done = await evaluate('document.body.dataset.tourDone || ""'); }
-const t1 = Date.now() / 1000;
 await send('Page.stopScreencast');
 await sleep(300);
 const errors = await evaluate('document.body.dataset.tourDone');
@@ -81,7 +79,7 @@ const errors = await evaluate('document.body.dataset.tourDone');
 // ffmpeg concat 목록: 프레임마다 다음 프레임까지 머문 시간
 const lines = [];
 for (let i = 0; i < frames.length; i++) {
-  const next = i + 1 < frames.length ? frames[i + 1].t : Math.max(frames[i].t + 0.5, frames[0].t + (t1 - t0));
+  const next = i + 1 < frames.length ? frames[i + 1].t : frames[i].t + 0.8;  // 마지막 장면 0.8초
   lines.push(`file '${frames[i].f.replace(/\\/g, '/')}'`, `duration ${Math.max(0.001, next - frames[i].t).toFixed(4)}`);
 }
 if (frames.length) lines.push(`file '${frames.at(-1).f.replace(/\\/g, '/')}'`);

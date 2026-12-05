@@ -77,26 +77,26 @@
 
   async function run() {
     await waitFor('#msg', 15000);
-    await sleep(500);
 
     // 1. 요청 듣기
     await caption('1 · 요청 듣기', '주민이 평소 말로 요청');
+    await sleep(1400);
     await type('#msg', '쉼터 두 곳은 꼭 필요하고, 식재 면적도 136㎡ 이상이면 좋겠어요.', 32);
     await click('button.send', 300);
     await caption('1 · 요청 듣기', '필수·선호를 나눠 받아 적고, 원문 근거를 함께 표시');
     await waitFor(btn('solve'));
-    await sleep(2600);
+    await sleep(2000);
     await click(btn('solve'), 300);
 
     // 2. 배치 비교
     await waitFor(byText('[data-action="choose"]', 'A안'));
     await caption('2 · 배치 비교', '쉼터 2곳과 식재 136㎡는 동시 충족 불가 → 같은 축척 도면 2장으로 비교');
     window.scrollTo(0, 0);
-    await sleep(3200);
+    await sleep(2600);
     const plans = $('.plans') || $('.plan');
     if (plans) await smoothScroll(plans.getBoundingClientRect().top + scrollY - 64, 900);
     await caption('2 · 배치 비교', 'A안 쉼터 2곳·식재 132㎡(−4㎡) / B안 쉼터 1곳·식재 136㎡(−1곳)');
-    await sleep(3200);
+    await sleep(2400);
 
     // 주민 선호
     const votes = await waitFor('.votes');
@@ -105,7 +105,7 @@
     await type('#voteComment', '아이들이 앉아 쉴 곳이 두 곳은 있어야 해요', 25);
     await click(btn('vote', '[data-k="A"]'), 400);
     await click(btn('vote', '[data-k="more"]'), 400);
-    await sleep(1600);
+    await sleep(1200);
 
     // 필수 조건 변경은 동의 필요
     await caption('2 · 배치 비교', '필수 조건을 바꾸는 B안은 동의 확인을 거쳐야 선택 가능');
@@ -118,16 +118,16 @@
     await caption('2 · 일부 수정', '쉼터를 눌러 1m씩 이동 → 바뀌는 칸과 식재 변화를 미리 보기');
     const sh = await waitFor(() => $('#editPanel [data-shelter="S02"]') || $('#editPanel [data-shelter]'));
     await click(() => $(`#editPanel [data-shelter="${sh.dataset.shelter}"]`), 500);
-    await click('#editPanel [data-action="move"][data-dy="1"]', 2600);
+    await click('#editPanel [data-action="move"][data-dy="1"]', 2200);
     await click(btn('edit-apply'), 1200);
     await caption('2 · 일부 수정', '적용하면 v2로 기록. 다른 쉼터와 산책로는 그대로');
-    await sleep(2000);
+    await sleep(1500);
     await click(btn('to-review'), 600);
 
     // 3. 시공 전 검토
     await waitFor('.review .item');
     await caption('3 · 시공 전 검토', '항목별 필요 도면·담당 정리. 입주민은 열람만');
-    await sleep(2200);
+    await sleep(1800);
     await click(btn('role', '[data-role="pro"]'), 500);
     await caption('3 · 시공 전 검토', '설계·시공 담당이 자료 상태와 판단을 기록');
     const judgements = [
@@ -150,9 +150,9 @@
     await click(btn('approve'), 900);
     const log = $('.log');
     if (log) await pointAt(log);
-    await sleep(2600);
+    await sleep(2000);
     await caption('', '같은공간 · AURA<br><span style="font-weight:500;font-size:15px">henrypark62.github.io/aura-landscape-mvp</span>');
-    await sleep(2600);
+    await sleep(2200);
     document.body.dataset.tourDone = '1';
   }
 
