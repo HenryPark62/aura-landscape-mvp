@@ -85,18 +85,18 @@
     await click('button.send', 300);
     await caption('1 · 요청 듣기', '필수·선호로 나눠 정리, 원문 근거 표시');
     await waitFor(btn('solve'));
-    await sleep(1600);
+    await sleep(1200);
     await click(btn('solve'), 300);
 
     // 2. 배치 비교
     await waitFor(byText('[data-action="choose"]', 'A안'));
     await caption('2 · 배치 비교', '쉼터 2곳과 식재 136㎡는 동시 충족 불가 → 같은 축척 도면 2장으로 비교');
     window.scrollTo(0, 0);
-    await sleep(1800);
+    await sleep(1400);
     const plans = $('.plans') || $('.plan');
     if (plans) await smoothScroll(plans.getBoundingClientRect().top + scrollY - 64, 700);
     await caption('2 · 배치 비교', 'A안 쉼터 2곳·식재 132㎡(−4㎡) / B안 쉼터 1곳·식재 136㎡(−1곳)');
-    await sleep(1800);
+    await sleep(1400);
 
     // 쉼터 위치: 산책로 양쪽에 나누기
     const toggle = async (on) => {
@@ -174,7 +174,7 @@
     // 3. 시공 전 검토
     await waitFor('.review .item');
     await caption('3 · 시공 전 검토', '항목별 필요 도면·담당 정리. 입주민은 열람만');
-    await sleep(1200);
+    await sleep(900);
     await click(btn('role', '[data-role="pro"]'), 500);
     await caption('3 · 시공 전 검토', '설계·시공 담당이 자료 상태와 판단을 기록');
     const judgements = [
@@ -197,9 +197,9 @@
     await click(btn('approve'), 600);
     const log = $('.log');
     if (log) await pointAt(log);
-    await sleep(1000);
+    await sleep(700);
     await caption('', '같은공간 · AURA<br><span style="font-weight:500;font-size:15px">henrypark62.github.io/aura-landscape-mvp</span>');
-    await sleep(1600);
+    await sleep(1400);
     document.body.dataset.tourDone = '1';
   }
 
