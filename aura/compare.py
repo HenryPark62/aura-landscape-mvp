@@ -115,7 +115,11 @@ def compare(site: Site, req: SolveRequest) -> dict:
         if k is None:
             status = "planting_impossible"
             lay_b = best(0)
-            plans.append(_plan("B", "식재 최대안 · 쉼터 0곳", lay_b, req, kind="max_planting"))
+            if n == 0:
+                # 쉼터 0곳 요청이면 A안이 곧 식재 최대안. 같은 배치를 두 번 내지 않음
+                plans[0] = _plan("A", "식재 최대안 · 쉼터 0곳", lay_b, req, kind="max_planting")
+            else:
+                plans.append(_plan("B", "식재 최대안 · 쉼터 0곳", lay_b, req, kind="max_planting"))
             headline = f"식재 {P}㎡는 이 대상지에 배치 불가"
             detail = f"쉼터를 모두 빼도 식재 최대 {fmax[0]}㎡. {P - fmax[0]}㎡ 부족."
         else:

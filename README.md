@@ -211,7 +211,7 @@ flowchart LR
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 .venv\Scripts\python server.py          # http://127.0.0.1:8000
-.venv\Scripts\python -m pytest -q       # 43개 테스트 (node가 있으면 브라우저 계산 일치 테스트 포함)
+.venv\Scripts\python -m pytest -q       # 약 380개, 10초 이내 (node가 있으면 브라우저 계산 일치, node·Chrome이 있으면 검토 화면 테스트 포함)
 ```
 
 - 같은 와이파이의 휴대폰으로 보기: `set HOST=0.0.0.0` 후 실행 → `http://<PC IP>:8000`

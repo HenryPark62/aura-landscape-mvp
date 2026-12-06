@@ -106,7 +106,9 @@
       let k = null; for (let i = 0; i < n; i++) if (fmax[i] >= P) k = i;
       if (k == null) {
         status = 'planting_impossible';
-        plans.push(plan('B', '식재 최대안 · 쉼터 0곳', best(0), req, 'max_planting'));
+        // 쉼터 0곳 요청이면 A안이 곧 식재 최대안. 같은 배치를 두 번 내지 않음
+        if (n === 0) plans[0] = plan('A', '식재 최대안 · 쉼터 0곳', best(0), req, 'max_planting');
+        else plans.push(plan('B', '식재 최대안 · 쉼터 0곳', best(0), req, 'max_planting'));
         headline = `식재 ${P}㎡는 이 대상지에 배치 불가`;
         detail = `쉼터를 모두 빼도 식재 최대 ${fmax[0]}㎡. ${P - fmax[0]}㎡ 부족.`;
       } else {
