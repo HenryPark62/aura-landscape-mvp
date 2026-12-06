@@ -80,31 +80,58 @@
 
     // 1. 요청 듣기
     await caption('1 · 요청 듣기', '주민이 평소 말로 요청');
-    await sleep(1000);
-    await type('#msg', '쉼터 두 곳은 꼭 필요하고, 식재 면적도 136㎡ 이상이면 좋겠어요.', 32);
+    await sleep(600);
+    await type('#msg', '쉼터 두 곳은 꼭 필요하고, 식재 면적도 136㎡ 이상이면 좋겠어요.', 26);
     await click('button.send', 300);
     await caption('1 · 요청 듣기', '필수·선호로 나눠 정리, 원문 근거 표시');
     await waitFor(btn('solve'));
-    await sleep(2000);
+    await sleep(1600);
     await click(btn('solve'), 300);
 
     // 2. 배치 비교
     await waitFor(byText('[data-action="choose"]', 'A안'));
     await caption('2 · 배치 비교', '쉼터 2곳과 식재 136㎡는 동시 충족 불가 → 같은 축척 도면 2장으로 비교');
     window.scrollTo(0, 0);
-    await sleep(2200);
+    await sleep(1800);
     const plans = $('.plans') || $('.plan');
     if (plans) await smoothScroll(plans.getBoundingClientRect().top + scrollY - 64, 700);
     await caption('2 · 배치 비교', 'A안 쉼터 2곳·식재 132㎡(−4㎡) / B안 쉼터 1곳·식재 136㎡(−1곳)');
-    await sleep(2100);
+    await sleep(1800);
 
-    // 주민 선호
-    const votes = await waitFor('.votes');
-    await caption('2 · 주민 의견', '주민 선호 집계 · 사전 설문 136명 결과와 나란히');
-    await pointAt(votes);
-    await type('#voteComment', '아이들이 앉아 쉴 곳이 두 곳은 있어야 해요', 25);
-    await click(btn('vote', '[data-k="A"]'), 400);
-    await sleep(1000);
+    // 쉼터 위치: 산책로 양쪽에 나누기
+    const toggle = async (on) => {
+      const el = await waitFor('[data-input="spread"]');
+      await pointAt(el);
+      cur.classList.add('down'); await sleep(120);
+      el.checked = on; el.dispatchEvent(new Event('change', { bubbles: true }));
+      cur.classList.remove('down');
+    };
+    await caption('2 · 배치 비교', 'A안은 쉼터 2곳이 한쪽에 모임 → 산책로 양쪽에 나누면 식재 −4㎡');
+    await toggle(true);
+    await sleep(2000);
+    await toggle(false);
+    await sleep(500);
+
+    // 휴대폰 투표
+    await caption('2 · 주민 투표', 'QR로 휴대폰 투표방 열기 · 주민은 각자 휴대폰으로 투표');
+    await click(btn('poll-open'), 200);
+    await waitFor('#pollQR svg', 60000);
+    await pointAt($('.poll-qr'));
+    await sleep(900);
+    {
+      // 시연용 투표 3건: 다른 휴대폰에서 들어온 것처럼 투표방 API로 전송
+      const id = JSON.parse(localStorage.getItem('aura-mvp-v1')).poll.id;
+      const base = location.hostname.endsWith('github.io') ? 'https://aura-same-space.onrender.com/' : '';
+      const demo = [['A', '그늘 쉼터 두 곳이 좋아요'], ['A', ''], ['more', '']];
+      await Promise.all(demo.map(([k, comment], i) => fetch(`${base}api/polls/${id}/vote`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ k, comment, voter: `tour-phone-${i}-${id}` }),
+      })));
+    }
+    await caption('2 · 주민 투표', '휴대폰 투표가 바로 집계 · 사전 설문 136명과 나란히 비교 (시연용 투표)');
+    await click(btn('vote', '[data-k="A"]'), 300);
+    await pointAt($('#voteTable'));
+    await sleep(1800);
 
     // 필수 조건 변경은 동의 필요
     await caption('2 · 배치 비교', '필수 조건을 바꾸는 B안은 동의 확인을 거쳐야 선택 가능');
