@@ -4,6 +4,7 @@
 - 기본: 서버 메모리 + JSON 파일(AURA_POLL_FILE, 기본 data/polls.json)
 - 선택: GitHub Gist (AURA_POLL_GIST_ID + AURA_GITHUB_TOKEN). Render 무료 서버처럼 디스크가 지워지는 곳에서 투표를 보존
 같은 기기(voter)는 한 표만. 다시 누르면 마지막 선택으로 바뀐다.
+투표에는 도면 위 위치(pin)를 붙일 수 있다. 투표방을 연 기기는 admin 토큰으로 투표를 마감한다.
 """
 from __future__ import annotations
 
@@ -38,10 +39,26 @@ class PollCreate(BaseModel):
     plans: list[PollPlan] = Field(min_length=1, max_length=2)
 
 
+class Pin(BaseModel):
+    """도면 위 의견 위치. 좌표는 부지 기준 m (왼쪽 위 0,0)."""
+    plan: Literal["A", "B"]
+    x: float = Field(ge=0, le=200)
+    y: float = Field(ge=0, le=200)
+
+
 class VoteIn(BaseModel):
     k: VoteKey
     voter: str = Field(min_length=6, max_length=64)
     comment: str = Field(default="", max_length=80)
+    pin: Optional[Pin] = None
+
+
+class CloseIn(BaseModel):
+    admin: str = Field(min_length=8, max_length=64)
+
+
+class PollClosed(Exception):
+    """마감된 투표방에 투표."""
 
 
 def _slim_layout(lay: dict) -> dict:
@@ -123,24 +140,44 @@ class PollStore:
                 "headline": req.headline, "request": req.request,
                 "plans": [{"key": p.key, "title": p.title, "layout": _slim_layout(p.layout)} for p in req.plans],
                 "votes": {},
+                "admin": secrets.token_urlsafe(18),
+                "closed": None,
             }
             if len(self.polls) > MAX_POLLS:
                 for old in sorted(self.polls, key=lambda k: self.polls[k]["created"])[: len(self.polls) - MAX_POLLS]:
                     del self.polls[old]
             self._save()
-            return self.public(pid)
+            return {**self.public(pid), "admin": self.polls[pid]["admin"]}
 
     def vote(self, pid: str, v: VoteIn) -> Optional[dict]:
         with self.lock:
             p = self.polls.get(pid)
             if not p:
                 return None
+            if p.get("closed"):
+                raise PollClosed(pid)
             if v.voter not in p["votes"] and len(p["votes"]) >= MAX_VOTES:
                 return self.public(pid)
             if v.k == "B" and not any(pl["key"] == "B" for pl in p["plans"]):
                 return self.public(pid)
-            p["votes"][v.voter] = {"k": v.k, "comment": " ".join(v.comment.split()), "at": time.strftime("%H:%M")}
+            rec = {"k": v.k, "comment": " ".join(v.comment.split()), "at": time.strftime("%H:%M")}
+            if v.pin and any(pl["key"] == v.pin.plan for pl in p["plans"]):
+                rec["pin"] = {"plan": v.pin.plan, "x": round(v.pin.x * 2) / 2, "y": round(v.pin.y * 2) / 2}
+            p["votes"][v.voter] = rec
             self._save()
+            return self.public(pid, v.voter)
+
+    def close(self, pid: str, admin: str) -> Optional[dict]:
+        """마감. 없는 방이면 None, 토큰이 틀리면 PermissionError."""
+        with self.lock:
+            p = self.polls.get(pid)
+            if not p:
+                return None
+            if not p.get("admin") or not secrets.compare_digest(p["admin"], admin):
+                raise PermissionError(pid)
+            if not p.get("closed"):
+                p["closed"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+                self._save()
             return self.public(pid)
 
     def public(self, pid: str, voter: str = "") -> Optional[dict]:
@@ -149,10 +186,18 @@ class PollStore:
             return None
         votes = list(p["votes"].values())
         counts = {k: sum(1 for v in votes if v["k"] == k) for k in KEYS}
-        comments = [{"k": v["k"], "comment": v["comment"], "at": v["at"]} for v in votes if v["comment"]][-20:]
-        mine = p["votes"].get(voter, {}).get("k") if voter else None
+        # 위치 의견은 들어온 순서로 번호를 붙임 (같은 기기가 다시 투표해도 번호 유지)
+        pins, pin_no = [], {}
+        for i, v in enumerate(votes):
+            if v.get("pin"):
+                pin_no[i] = len(pins) + 1
+                pins.append({"n": pin_no[i], **v["pin"], "k": v["k"], "comment": v["comment"]})
+        comments = [{"k": v["k"], "comment": v["comment"], "at": v["at"], **({"pin": pin_no[i]} if i in pin_no else {})}
+                    for i, v in enumerate(votes) if v["comment"]][-20:]
+        me = p["votes"].get(voter, {}) if voter else {}
         return {"id": pid, "created": p["created"], "headline": p["headline"], "request": p["request"],
-                "plans": p["plans"], "counts": counts, "n": len(votes), "comments": comments, "mine": mine}
+                "plans": p["plans"], "counts": counts, "n": len(votes), "comments": comments,
+                "pins": pins[-100:], "mine": me.get("k"), "mine_pin": me.get("pin"), "closed": p.get("closed")}
 
 
 _store: Optional[PollStore] = None

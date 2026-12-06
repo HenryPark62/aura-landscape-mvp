@@ -341,3 +341,23 @@ body.modal-open{overflow:hidden}
 .vote-page .plan{margin-bottom:16px}
 .vote-input{width:100%;height:46px;border:1px solid var(--hair-strong);border-radius:6px;background:var(--bg);font-size:16px;padding:0 12px;margin-bottom:10px}
 .vote-page .vote-btns .btn{min-height:48px;font-size:15px}
+
+/* 위치 의견 (도면 핀) */
+svg.plot.pinnable{cursor:crosshair;touch-action:manipulation}
+.pin-hint{margin:8px 0 0;color:var(--muted)}
+.pin-hint b{color:var(--ink);font-weight:600;margin-right:4px}
+.link-btn{background:none;border:0;padding:0 2px;margin-left:6px;color:var(--accent-text);font:inherit;text-decoration:underline;cursor:pointer}
+.pin-no{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 4px;margin-right:6px;border-radius:9px;background:var(--ink-bg);color:#fff;font-size:11px;font-weight:700;vertical-align:1px}
+.pin-list{display:flex;flex-wrap:wrap;gap:6px 14px;margin:12px 0 0;font-size:13px}
+.pin-list b{width:100%;font-size:13px}
+.pin-list>span{white-space:nowrap}
+/* 투표 마감 */
+.poll-closed{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;padding:12px 14px;border:1px solid var(--hair-strong);border-radius:10px;background:var(--surface2);margin-bottom:12px}
+.closed-note{margin:0 0 8px;padding:8px 12px;border-radius:8px;background:var(--tint-green);color:var(--accent-text);font-weight:600;font-size:14px}
+/* 수량 요약 */
+.qty-table{width:100%;border-collapse:collapse;font-size:14px}
+.qty-table th{text-align:left;font-weight:500;color:var(--muted);padding:6px 8px 6px 0;white-space:nowrap}
+.qty-table td{padding:6px 0;border-top:1px solid var(--hair)}
+.qty-table th{border-top:1px solid var(--hair)}
+.qty-table tr:first-child th,.qty-table tr:first-child td{border-top:0}
+.qty-table td b{white-space:nowrap;margin-right:8px}

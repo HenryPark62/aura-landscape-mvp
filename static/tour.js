@@ -120,15 +120,23 @@
     await sleep(600);
     {
       // 시연용 투표 3건: 다른 휴대폰에서 들어온 것처럼 투표방 API로 전송
-      const id = JSON.parse(localStorage.getItem('aura-mvp-v1')).poll.id;
+      const st = JSON.parse(localStorage.getItem('aura-mvp-v1'));
+      const id = st.poll.id;
       const base = location.hostname.endsWith('github.io') ? 'https://aura-same-space.onrender.com/' : '';
-      const demo = [['A', '그늘 쉼터 두 곳이 좋아요'], ['A', ''], ['more', '']];
-      await Promise.all(demo.map(([k, comment], i) => fetch(`${base}api/polls/${id}/vote`, {
+      // 위치 의견: A안 첫 쉼터 한가운데, B안 오른쪽 식재 구역
+      const s0 = st.result.plans[0].layout.shelters[0];
+      const hasB = st.result.plans.length > 1;
+      const demo = [
+        ['A', '그늘 쉼터 두 곳이 좋아요', s0 ? { plan: 'A', x: s0.x + s0.w / 2, y: s0.y + s0.h / 2 } : null],
+        ['A', '', null],
+        ['more', '여기 나무가 더 있으면', { plan: hasB ? 'B' : 'A', x: 12.5, y: 6.5 }],
+      ];
+      await Promise.all(demo.map(([k, comment, pin], i) => fetch(`${base}api/polls/${id}/vote`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ k, comment, voter: `tour-phone-${i}-${id}` }),
+        body: JSON.stringify({ k, comment, voter: `tour-phone-${i}-${id}`, ...(pin ? { pin } : {}) }),
       })));
     }
-    await caption('2 · 주민 투표', '휴대폰 투표가 바로 집계 · 사전 설문 136명과 나란히 비교 (시연용 투표)');
+    await caption('2 · 주민 투표', '휴대폰 투표와 도면 위 위치 의견이 바로 집계 · 사전 설문 136명과 비교 (시연용 투표)');
     await click(btn('vote', '[data-k="A"]'), 300);
     await pointAt($('#voteTable'));
     await sleep(1500);

@@ -2,13 +2,15 @@
 (function () {
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  const GEO = { C: 24, mx: 10, mt: 30, mb: 30 };
+
   function planSVG(layout, site, opts = {}) {
-    const C = 24, mx = 10, mt = 30, mb = 30;
+    const { C, mx, mt, mb } = GEO;
     const W = site.width, H = site.height;
     const vw = W * C + mx * 2, vh = H * C + mt + mb;
     const X = (x) => mx + x * C, Y = (y) => mt + y * C;
     const sel = opts.selectedId, changed = opts.changed || [];
-    let s = `<svg class="plot" viewBox="0 0 ${vw} ${vh}" role="img" aria-label="${esc(opts.label || '배치도')}">`;
+    let s = `<svg class="plot${opts.pinnable ? ' pinnable' : ''}" viewBox="0 0 ${vw} ${vh}" role="img" aria-label="${esc(opts.label || '배치도')}">`;
     s += `<rect x="${X(0)}" y="${Y(0)}" width="${W * C}" height="${H * C}" style="fill:var(--plot-bg);stroke:var(--ink)" stroke-width="2"/>`;
     for (let x = 1; x < W; x++) s += `<line x1="${X(x)}" y1="${Y(0)}" x2="${X(x)}" y2="${Y(H)}" style="stroke:var(--plot-grid)"/>`;
     for (let y = 1; y < H; y++) s += `<line x1="${X(0)}" y1="${Y(y)}" x2="${X(W)}" y2="${Y(y)}" style="stroke:var(--plot-grid)"/>`;
@@ -44,9 +46,42 @@
     for (const c of changed) {
       s += `<rect x="${X(c.x) + 1.5}" y="${Y(c.y) + 1.5}" width="${C - 3}" height="${C - 3}" fill="none" style="stroke:var(--changed)" stroke-width="2.5"/>`;
     }
+    // 주민 위치 의견: 번호 표시. mine은 굵은 테두리
+    for (const p of opts.pins || []) {
+      const cx = X(p.x), cy = Y(p.y), r = p.mine ? 11 : 9.5;
+      s += `<g class="pin" aria-label="위치 의견 ${esc(p.n || '')}">`;
+      s += `<path d="M${cx} ${cy} l-6 -10 a${r} ${r} 0 1 1 12 0 Z" style="fill:${p.mine ? 'var(--accent)' : 'var(--ink-bg)'};stroke:${p.mine ? 'var(--ink-bg)' : '#fff'}" stroke-width="${p.mine ? 2.5 : 1.5}" transform="translate(0 -4)"/>`;
+      s += `<text x="${cx}" y="${cy - 17}" text-anchor="middle" font-size="11" font-weight="700" style="fill:${p.mine ? 'var(--on-accent)' : '#fff'}">${esc(p.n || '•')}</text>`;
+      s += `</g>`;
+    }
     s += `<text x="${X(0)}" y="${vh - 8}" font-size="12" style="fill:var(--muted)">${W}m × ${H}m · 격자 1m</text>`;
     s += `</svg>`;
     return s;
+  }
+
+  // 화면을 누른 위치 → 부지 좌표(m). 부지 밖이면 null
+  function toSite(svg, clientX, clientY, site) {
+    const pt = svg.createSVGPoint(); pt.x = clientX; pt.y = clientY;
+    const m = svg.getScreenCTM(); if (!m) return null;
+    const q = pt.matrixTransform(m.inverse());
+    const x = (q.x - GEO.mx) / GEO.C, y = (q.y - GEO.mt) / GEO.C;
+    if (x < 0 || y < 0 || x > site.width || y > site.height) return null;
+    return { x: Math.round(x * 2) / 2, y: Math.round(y * 2) / 2 };
+  }
+
+  // 위치를 말로: 쉼터 / 산책로 / 출입구 근처 / 식재 구역 / 빈 곳 + 산책로 기준 방향
+  function describeSpot(layout, site, x, y) {
+    const inR = (r, pad = 0) => x >= r.x - pad && x <= r.x + r.w + pad && y >= r.y - pad && y <= r.y + r.h + pad;
+    const sh = (layout.shelters || []).find((r) => inR(r));
+    if (sh) return `${sh.id} 쉼터`;
+    const e = (site.entrances || []).find((r) => inR(r, 1.5));
+    if (e) return `${e.label || '출입구'} 근처`;
+    if ((site.walkways || []).some((w) => inR(w))) return '산책로';
+    const w0 = (site.walkways || [])[0];
+    const side = w0 ? (x < w0.x ? '산책로 왼쪽 ' : x > w0.x + w0.w ? '산책로 오른쪽 ' : '') : '';
+    const near = (layout.shelters || []).find((r) => inR(r, 1.5));
+    if (near) return `${near.id} 쉼터 옆`;
+    return side + ((layout.tiles || []).some((r) => inR(r)) ? '식재 구역' : '빈 곳');
   }
 
   const fmaxAt = (frontier, n) => (frontier.find((f) => f.shelters === n) || frontier[0]).planting_m2;
@@ -94,5 +129,5 @@
     return s;
   }
 
-  window.AuraPlot = { planSVG, frontierSVG, esc };
+  window.AuraPlot = { planSVG, frontierSVG, esc, toSite, describeSpot };
 })();

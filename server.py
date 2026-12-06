@@ -26,7 +26,7 @@ from aura import requirements as rq
 from aura.compare import SolveRequest, compare
 from aura.edit import MoveRequest, move_shelter
 from aura.layout import default_site
-from aura.poll import PollCreate, VoteIn, store as poll_store
+from aura.poll import CloseIn, PollClosed, PollCreate, VoteIn, store as poll_store
 from aura.review import STATUSES, build_items
 
 ROOT = Path(__file__).resolve().parent
@@ -142,7 +142,26 @@ def poll_get(pid: str, voter: str = ""):
 @app.post("/api/polls/{pid}/vote")
 def poll_vote(pid: str, v: VoteIn, request: Request):
     _poll_rate(_client_ip(request), "vote", 120)
-    out = poll_store().vote(pid.lower(), v)
+    if v.pin:
+        site = default_site()
+        if not (0 <= v.pin.x <= site.W and 0 <= v.pin.y <= site.H):
+            raise HTTPException(422, "도면 밖 위치")
+    try:
+        out = poll_store().vote(pid.lower(), v)
+    except PollClosed:
+        raise HTTPException(409, "마감된 투표방")
+    if out is None:
+        raise HTTPException(404, "없는 투표방")
+    return out
+
+
+@app.post("/api/polls/{pid}/close")
+def poll_close(pid: str, body: CloseIn, request: Request):
+    _poll_rate(_client_ip(request), "close", 60)
+    try:
+        out = poll_store().close(pid.lower(), body.admin)
+    except PermissionError:
+        raise HTTPException(403, "투표방을 연 기기에서만 마감")
     if out is None:
         raise HTTPException(404, "없는 투표방")
     return out

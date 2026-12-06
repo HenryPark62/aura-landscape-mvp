@@ -1,6 +1,6 @@
 /* 같은공간 MVP — 요청 듣기 → 배치 비교 → 시공 전 검토 */
 (function () {
-  const { planSVG, frontierSVG, esc } = window.AuraPlot;
+  const { planSVG, frontierSVG, esc, describeSpot } = window.AuraPlot;
   const $app = document.getElementById('app');
   const KEY = 'aura-mvp-v1';
   const ROLES = { resident: '입주민', office: '관리사무소', pro: '설계·시공' };
@@ -342,7 +342,7 @@
         : p.kind === 'compare' ? '<span class="status gray">비교용</span>' : '';
       return `<article class="card plan ${chosen ? 'chosen' : ''}" data-key="${p.key}">
         <div class="plan-head"><span class="key">${p.key}</span><h3>${esc(p.title)}</h3>${status}</div>
-        ${planSVG(p.layout, SITE, { label: `${p.key}안 배치도` })}
+        ${planSVG(p.layout, SITE, { label: `${p.key}안 배치도`, pins: pinsFor(p.key) })}
         ${metricsHTML(p.layout)}
         ${p.diffs.length ? p.diffs.map((d) => `<div class="diff">${esc(diffText(d))}</div>`).join('') : '<div class="diff ok">요청 조건 충족</div>'}
         ${p.requires_consent ? `<div class="consent-note">${esc(p.consent_reason)}. 선택하려면 변경 동의 필요.</div>` : ''}
@@ -402,6 +402,14 @@
   const voteN = () => (polling() ? S.pollData.n : S.votes.length);
   const voteComments = () => (polling() ? S.pollData.comments : S.votes.filter((v) => v.comment));
   const voteLabel = () => (polling() ? '휴대폰 투표' : '이번 집계');
+  const pollPins = () => (polling() ? S.pollData.pins || [] : []);
+  const pinsFor = (key) => pollPins().filter((q) => q.plan === key);
+  const pollClosed = () => !!(polling() && S.pollData.closed);
+  const hhmm = (iso) => String(iso || '').slice(11, 16);
+  function spotText(q) {
+    const p = S.result && S.result.plans.find((x) => x.key === q.plan);
+    return p ? describeSpot(p.layout, SITE, q.x, q.y) : `${q.x}m, ${q.y}m`;
+  }
 
   function pollBox() {
     if (!S.poll) {
@@ -415,9 +423,15 @@
       <div class="poll-info">
         <b>투표방 ${esc(S.poll.id)}</b>
         <a href="${esc(S.poll.url)}" target="_blank" rel="noopener" class="small">${esc(S.poll.url.replace(/^https?:\/\//, ''))}</a>
-        <p class="small muted">휴대폰 카메라로 QR을 찍으면 투표 화면이 열림. 6초마다 갱신</p>
-        <button type="button" class="btn sm" data-action="poll-close">투표방 닫기</button>
+        <p class="small muted">휴대폰 카메라로 QR을 찍으면 투표 화면이 열림. 도면을 눌러 의견 위치도 남길 수 있음. 6초마다 갱신</p>
+        ${S.poll.admin ? `<button type="button" class="btn sm" data-action="poll-end">투표 마감</button>` : `<button type="button" class="btn sm" data-action="poll-close">투표방 닫기</button>`}
       </div>
+    </div>`;
+  }
+  function pollClosedBox() {
+    return `<div class="poll-closed">
+      <div><b>투표방 ${esc(S.poll.id)} 마감</b><span class="small muted"> · ${esc(hhmm(S.pollData.closed))} · 최종 ${S.pollData.n}명${pollPins().length ? ` · 위치 의견 ${pollPins().length}건` : ''}</span></div>
+      <button type="button" class="btn sm" data-action="poll-open">새 투표방 열기</button>
     </div>`;
   }
   function voteTableHTML(R) {
@@ -426,23 +440,25 @@
         <td class="bar-cell"><span class="bar"><i style="width:${n ? (c[o.k] / n) * 100 : 0}%"></i></span><b>${c[o.k]}</b><span class="muted">${pct(c[o.k], n)}</span></td>
         ${sv ? `<td><b>${SURVEY[o.k]}</b><span class="muted">${pct(SURVEY[o.k], SURVEY.n)}</span></td>` : ''}</tr>`).join('');
     const comments = voteComments().slice(-4).reverse();
+    const pinNote = (v) => (v.pin ? `<span class="pin-no" title="${esc(spotText(pollPins().find((q) => q.n === v.pin) || {}))}">${v.pin}</span>` : '');
     return `<table class="vote-table">
         <thead><tr><th></th><th>${voteLabel()} ${n}명</th>${sv ? `<th>사전 설문 ${SURVEY.n}명</th>` : ''}</tr></thead>
         <tbody>${rows}</tbody>
       </table>
       ${sv ? '<p class="small muted" style="margin:8px 0 0">사전 설문: 같은 가상 부지의 A·B 도면을 보여 주고 받은 응답</p>' : ''}
-      ${comments.length ? `<ul class="vote-comments">${comments.map((v) => `<li><span class="muted">${esc(VOTES.find((o) => o.k === v.k).label)}</span> ${esc(v.comment)}</li>`).join('')}</ul>` : ''}`;
+      ${pollPins().length ? `<div class="pin-list"><b>위치 의견 ${pollPins().length}건</b>${pollPins().slice(-5).reverse().map((q) => `<span><span class="pin-no">${q.n}</span>${q.plan}안 ${esc(spotText(q))}</span>`).join('')}</div>` : ''}
+      ${comments.length ? `<ul class="vote-comments">${comments.map((v) => `<li>${pinNote(v)}<span class="muted">${esc(VOTES.find((o) => o.k === v.k).label)}</span> ${esc(v.comment)}</li>`).join('')}</ul>` : ''}`;
   }
   async function openPoll() {
     const R = S.result;
     if (!R || pollBusy) return;
-    pollBusy = true; render();
+    pollBusy = true; clearInterval(pollTimer); render();
     try {
       const d = await pollApi('api/polls', {
         headline: R.headline, request: (S.messages.find((m) => m.who === 'me') || {}).text || '',
         plans: R.plans.slice(0, 2).map((p) => ({ key: p.key, title: p.title, layout: p.layout })),
       });
-      S.poll = { id: d.id, url: new URL(`static/vote.html?p=${d.id}`, document.baseURI).href };
+      S.poll = { id: d.id, url: new URL(`static/vote.html?p=${d.id}`, document.baseURI).href, admin: d.admin };
       S.pollData = d; pollQR = '';
       logConfirm(`휴대폰 투표방 ${d.id} 열림`);
       startPoll(); makeQR();
@@ -462,14 +478,22 @@
     clearInterval(pollTimer);
     if (!S.poll) return;
     pollTimer = setInterval(async () => {
-      if (!S.poll || S.step !== 2 || document.hidden) return;
+      if (!S.poll || S.step !== 2 || document.hidden || pollClosed()) return;
       try {
         const d = await pollApi(`api/polls/${S.poll.id}`);
         if (!S.poll || d.id !== S.poll.id) return;
         const changed = !S.pollData || d.n !== S.pollData.n || JSON.stringify(d.counts) !== JSON.stringify(S.pollData.counts)
           || d.comments.length !== S.pollData.comments.length;
-        S.pollData = d; save();
+        const pinsChanged = JSON.stringify(d.pins || []) !== JSON.stringify((S.pollData && S.pollData.pins) || []);
+        S.pollData = { ...d, mine: S.pollData && S.pollData.mine }; save();
         if (changed) { const t = document.getElementById('voteTable'); if (t && S.result) t.innerHTML = voteTableHTML(S.result); }
+        if (pinsChanged && S.result) {
+          // 도면만 바꿔 끼움 (입력 중인 의견 칸은 그대로)
+          for (const p of S.result.plans) {
+            const svg = document.querySelector(`.card.plan[data-key="${p.key}"] svg.plot`);
+            if (svg) svg.outerHTML = planSVG(p.layout, SITE, { label: `${p.key}안 배치도`, pins: pinsFor(p.key) });
+          }
+        }
       } catch { /* 다음 주기에 다시 */ }
     }, 6000);
   }
@@ -482,13 +506,13 @@
       </div>
       <div class="votes-grid">
         <div>
-          ${pollBox()}
-          <form class="vote-form" data-form="vote">
+          ${pollClosed() ? pollClosedBox() : pollBox()}
+          ${pollClosed() ? '' : `<form class="vote-form" data-form="vote">
             <label for="voteComment" class="field">${S.poll ? '이 기기에서 투표' : '한 줄 의견'} <span class="small muted">${S.poll ? '의견은 선택' : '선택'}</span></label>
             <input id="voteComment" autocomplete="off" maxlength="80" placeholder="예: 그늘이 더 중요해요">
             <div class="vote-btns">${VOTES.map((o) => `<button type="button" class="btn ${S.poll && S.pollData && S.pollData.mine === o.k ? 'primary' : ''}" data-action="vote" data-k="${o.k}">${o.label}</button>`).join('')}</div>
             <p class="small muted" style="margin:0">${S.poll ? '한 기기에 한 표, 다시 누르면 바뀜' : `${ROLES[S.role]} 이름으로 기록${S.role === 'resident' ? '' : ' (입주민 의견 대리 입력)'}`}</p>
-          </form>
+          </form>`}
         </div>
         <div id="voteTable">${voteTableHTML(R)}</div>
       </div>
@@ -584,6 +608,21 @@
     render();
   }
 
+  // 수량 요약: 배치 엔진 결과에서 바로 셈. 단가·공사비는 넣지 않음 (시공사 견적 범위)
+  function quantities(L) {
+    const sh = L.shelters || [], tl = L.tiles || [];
+    const s0 = sh[0] || { w: 3, h: 3 }, t0 = tl[0] || { w: 2, h: 2 };
+    const walk = (SITE.walkways || []).reduce((a, w) => a + w.w * w.h, 0);
+    const per = sh.length ? Math.round((L.bench_count || 0) / sh.length) : 2;
+    return [
+      ['그늘 쉼터', `${sh.length}곳`, `${s0.w}m × ${s0.h}m, 그늘막`],
+      ['벤치', `${L.bench_count}개`, `쉼터당 ${per}개`],
+      ['식재 구역', `${tl.length}곳`, `${t0.w}m × ${t0.h}m`],
+      ['교목', `${tl.length}주`, '식재 구역당 1주 (3D 기준 식재 시점 높이 4m)'],
+      ['식재 면적', `${L.planting_m2}㎡`, '식재 구역 합계'],
+      ['산책로', `${walk}㎡`, `${(SITE.walkways || []).map((w) => `폭 ${Math.min(w.w, w.h)}m`).join(', ')} · 위치 고정`],
+    ];
+  }
   function renderReview(opts = {}) {
     const C = S.chosen, Rv = S.review, r = S.req || blankReq();
     if (!Rv.items) { $app.innerHTML = '<p class="muted">점검표 불러오는 중…</p>'; ensureReview(); return; }
@@ -643,9 +682,16 @@
             <dt>조건 변경</dt><dd>${esc(C.consentReason || '없음')}</dd>
             <dt>고친 내용</dt><dd>${esc(C.edits.join(' · ') || '없음')}</dd>
             <dt>선택 이유</dt><dd>${esc(S.reason || '기록 없음')}</dd>
-            <dt>주민 선호</dt><dd>${voteN() ? `${voteN()}명 · ${VOTES.map((o) => `${o.label.replace(' 선호', '')} ${voteCounts()[o.k]}`).join(' · ')}` : '집계 없음'}</dd>
+            <dt>주민 선호</dt><dd>${voteN() ? `${voteN()}명 · ${VOTES.map((o) => `${o.label.replace(' 선호', '')} ${voteCounts()[o.k]}`).join(' · ')}${pollPins().length ? ` · 위치 의견 ${pollPins().length}건` : ''}${polling() ? (pollClosed() ? ` · ${hhmm(S.pollData.closed)} 마감` : ' · 진행 중') : ''}` : '집계 없음'}</dd>
             <dt>원래 요청</dt><dd>${original.map((t) => `“${esc(t)}”`).join('<br>') || '직접 입력'}</dd>
           </dl>
+        </div>
+        <div class="card flat">
+          <h2>수량 요약</h2>
+          <table class="qty-table"><tbody>
+            ${quantities(L).map(([k, v, d]) => `<tr><th scope="row">${esc(k)}</th><td><b>${esc(v)}</b></td><td class="small muted">${esc(d)}</td></tr>`).join('')}
+          </tbody></table>
+          <p class="small muted" style="margin:8px 0 0">배치 엔진 계산값. 단가·공사비는 시공사 견적으로 따로 산정</p>
         </div>
         <div class="card flat">
           <h2>기록</h2>
@@ -712,11 +758,16 @@
       `- 고친 내용: ${C.edits.join(' · ') || '없음'}`,
       `- 선택 이유: ${S.reason || '기록 없음'}`,
       `- 계산 범위: 산책로 옆 쉼터 후보 ${R ? R.site.candidates : '—'}곳 전수 계산. 수치는 배치 엔진 계산값`, '',
+      `### 수량 요약 (${C.key}안 v${C.version})`, '| 항목 | 수량 | 규격·기준 |', '|---|---|---|',
+      ...quantities(L).map(([k, v, d]) => `| ${k} | ${v} | ${d} |`), '',
+      '단가·공사비는 시공사 견적으로 따로 산정 (이 보고서 범위 밖).', '',
       '## 3. 주민 의견 수렴', '',
       `| 구분 | ${voteLabel()} (${n}명) |${sv ? ` 사전 설문 (${SURVEY.n}명) |` : ''}`, `|---|---|${sv ? '---|' : ''}`,
       ...VOTES.map((o) => `| ${o.label} | ${c[o.k]} (${pct(c[o.k], n)}) |${sv ? ` ${SURVEY[o.k]} (${pct(SURVEY[o.k], SURVEY.n)}) |` : ''}`), '',
-      ...(voteComments().length ? ['의견', ...voteComments().map((v) => `- ${VOTES.find((o) => o.k === v.k).label}: ${v.comment}`), ''] : []),
-      ...(S.poll ? [`휴대폰 투표방 ${S.poll.id} (한 기기 한 표)`, ''] : []),
+      ...(voteComments().length ? ['의견', ...voteComments().map((v) => `- ${v.pin ? `[위치 ${v.pin}] ` : ''}${VOTES.find((o) => o.k === v.k).label}: ${v.comment}`), ''] : []),
+      ...(pollPins().length ? ['### 위치 의견', '| 번호 | 도면 | 위치 | 좌표 (m) | 선택 | 의견 |', '|---|---|---|---|---|---|',
+        ...pollPins().map((q) => `| ${q.n} | ${q.plan}안 | ${spotText(q)} | ${q.x}, ${q.y} | ${VOTES.find((o) => o.k === q.k).label} | ${cell(q.comment || '—')} |`), ''] : []),
+      ...(S.poll ? [`휴대폰 투표방 ${S.poll.id} (한 기기 한 표) · ${polling() && S.pollData.created ? `${S.pollData.created.replace('T', ' ').slice(0, 16)} 시작` : ''}${pollClosed() ? ` · ${S.pollData.closed.replace('T', ' ').slice(0, 16)} 마감` : ' · 진행 중'}`, ''] : []),
       '선호도 집계는 참고 자료이며 법정 의결이 아님.', '',
       '## 4. 시공 전 점검', '', '| 항목 | 필요 자료 | 담당 | 자료 상태 | 담당자 판단 |', '|---|---|---|---|---|',
       ...S.review.items.map((i) => `| ${i.title} | ${i.docs} | ${i.owner} | ${i.status} | ${cell(i.judgement || '—')} |`),
@@ -869,7 +920,7 @@
       case 'to-review': S.step = 3; render(); window.scrollTo(0, 0); break;
       case 'approve': S.review.approved = { who: ROLES[S.role], at: now() }; S.review.log.push({ what: '시공 승인 기록', who: ROLES[S.role], at: now() }); render(); break;
       case 'download-md': download(`같은공간_납품보고서_${S.chosen.key}-v${S.chosen.version}.md`, summaryMarkdown(), 'text/markdown'); break;
-      case 'download-json': download(`같은공간_계획안_${S.chosen.key}-v${S.chosen.version}.json`, JSON.stringify({ site: SITE.id, request: S.req, messages: S.messages.filter((m) => m.who === 'me').map((m) => m.text), chosen: S.chosen, reason: S.reason, votes: polling() ? { poll: S.poll.id, counts: S.pollData.counts, n: S.pollData.n, comments: S.pollData.comments } : S.votes, confirm_log: S.confirmLog, review: S.review }, null, 2), 'application/json'); break;
+      case 'download-json': download(`같은공간_계획안_${S.chosen.key}-v${S.chosen.version}.json`, JSON.stringify({ site: SITE.id, request: S.req, messages: S.messages.filter((m) => m.who === 'me').map((m) => m.text), chosen: S.chosen, reason: S.reason, votes: polling() ? { poll: S.poll.id, created: S.pollData.created, closed: S.pollData.closed, counts: S.pollData.counts, n: S.pollData.n, comments: S.pollData.comments, pins: pollPins() } : S.votes, quantities: quantities(S.chosen.layout).map(([item, qty, basis]) => ({ item, qty, basis })), confirm_log: S.confirmLog, review: S.review }, null, 2), 'application/json'); break;
       case 'print': window.print(); break;
       case 'mic': toggleMic(); break;
       case 'vote': {
@@ -887,6 +938,20 @@
         render(); break;
       }
       case 'poll-open': openPoll(); break;
+      case 'poll-end': {
+        if (!S.poll || !S.poll.admin) break;
+        const id = S.poll.id;
+        pollApi(`api/polls/${id}/close`, { admin: S.poll.admin })
+          .then((d) => {
+            if (!S.poll || S.poll.id !== id) return;
+            clearInterval(pollTimer);
+            S.pollData = { ...d, mine: S.pollData && S.pollData.mine };
+            logConfirm(`휴대폰 투표방 ${id} 마감 · ${d.n}명${(d.pins || []).length ? ` · 위치 의견 ${d.pins.length}건` : ''}`);
+            save(); render();
+          })
+          .catch(() => alertBox('마감하지 못했어요. 잠시 후 다시 눌러 주세요.'));
+        break;
+      }
       case 'poll-close': clearInterval(pollTimer); logConfirm(`휴대폰 투표방 ${S.poll ? S.poll.id : ''} 닫음`); S.poll = null; S.pollData = null; pollQR = ''; render(); break;
     }
   });
