@@ -219,6 +219,7 @@ python -m venv .venv
 
 - 같은 와이파이의 휴대폰으로 보기: `set HOST=0.0.0.0` 후 실행 → `http://<PC IP>:8000`
 - `aura/`의 계산을 바꾸면 `python tools/build_static.py`로 브라우저용 데이터를 다시 만듦 (배포 때는 Actions가 자동 실행)
+- 요청 해석 정확도: `python tools/eval_parse.py` → 정답표(`tests/data/parse_gold.csv`) 기준 항목별 일치율과 틀린 문장 목록. `--llm`이면 Claude 해석으로 측정
 
 <details>
 <summary><b>Claude 연결</b></summary>
@@ -283,6 +284,7 @@ node tools\record_tour.mjs https://henrypark62.github.io/aura-landscape-mvp/ fra
 | `static/sw.js` · `manifest.webmanifest` | 설치·오프라인 |
 | `static/tour.js` · `tools/record_tour.mjs` | 시연 영상 자동 진행·녹화 |
 | `tools/build_static.py` | 웹 체험판용 배치 데이터 생성 |
+| `tools/eval_parse.py` · `tests/data/parse_gold.csv` | 요청 해석 정답표와 정확도 측정 |
 | `tests/` | 문서 수치 재현, 한국어 입력, 설문 유형, 양쪽 분산, 투표방 API, 브라우저 계산 일치 |
 | `.github/workflows/` | 테스트, GitHub Pages 배포 |
 
