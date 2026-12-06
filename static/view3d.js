@@ -4,9 +4,9 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 const COLOR = {
-  ground: 0xe7ebe4, slab: 0xf3f1ec, walk: 0xd3d7d0, walkLine: 0xb9bfb7, entrance: 0xd9a62a,
-  planter: 0x2c6b52, soil: 0x8fbf9f, trunk: 0x7a5a3c, leaf: [0x5d9b6f, 0x6aa77a, 0x548f66],
-  pad: 0xeadcc6, post: 0x7c5530, slat: 0xa8774a, bench: 0x8a5a2b, select: 0x1e6a44, changed: 0xbf3a20,
+  ground: 0xeaf3e6, slab: 0xf7f8f2, walk: 0xdfe4dc, walkLine: 0xc2cabf, entrance: 0xe8b43a,
+  planter: 0x5aa660, soil: 0xb5e0ac, trunk: 0x8a6a48, leaf: [0x86c97f, 0x97d38e, 0x77bd73],
+  pad: 0xf0e0c8, post: 0x8c6238, slat: 0xb7895a, bench: 0x9a6a3a, select: 0x4f9f55, changed: 0xc14828,
 };
 
 function hash(x, y) { const s = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return s - Math.floor(s); }
@@ -36,8 +36,8 @@ export function mount(el, { layout, site, selectedId = null, changed = [] }) {
   el.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xf4f6f3);
-  scene.fog = new THREE.Fog(0xf4f6f3, 40, 80);
+  scene.background = new THREE.Color(0xf2f9ef);
+  scene.fog = new THREE.Fog(0xf2f9ef, 40, 80);
   const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
 
   scene.add(new THREE.HemisphereLight(0xffffff, 0xcfd6cc, 1.6));
