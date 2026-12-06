@@ -56,6 +56,9 @@ def test_parse_matches():
 
 SOLVES = [(s, sp, p, pp) for s in (None, 0, 1, 2, 3, 8, 9, 20) for sp in ("필수", "선호")
           for p in (None, 100, 132, 136, 140, 144, 148) for pp in ("필수", "선호")]
+# 경계 조건 (#7): 식재 0㎡, 상한 바로 위, 아주 큰 값, 쉼터 7곳
+SOLVES += [(s, sp, p, pp) for s, p in ((0, 0), (8, 0), (0, 145), (1, 145), (2, 1000), (7, 100), (7, 101), (8, 96))
+           for sp in ("필수", "선호") for pp in ("필수", "선호")]
 
 
 def test_compare_matches():
@@ -69,10 +72,10 @@ def test_compare_matches():
 def test_move_matches():
     site = default_site()
     calls = []
-    for n in (1, 2, 3):
+    for n in (1, 2, 3, 8):
         lay = site.best_layout(n)
-        for s in lay["shelters"]:
-            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (0, 3), (-2, 0)):
+        for s in lay["shelters"] + [{"id": "S09"}]:          # 없는 쉼터 포함
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (0, 3), (-2, 0), (0, 0), (16, 0), (0, -12)):
                 calls.append({"path": "/api/edit/move", "body": {"layout": lay, "target_id": s["id"], "dx": dx, "dy": dy}})
     js = run_js(calls)
     for c, got in zip(calls, js):

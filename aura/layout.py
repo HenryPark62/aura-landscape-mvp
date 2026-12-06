@@ -51,6 +51,7 @@ class Site:
         self.tile_area = self.pw * self.ph
         self.regions = self._split_regions()
         self._candidates: list[Rect] | None = None
+        self._max_shelters: int | None = None
         self._best_cache: dict[int, dict | None] = {}
 
     @classmethod
@@ -188,10 +189,13 @@ class Site:
 
     # ---------- 쉼터 수별 최적 배치 ----------
     def max_shelters(self) -> int:
-        n = 0
-        while self.shelter_combos(n + 1):
-            n += 1
-        return n
+        # compare()가 부를 때마다 조합을 다시 세면 한 번에 0.15초 넘게 걸림. 부지가 같으면 값도 같으니 한 번만 계산
+        if self._max_shelters is None:
+            n = 0
+            while self.shelter_combos(n + 1):
+                n += 1
+            self._max_shelters = n
+        return self._max_shelters
 
     def best_layout(self, n: int) -> dict | None:
         """쉼터 n곳일 때 식재 면적이 가장 큰 배치. 조합이 없으면 None."""
