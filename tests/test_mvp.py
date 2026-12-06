@@ -179,3 +179,21 @@ def test_long_track_is_infeasible_and_asks():                        # R040
 
 def test_short_length_has_no_notice():
     assert interpret("쉼터 사이 길이 10m 정도면 좋겠어요", use_llm=False)["notices"] == []
+
+
+def test_spread_option():
+    """쉼터 2곳을 산책로 양쪽에 나누면 식재 128㎡ (한쪽 쏠림 132㎡ 대비 -4㎡)."""
+    site = default_site()
+    one = site.best_layout(2)
+    assert one["sides"] == {"left": 2, "right": 0} and one["planting_m2"] == 132
+    two = site.best_layout(2, spread=True)
+    assert min(two["sides"].values()) >= 1 and two["planting_m2"] == 128
+    out = compare(site, SolveRequest.model_validate(
+        {"shelters": {"value": 2, "priority": "필수"}, "planting_m2": {"value": 136, "priority": "선호"}, "spread": True}))
+    a = out["plans"][0]["layout"]
+    assert min(a["sides"].values()) >= 1 and a["planting_m2"] == 128
+    assert out["spread"] == {"on": True, "shelters": 2, "one_side": True, "one_side_m2": 132, "spread_m2": 128, "loss_m2": 4}
+    assert "양쪽" in out["detail"]
+    off = compare(site, SolveRequest.model_validate({"shelters": {"value": 2, "priority": "필수"}}))
+    assert off["spread"]["on"] is False and off["spread"]["loss_m2"] == 4
+

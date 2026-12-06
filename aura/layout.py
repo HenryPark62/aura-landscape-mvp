@@ -51,7 +51,7 @@ class Site:
         self.tile_area = self.pw * self.ph
         self.regions = self._split_regions()
         self._candidates: list[Rect] | None = None
-        self._best_cache: dict[int, dict | None] = {}
+        self._best_cache: dict[tuple[int, bool], dict | None] = {}
 
     @classmethod
     def load(cls, path: Path | str | None = None) -> "Site":
@@ -193,13 +193,26 @@ class Site:
             n += 1
         return n
 
-    def best_layout(self, n: int) -> dict | None:
-        """쉼터 n곳일 때 식재 면적이 가장 큰 배치. 조합이 없으면 None."""
-        if n in self._best_cache:
-            return self._best_cache[n]
+    def side_counts(self, shelters) -> tuple[int, int]:
+        """산책로(부지 가운데) 기준 왼쪽·오른쪽 쉼터 수."""
+        mid = self.W / 2
+        left = sum(1 for r in shelters if (r.x if isinstance(r, Rect) else r["x"]) + self.sw / 2 < mid)
+        return left, len(shelters) - left
+
+    def best_layout(self, n: int, spread: bool = False) -> dict | None:
+        """쉼터 n곳일 때 식재 면적이 가장 큰 배치. 조합이 없으면 None.
+
+        spread=True: 쉼터 2곳 이상이면 산책로 양쪽에 1곳 이상씩 (한쪽 쏠림 방지)
+        """
+        spread = spread and n >= 2
+        key_ = (n, spread)
+        if key_ in self._best_cache:
+            return self._best_cache[key_]
         combos = self.shelter_combos(n)
+        if spread:
+            combos = [c for c in combos if min(self.side_counts(c)) >= 1]
         if not combos:
-            self._best_cache[n] = None
+            self._best_cache[key_] = None
             return None
         mid = self.W / 2
         best_key, best_val = None, None
@@ -214,13 +227,15 @@ class Site:
         combo, tiles, count = best_val
         layout = self.make_layout(list(combo), tiles)
         layout["combos_checked"] = len(combos)
-        self._best_cache[n] = layout
+        self._best_cache[key_] = layout
         return layout
 
-    def frontier(self) -> list[dict]:
+    def frontier(self, spread: bool = False) -> list[dict]:
         out = []
         for n in range(self.max_shelters() + 1):
-            lay = self.best_layout(n)
+            lay = self.best_layout(n, spread)
+            if lay is None:
+                break
             out.append({"shelters": n, "planting_m2": lay["planting_m2"], "combos_checked": lay["combos_checked"]})
         return out
 
@@ -251,6 +266,7 @@ class Site:
                 overlaps += 1
             seen |= c
         outside = sum(1 for r in rects if not self.in_site(r))
+        left, right = self.side_counts(shelters)
         return {
             "shelter_count": len(shelters),
             "bench_count": len(shelters) * self.benches_per_shelter,
@@ -260,6 +276,7 @@ class Site:
             "entrance_intrusions": door_hits,
             "overlaps": overlaps,
             "outside": outside,
+            "sides": {"left": left, "right": right},
         }
 
     def public(self) -> dict:

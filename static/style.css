@@ -317,3 +317,8 @@ body.modal-open{overflow:hidden}
   .viewer-foot .seg button{flex:1}
 }
 @media (max-width:720px){.brand-team{display:none}}
+/* 쉼터 양쪽 분산 옵션 */
+.spread-opt{display:flex;gap:10px;align-items:flex-start;margin:-8px 0 20px;padding:12px 14px;border:1px solid var(--hair);border-radius:8px;background:var(--surface);cursor:pointer;line-height:1.45}
+.spread-opt input{width:20px;height:20px;margin:1px 0 0;accent-color:var(--accent-text);flex:none}
+.spread-opt .cost{color:var(--accent-text);font-weight:600;font-size:14px;margin-left:4px}
+.spread-opt:has(input:checked){border-color:var(--accent-line);background:var(--tint-green)}

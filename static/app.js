@@ -22,7 +22,7 @@
     result: null, abShow: 'A', chosen: null, reason: '',
     edit: { selected: null, preview: null, error: null },
     review: { items: null, log: [], approved: null },
-    confirmLog: [], votes: [],
+    confirmLog: [], votes: [], spread: false, poll: null,
   });
 
   let S = (() => { try { return { ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return fresh(); } })();
@@ -284,6 +284,7 @@
       S.result = await api('/api/solve', {
         shelters: { value: r.shelters.value, priority: priOf(r.shelters) },
         planting_m2: { value: r.planting_m2.value, priority: priOf(r.planting_m2) },
+        spread: !!S.spread,
       });
       S.chosen = null; S.abShow = 'A'; S.step = 2; S.votes = [];
       const srcOf = (f) => SRC[S.src[f]] || '—';
@@ -304,6 +305,16 @@
     </div>`;
   }
   const diffText = (d) => `${d.item} 목표 ${d.goal}${d.unit} → ${d.result}${d.unit} (${d.diff > 0 ? '+' : ''}${d.diff}${d.unit})`;
+
+  function spreadHTML(R) {
+    const sp = R.spread;
+    if (!sp) return '';
+    const cost = sp.loss_m2 > 0 ? `식재 −${sp.loss_m2}㎡ (${sp.one_side_m2}㎡ → ${sp.spread_m2}㎡)` : '식재 변화 없음';
+    const note = sp.on ? `쉼터 ${sp.shelters}곳을 산책로 양쪽에 나눠 계산함`
+      : sp.one_side ? `지금 배치는 쉼터 ${sp.shelters}곳이 산책로 한쪽에 모여 있음` : '지금 배치도 산책로 양쪽에 나뉘어 있음';
+    return `<label class="spread-opt"><input type="checkbox" data-input="spread" ${sp.on ? 'checked' : ''} ${busy ? 'disabled' : ''}>
+      <span><b>쉼터를 산책로 양쪽에 나누기</b> <span class="cost">${cost}</span><br><span class="small muted">${note}</span></span></label>`;
+  }
 
   function renderCompare() {
     const R = S.result;
@@ -333,6 +344,7 @@
         <p class="next-hint">${S.chosen ? `<span><b>${S.chosen.key}안 선택됨.</b> 아래에서 쉼터 위치를 다듬고 시공 전 검토로 넘어가요.</span>` : `<span><b>다음 할 일</b> ${R.plans.length > 1 ? '두 안의 도면과 수치를 보고 하나를 골라 주세요.' : '배치안을 확인하고 선택해 주세요.'}</span>`}</p></div>
       <button class="btn" data-action="go" data-step="1">조건 수정</button>
     </div>
+    ${spreadHTML(R)}
     ${R.plans.length > 1 ? `<div class="ab-toggle seg" role="group" aria-label="안 전환">${R.plans.map((p) => `<button data-action="ab" data-key="${p.key}" aria-pressed="${S.abShow === p.key}">${p.key}안</button>`).join('')}</div>` : ''}
     <div class="plans" data-show="${S.abShow}">${plans}</div>
     <div class="legend inline">
@@ -612,6 +624,7 @@
       pRow('산책로 침범', (p) => `${p.layout.walkway_intrusions + p.layout.entrance_intrusions}건`),
       pRow('목표와 차이', (p) => (p.diffs.length ? p.diffs.map(diffText).join(' / ') : '없음')),
       pRow('필수 조건 변경', (p) => p.consent_reason || '없음'), '',
+      ...(R && R.spread ? [`- 쉼터 위치: ${R.spread.on ? `산책로 양쪽에 나눔 (한쪽 배치 대비 식재 −${R.spread.loss_m2}㎡)` : `제한 없음 (양쪽에 나누면 식재 −${R.spread.loss_m2}㎡)`}`, ''] : []),
       `- 선택: ${C.key}안 v${C.version} · 쉼터 ${L.shelter_count}곳 · 벤치 ${L.bench_count}개 · 식재 ${L.planting_m2}㎡`,
       `- 필수 조건 변경 동의: ${C.consentReason || '해당 없음'}`,
       `- 고친 내용: ${C.edits.join(' · ') || '없음'}`,
@@ -800,6 +813,11 @@
   document.addEventListener('change', (ev) => {
     const t = ev.target, k = t.dataset.input;
     if (!k) return;
+    if (k === 'spread') {
+      S.spread = t.checked;
+      logConfirm(`쉼터 위치 조건: ${S.spread ? '산책로 양쪽에 나누기' : '제한 없음'}`);
+      solve(); return;
+    }
     if (k === 'planting') {
       S.req = S.req || blankReq();
       const e = S.req.planting_m2;

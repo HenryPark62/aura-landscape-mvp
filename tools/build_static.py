@@ -27,6 +27,8 @@ def build() -> dict:
         "statuses": STATUSES,
         "frontier": site.frontier(),
         "best": {str(n): site.best_layout(n) for n in range(max_n + 1)},
+        "frontier_spread": site.frontier(True),
+        "best_spread": {str(n): site.best_layout(n, True) for n in range(2, max_n + 1)},
         "candidates": len(site.shelter_candidates()),
         "review": {"base": BASE_ITEMS, "extra": {k: list(v) for k, v in EXTRA_BY_CATEGORY.items()}},
     }

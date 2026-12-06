@@ -60,7 +60,8 @@ SOLVES = [(s, sp, p, pp) for s in (None, 0, 1, 2, 3, 8, 9, 20) for sp in ("í•„ìˆ
 
 def test_compare_matches():
     site = default_site()
-    reqs = [{"shelters": {"value": s, "priority": sp}, "planting_m2": {"value": p, "priority": pp}} for s, sp, p, pp in SOLVES]
+    reqs = [{"shelters": {"value": s, "priority": sp}, "planting_m2": {"value": p, "priority": pp}, "spread": spread}
+            for s, sp, p, pp in SOLVES for spread in (False, True)]
     js = run_js([{"path": "/api/solve", "body": r} for r in reqs])
     for r, got in zip(reqs, js):
         assert got == norm(compare(site, SolveRequest.model_validate(r))), r

@@ -36,7 +36,18 @@
       entrance_intrusions: rects.filter((r) => hits(rectCells(r), DOOR)).length,
       overlaps,
       outside: rects.filter((r) => !inSite(r)).length,
+      sides: sides(shelters),
     };
+  }
+  function sides(shelters) {
+    const mid = D.site.width / 2, left = shelters.filter((r) => r.x + D.site.shelter.w / 2 < mid).length;
+    return { left, right: shelters.length - left };
+  }
+  function spreadInfo(n, on) {
+    const one = D.best[String(n)], two = D.best_spread[String(n)];
+    if (n < 2 || !one || !two) return null;
+    return { on, shelters: n, one_side: Math.min(one.sides.left, one.sides.right) === 0,
+      one_side_m2: one.planting_m2, spread_m2: two.planting_m2, loss_m2: one.planting_m2 - two.planting_m2 };
   }
 
   // ------------------------------------------------------------ 조건 비교 (compare.py)
@@ -60,10 +71,12 @@
   }
   function compare(body) {
     const T = (t) => ({ value: t && t.value != null ? t.value : null, priority: (t && t.priority) || '선호' });
-    const req = { shelters: T(body.shelters), planting_m2: T(body.planting_m2) };
-    const fmax = {}; for (const f of D.frontier) fmax[f.shelters] = f.planting_m2;
-    const maxN = Math.max(...D.frontier.map((f) => f.shelters));
-    const best = (n) => D.best[String(n)];
+    const spread = !!body.spread;
+    const req = { shelters: T(body.shelters), planting_m2: T(body.planting_m2), spread };
+    const front = spread ? D.frontier_spread : D.frontier;
+    const fmax = {}; for (const f of front) fmax[f.shelters] = f.planting_m2;
+    const maxN = Math.max(...front.map((f) => f.shelters));
+    const best = (n) => (spread && n >= 2 ? D.best_spread : D.best)[String(n)];
     const n = req.shelters.value || 0, P = req.planting_m2.value;
     const plans = [];
     let status = 'ok', headline = '', detail = '';
@@ -109,7 +122,8 @@
       else if (a.requires_consent && !b.requires_consent) b.recommended = true;
       else if (a.requires_consent && b.requires_consent) detail += ' 두 조건 모두 필수 → 어느 안이든 조건 변경 동의 후 적용.';
     }
-    return { status, headline, detail, request: req, plans, frontier: clone(D.frontier), site: { candidates: D.candidates, max_shelters: maxN } };
+    if (spread && n >= 2) detail += ' 쉼터는 산책로 양쪽에 나눠 배치.';
+    return { status, headline, detail, request: req, plans, frontier: clone(front), spread: spreadInfo(Math.min(n, maxN), spread), site: { candidates: D.candidates, max_shelters: maxN } };
   }
 
   // ------------------------------------------------------------ 쉼터 이동 (edit.py)

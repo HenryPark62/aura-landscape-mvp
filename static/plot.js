@@ -33,7 +33,8 @@
       const x = X(sh.x), y = Y(sh.y), w = sh.w * C, h = sh.h * C, on = sh.id === sel;
       const attrs = opts.interactive ? `data-shelter="${esc(sh.id)}" tabindex="0" role="button" aria-label="${esc(sh.id)} 쉼터 고르기" style="cursor:pointer"` : '';
       s += `<g ${attrs}>`;
-      s += `<rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h - 4}" rx="4" style="fill:var(--shelter);stroke:${on ? 'var(--accent)' : 'var(--shelter-line)'}" stroke-width="${on ? 4 : 2}"/>`;
+      if (on) s += `<rect x="${x - 3}" y="${y - 3}" width="${w + 6}" height="${h + 6}" rx="7" style="fill:none;stroke:var(--accent)" stroke-width="6"/>`;
+      s += `<rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h - 4}" rx="4" style="fill:var(--shelter);stroke:${on ? 'var(--ink-bg)' : 'var(--shelter-line)'}" stroke-width="${on ? 3.5 : 2}"/>`;
       s += `<rect x="${x + 8}" y="${y + 8}" width="${w - 16}" height="${h - 16}" rx="3" fill="none" style="stroke:var(--shelter-line)" stroke-dasharray="4 4" opacity=".6"/>`;
       s += `<rect x="${x + C * 0.6}" y="${y + C * 0.45}" width="${w - C * 1.2}" height="${C * 0.32}" rx="2" style="fill:var(--bench)"/>`;
       s += `<rect x="${x + C * 0.6}" y="${y + h - C * 0.77}" width="${w - C * 1.2}" height="${C * 0.32}" rx="2" style="fill:var(--bench)"/>`;
