@@ -142,7 +142,9 @@
     await caption('2 · 주민 투표', '휴대폰 투표와 도면 위 위치 의견이 바로 집계 · 사전 설문 136명과 비교 (시연용 투표)');
     await click(btn('vote', '[data-k="A"]'), 300);
     // 도면 위 위치 번호 → 집계 표 순서로 보여 줌
-    const pinEl = $('.card.plan .pin');
+    // 투표 응답이 와서 도면을 다시 그릴 때까지 기다림 (서버가 늦으면 300ms로 모자람)
+    let pinEl = null;
+    try { pinEl = await waitFor('.card.plan .pin', 6000); } catch { /* 위치 의견이 안 오면 표로 바로 */ }
     if (pinEl) { await pointAt(pinEl); await sleep(700); }
     await pointAt($('#voteTable'));
     await sleep(pinEl ? 600 : 1500);
