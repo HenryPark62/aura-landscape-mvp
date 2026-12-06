@@ -52,7 +52,7 @@ class Site:
         self.regions = self._split_regions()
         self._candidates: list[Rect] | None = None
         self._max_shelters: int | None = None
-        self._best_cache: dict[int, dict | None] = {}
+        self._best_cache: dict[tuple[int, bool], dict | None] = {}
 
     @classmethod
     def load(cls, path: Path | str | None = None) -> "Site":
@@ -197,20 +197,37 @@ class Site:
             self._max_shelters = n
         return self._max_shelters
 
-    def best_layout(self, n: int) -> dict | None:
-        """쉼터 n곳일 때 식재 면적이 가장 큰 배치. 조합이 없으면 None."""
-        if n in self._best_cache:
-            return self._best_cache[n]
-        combos = self.shelter_combos(n)
-        if not combos:
-            self._best_cache[n] = None
-            return None
+    def side_counts(self, shelters) -> tuple[int, int]:
+        """산책로(부지 가운데) 왼쪽·오른쪽 쉼터 수. Rect 또는 {x, w} dict."""
         mid = self.W / 2
+        xs = [(s.x, s.w) if isinstance(s, Rect) else (s["x"], s["w"]) for s in shelters]
+        left = sum(1 for x, w in xs if x + w / 2 < mid)
+        return left, len(xs) - left
+
+    def is_spread(self, shelters) -> bool:
+        """산책로 양쪽에 나눠 놓았는지: 양쪽 쉼터 수 차이가 1곳 이하."""
+        left, right = self.side_counts(shelters)
+        return abs(left - right) <= 1
+
+    def best_layout(self, n: int, spread: bool = False) -> dict | None:
+        """쉼터 n곳일 때 식재 면적이 가장 큰 배치. 조합이 없으면 None.
+
+        spread=True면 산책로 양쪽에 나눈 조합(양쪽 차이 1곳 이하)만 비교함.
+        """
+        cache_key = (n, spread)
+        if cache_key in self._best_cache:
+            return self._best_cache[cache_key]
+        combos = self.shelter_combos(n)
+        if spread:
+            combos = [c for c in combos if self.is_spread(c)]
+        if not combos:
+            self._best_cache[cache_key] = None
+            return None
         best_key, best_val = None, None
         for combo in combos:
             blocked = frozenset().union(*(r.cells() for r in combo)) if combo else frozenset()
             count, tiles = self.max_planting(blocked)
-            left = sum(1 for r in combo if r.x + r.w / 2 < mid)
+            left, _ = self.side_counts(combo)
             # 식재 최대 → 좌우 균형 → 출입구(위)에 가까운 순
             key = (count, -abs(left - (n - left)), tuple(-(r.y * 100 + r.x) for r in combo))
             if best_key is None or key > best_key:
@@ -218,13 +235,13 @@ class Site:
         combo, tiles, count = best_val
         layout = self.make_layout(list(combo), tiles)
         layout["combos_checked"] = len(combos)
-        self._best_cache[n] = layout
+        self._best_cache[cache_key] = layout
         return layout
 
-    def frontier(self) -> list[dict]:
+    def frontier(self, spread: bool = False) -> list[dict]:
         out = []
         for n in range(self.max_shelters() + 1):
-            lay = self.best_layout(n)
+            lay = self.best_layout(n, spread)
             out.append({"shelters": n, "planting_m2": lay["planting_m2"], "combos_checked": lay["combos_checked"]})
         return out
 

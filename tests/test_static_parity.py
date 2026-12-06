@@ -69,6 +69,21 @@ def test_compare_matches():
         assert got == norm(compare(site, SolveRequest.model_validate(r))), r
 
 
+# 양쪽 분산 (#9): 분산 필수/선호 × 쉼터 수 × 식재 기준(분산 시 128㎡라 130이 갈림)
+SPREADS = [(s, p, pp, dv, dp) for s in (None, 0, 1, 2, 3, 6, 8, 9) for p in (None, 128, 130, 144)
+           for pp in ("필수", "선호") for dv in (True, False, None) for dp in ("필수", "선호")]
+
+
+def test_compare_spread_matches():
+    site = default_site()
+    reqs = [{"shelters": {"value": s, "priority": "필수"}, "planting_m2": {"value": p, "priority": pp},
+             "spread": {"value": dv, "priority": dp}} for s, p, pp, dv, dp in SPREADS]
+    reqs.append({"shelters": {"value": 2}})              # spread 키가 없는 예전 요청
+    js = run_js([{"path": "/api/solve", "body": r} for r in reqs])
+    for r, got in zip(reqs, js):
+        assert got == norm(compare(site, SolveRequest.model_validate(r))), r
+
+
 def test_move_matches():
     site = default_site()
     calls = []

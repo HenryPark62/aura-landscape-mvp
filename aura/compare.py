@@ -21,9 +21,16 @@ class Target(BaseModel):
     priority: Priority = "선호"
 
 
+class SpreadTarget(BaseModel):
+    """산책로 양쪽에 쉼터를 나눠 놓을지 (양쪽 차이 1곳 이하). value가 True일 때만 적용."""
+    value: Optional[bool] = None
+    priority: Priority = "선호"
+
+
 class SolveRequest(BaseModel):
     shelters: Target = Target()
     planting_m2: Target = Target()
+    spread: SpreadTarget = SpreadTarget()
 
 
 def _plan(key: str, title: str, layout: dict, req: SolveRequest, *, kind: str) -> dict:
@@ -58,27 +65,61 @@ def _shortfall_is_must(plan: dict, req: SolveRequest) -> list[str]:
     return musts
 
 
+def _spread_note(site: Site, layout: dict, req: SolveRequest, free: dict, spread_f: dict) -> dict:
+    """양쪽 분산 요청에 대한 안별 결과. 손실 면적은 같은 쉼터 수의 한쪽 허용 최대 식재와 비교."""
+    k = layout["shelter_count"]
+    left, right = site.side_counts(layout["shelters"])
+    met = site.is_spread(layout["shelters"])
+    loss = free[k] - layout["planting_m2"]
+    if k <= 1:
+        note = f"쉼터 {k}곳이라 양쪽 분산은 해당 없음."
+    elif met:
+        note = (f"양쪽 분산({req.spread.priority}) 적용: 왼쪽 {left}곳·오른쪽 {right}곳, "
+                + (f"한쪽 배치보다 식재 {loss}㎡ 적음." if loss else "식재 손실 없음."))
+    else:
+        note = (f"식재 기준 {req.planting_m2.value}㎡ 때문에 양쪽 분산 안 함 (왼쪽 {left}곳·오른쪽 {right}곳). "
+                f"분산하면 식재 {spread_f[k]}㎡.")
+    return {"priority": req.spread.priority, "met": met, "left": left, "right": right,
+            "loss_m2": loss if met else 0, "spread_m2": spread_f[k], "note": note}
+
+
 def compare(site: Site, req: SolveRequest) -> dict:
     frontier = site.frontier()
-    fmax = {f["shelters"]: f["planting_m2"] for f in frontier}
-    max_n = max(fmax)
+    free = {f["shelters"]: f["planting_m2"] for f in frontier}
     n = req.shelters.value or 0
     P = req.planting_m2.value
+
+    # 양쪽 분산: 필수면 모든 안을 분산 배치로만 계산.
+    # 선호면 분산해도 식재 기준을 지킬 때만 분산하고, 아니면 한쪽 배치 + 분산 시 식재를 함께 표시
+    want = req.spread.value is True
+    must_spread = want and req.spread.priority == "필수"
+    spread_f = {f["shelters"]: f["planting_m2"] for f in site.frontier(spread=True)} if want else {}
+    fmax = spread_f if must_spread else free
+    max_n = max(fmax)
+
+    def best(k: int) -> dict:
+        if not want:
+            return site.best_layout(k)
+        lay = site.best_layout(k, spread=True)
+        if must_spread or P is None or lay["planting_m2"] >= P:
+            return lay
+        return site.best_layout(k)
+
     plans: list[dict] = []
     status = "ok"
     headline, detail = "", ""
 
     if n > max_n:
         status = "too_many_shelters"
-        lay = site.best_layout(max_n)
+        lay = best(max_n)
         plans.append(_plan("A", f"최대 배치안 · 쉼터 {max_n}곳", lay, req, kind="max_shelters"))
         headline = f"쉼터는 최대 {max_n}곳까지 배치 가능"
         detail = f"요청 {n}곳 중 {n - max_n}곳은 자리 부족. 산책로 옆 후보 {len(site.shelter_candidates())}곳 전수 확인."
         if max_n >= 1:
-            lay_b = site.best_layout(max_n - 1)
+            lay_b = best(max_n - 1)
             plans.append(_plan("B", f"녹지 확보안 · 쉼터 {max_n - 1}곳", lay_b, req, kind="compare"))
     elif P is None or fmax[n] >= P:
-        lay = site.best_layout(n)
+        lay = best(n)
         plans.append(_plan("A", f"요청안 · 쉼터 {n}곳", lay, req, kind="request"))
         plans[0]["recommended"] = True
         if P is None:
@@ -90,18 +131,18 @@ def compare(site: Site, req: SolveRequest) -> dict:
         # 비교용 두 번째 안: 쉼터 하나 줄이거나 늘린 안
         alt_n = n - 1 if n >= 1 else (n + 1 if n + 1 <= max_n else None)
         if alt_n is not None:
-            lay_b = site.best_layout(alt_n)
+            lay_b = best(alt_n)
             label = "녹지 중심안" if alt_n < n else "쉼터 추가안"
             plans.append(_plan("B", f"{label} · 쉼터 {alt_n}곳", lay_b, req, kind="compare"))
     else:
         status = "conflict"
-        lay_a = site.best_layout(n)
+        lay_a = best(n)
         short = P - lay_a["planting_m2"]
         plans.append(_plan("A", f"쉼터 유지안 · 쉼터 {n}곳", lay_a, req, kind="keep_shelters"))
         k = max((k for k in range(n) if fmax[k] >= P), default=None)
         if k is None:
             status = "planting_impossible"
-            lay_b = site.best_layout(0)
+            lay_b = best(0)
             if n == 0:
                 # 쉼터 0곳 요청이면 A안이 곧 식재 최대안. 같은 배치를 두 번 내지 않음
                 plans[0] = _plan("A", "식재 최대안 · 쉼터 0곳", lay_b, req, kind="max_planting")
@@ -110,7 +151,7 @@ def compare(site: Site, req: SolveRequest) -> dict:
             headline = f"식재 {P}㎡는 이 대상지에 배치 불가"
             detail = f"쉼터를 모두 빼도 식재 최대 {fmax[0]}㎡. {P - fmax[0]}㎡ 부족."
         else:
-            lay_b = site.best_layout(k)
+            lay_b = best(k)
             plans.append(_plan("B", f"식재 확보안 · 쉼터 {k}곳", lay_b, req, kind="keep_planting"))
             headline = f"쉼터 {n}곳과 식재 {P}㎡는 동시 충족 불가"
             detail = (f"쉼터 {n}곳이면 식재 최대 {lay_a['planting_m2']}㎡ ({short}㎡ 부족). "
@@ -121,6 +162,15 @@ def compare(site: Site, req: SolveRequest) -> dict:
         if musts:
             p["requires_consent"] = True
             p["consent_reason"] = " / ".join(musts)
+        if want:
+            p["spread"] = _spread_note(site, p["layout"], req, free, spread_f)
+            if not p["spread"]["met"]:
+                p["meets_all"] = False
+
+    if want and plans:
+        detail += " " + plans[0]["spread"]["note"]
+        if status == "ok" and P is not None and not plans[0]["spread"]["met"]:
+            headline = "쉼터·식재 조건 충족 (양쪽 분산은 제외)"
 
     if status == "conflict":
         a, b = plans

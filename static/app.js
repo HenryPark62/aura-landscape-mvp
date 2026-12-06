@@ -19,6 +19,7 @@
   const fresh = () => ({
     step: 1, role: 'resident', messages: [], req: null,
     src: { shelters: null, planting_m2: null }, plantingOpen: false, mode: null,
+    spread: { on: false, priority: '선호' },
     result: null, abShow: 'A', chosen: null, reason: '',
     edit: { selected: null, preview: null, error: null },
     review: { items: null, log: [], approved: null },
@@ -71,7 +72,15 @@
     const s = r.shelters.value != null ? `쉼터 ${r.shelters.value}곳 (${priOf(r.shelters)})` : '쉼터 수 미정';
     const p = r.planting_m2.value != null ? `식재 ${r.planting_m2.value}㎡ 이상 (${priOf(r.planting_m2)})`
       : S.plantingOpen ? '식재 기준 없음 · 최대로' : '식재 기준 미정';
-    return `${s} · ${p}`;
+    const d = S.spread && S.spread.on ? ` · 쉼터 산책로 양쪽 분산 (${S.spread.priority})` : '';
+    return `${s} · ${p}${d}`;
+  };
+  // 비교 카드·보고서용 한 줄. 쉼터 1곳 이하면 분산 의미가 없어 표시 안 함
+  const spreadText = (p) => {
+    const d = p.spread;
+    if (!d || p.layout.shelter_count <= 1) return '';
+    return d.met ? `산책로 양쪽 분산: 왼쪽 ${d.left}곳 · 오른쪽 ${d.right}곳${d.loss_m2 ? ` (식재 −${d.loss_m2}㎡)` : ''}`
+      : `양쪽 분산 안 됨: 왼쪽 ${d.left}곳 · 오른쪽 ${d.right}곳 (분산하면 식재 ${d.spread_m2}㎡)`;
   };
 
   // ------------------------------------------------------------ 헤더·탭
@@ -126,7 +135,7 @@
         <button class="must" data-action="pri" data-field="${f}" data-p="필수" aria-pressed="${e.value != null && e.priority === '필수'}" ${e.value == null ? 'disabled' : ''}>필수</button>
         <button data-action="pri" data-field="${f}" data-p="선호" aria-pressed="${e.value != null && e.priority !== '필수'}" ${e.value == null ? 'disabled' : ''}>선호</button></span>`;
     const ev = (e) => e.evidence ? `<div class="evidence">원문 <q>${esc(e.evidence)}</q></div>` : '';
-    const sv = r.shelters, pv = r.planting_m2;
+    const sv = r.shelters, pv = r.planting_m2, sp = S.spread;
     const mode = '';
     const canSolve = sv.value != null;
 
@@ -182,6 +191,15 @@
               <label class="small"><input type="checkbox" data-input="planting-open" ${S.plantingOpen && pv.value == null ? 'checked' : ''}> 최대한 넓게</label>
             </div>
             ${ev(pv)}
+          </div>
+          <div class="cond">
+            <div class="cond-top"><span class="cond-label">쉼터 배치</span><span class="seg" role="group" aria-label="양쪽 분산 중요도">
+              <button class="must" data-action="spread-pri" data-p="필수" aria-pressed="${sp.on && sp.priority === '필수'}" ${sp.on ? '' : 'disabled'}>필수</button>
+              <button data-action="spread-pri" data-p="선호" aria-pressed="${sp.on && sp.priority !== '필수'}" ${sp.on ? '' : 'disabled'}>선호</button></span></div>
+            <div class="cond-top">
+              <label class="small"><input type="checkbox" data-input="spread" ${sp.on ? 'checked' : ''}> 산책로 양쪽에 나눠 배치</label>
+              <span class="small muted">양쪽 차이 1곳 이하</span>
+            </div>
           </div>
           <div class="cond">
             <div class="cond-top"><span class="cond-label">산책로 · 출입구</span><span class="small muted">고정</span></div>
@@ -284,6 +302,7 @@
       S.result = await api('/api/solve', {
         shelters: { value: r.shelters.value, priority: priOf(r.shelters) },
         planting_m2: { value: r.planting_m2.value, priority: priOf(r.planting_m2) },
+        spread: { value: S.spread.on, priority: S.spread.priority },
       });
       S.chosen = null; S.abShow = 'A'; S.step = 2; S.votes = [];
       const srcOf = (f) => SRC[S.src[f]] || '—';
@@ -317,7 +336,8 @@
         <div class="plan-head"><span class="key">${p.key}</span><h3>${esc(p.title)}</h3>${status}</div>
         ${planSVG(p.layout, SITE, { label: `${p.key}안 배치도` })}
         ${metricsHTML(p.layout)}
-        ${p.diffs.length ? p.diffs.map((d) => `<div class="diff">${esc(diffText(d))}</div>`).join('') : '<div class="diff ok">요청 조건 충족</div>'}
+        ${p.diffs.length ? p.diffs.map((d) => `<div class="diff">${esc(diffText(d))}</div>`).join('') : `<div class="diff ok">${p.meets_all ? '요청 조건 충족' : '쉼터·식재 조건 충족'}</div>`}
+        ${spreadText(p) ? `<div class="diff ${p.spread.met ? 'ok' : ''}">${esc(spreadText(p))}</div>` : ''}
         ${p.requires_consent ? `<div class="consent-note">${esc(p.consent_reason)}. 선택하려면 변경 동의 필요.</div>` : ''}
         <div class="plan-actions">
           <button class="btn ${chosen || (p.requires_consent && R.plans.some((q) => !q.requires_consent)) ? '' : 'primary'}" data-action="choose" data-key="${p.key}" ${chosen ? 'disabled' : ''}>${chosen ? '선택됨' : `${p.key}안 선택`}</button>
@@ -599,6 +619,7 @@
       '### 원문', ...(S.messages.filter((m) => m.who === 'me').map((m) => `> ${m.text}`)), '',
       '### 조건표', '| 항목 | 값 | 중요도 | 근거 원문 | 출처 |', '|---|---|---|---|---|',
       condRow('shelters', '그늘 쉼터', '곳'), condRow('planting_m2', '식재 면적', '㎡'),
+      ...(S.spread.on ? [`| 쉼터 양쪽 분산 | 산책로 양쪽 차이 1곳 이하 | ${S.spread.priority} | — | 직접 입력 |`] : []),
       '| 산책로·출입구 | 유지 | 고정 | — | 부지 조건 |', '',
       '### 배치 계산 밖의 요청 (시공 전 검토로 이관)',
       ...(r.other_requests.length ? ['| 분류 | 원문 |', '|---|---|', ...r.other_requests.map((o) => `| ${o.category} | ${cell(o.text)} |`)] : ['없음']), '',
@@ -611,6 +632,7 @@
       pRow('식재 면적', (p) => `${p.layout.planting_m2}㎡`),
       pRow('산책로 침범', (p) => `${p.layout.walkway_intrusions + p.layout.entrance_intrusions}건`),
       pRow('목표와 차이', (p) => (p.diffs.length ? p.diffs.map(diffText).join(' / ') : '없음')),
+      ...(plans.some((p) => p.spread) ? [pRow('양쪽 분산', (p) => spreadText(p) || '해당 없음 (쉼터 1곳 이하)')] : []),
       pRow('필수 조건 변경', (p) => p.consent_reason || '없음'), '',
       `- 선택: ${C.key}안 v${C.version} · 쉼터 ${L.shelter_count}곳 · 벤치 ${L.bench_count}개 · 식재 ${L.planting_m2}㎡`,
       `- 필수 조건 변경 동의: ${C.consentReason || '해당 없음'}`,
@@ -747,6 +769,7 @@
         S.src.shelters = 'user'; invalidate(); render(); break;
       }
       case 'pri': { const e = S.req[el.dataset.field]; e.priority = el.dataset.p; S.src[el.dataset.field] = 'user'; invalidate(); render(); break; }
+      case 'spread-pri': S.spread.priority = el.dataset.p; logConfirm(`쉼터 양쪽 분산 중요도: ${el.dataset.p}`); invalidate(); render(); break;
       case 'other-del': S.req.other_requests.splice(+el.dataset.i, 1); invalidate(); render(); break;
       case 'solve': solve(); break;
       case 'reset': if (S.messages.length) { const role = S.role; S = fresh(); S.role = role; render(); } break;
@@ -811,6 +834,10 @@
       S.req = S.req || blankReq();
       S.plantingOpen = t.checked;
       if (t.checked) { S.req.planting_m2 = { value: null, priority: '미정', evidence: S.req.planting_m2.evidence }; S.src.planting_m2 = 'user'; }
+      invalidate(); render();
+    } else if (k === 'spread') {
+      S.spread = { on: t.checked, priority: S.spread.priority };
+      logConfirm(`쉼터 양쪽 분산 ${t.checked ? '켬' : '끔'}`);
       invalidate(); render();
     } else if (k === 'status') {
       const it = S.review.items[+t.dataset.i];

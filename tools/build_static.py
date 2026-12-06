@@ -27,6 +27,9 @@ def build() -> dict:
         "statuses": STATUSES,
         "frontier": site.frontier(),
         "best": {str(n): site.best_layout(n) for n in range(max_n + 1)},
+        # 산책로 양쪽 분산(양쪽 차이 1곳 이하) 조건의 쉼터 수별 최적 배치
+        "frontier_spread": site.frontier(spread=True),
+        "best_spread": {str(n): site.best_layout(n, spread=True) for n in range(max_n + 1)},
         "candidates": len(site.shelter_candidates()),
         "review": {"base": BASE_ITEMS, "extra": {k: list(v) for k, v in EXTRA_BY_CATEGORY.items()}},
     }

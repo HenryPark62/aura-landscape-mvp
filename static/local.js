@@ -58,13 +58,38 @@
     }
     return out;
   }
+  // 산책로(부지 가운데) 왼쪽·오른쪽 쉼터 수 (layout.side_counts / is_spread)
+  function sideCounts(shelters) {
+    const mid = D.site.width / 2;
+    const left = shelters.filter((s) => s.x + s.w / 2 < mid).length;
+    return [left, shelters.length - left];
+  }
+  function isSpread(shelters) { const [l, r] = sideCounts(shelters); return Math.abs(l - r) <= 1; }
+  function spreadNote(layout, req, free, spreadF) {
+    const k = layout.shelter_count, [left, right] = sideCounts(layout.shelters);
+    const met = isSpread(layout.shelters), loss = free[k] - layout.planting_m2;
+    let note;
+    if (k <= 1) note = `쉼터 ${k}곳이라 양쪽 분산은 해당 없음.`;
+    else if (met) note = `양쪽 분산(${req.spread.priority}) 적용: 왼쪽 ${left}곳·오른쪽 ${right}곳, ` + (loss ? `한쪽 배치보다 식재 ${loss}㎡ 적음.` : '식재 손실 없음.');
+    else note = `식재 기준 ${req.planting_m2.value}㎡ 때문에 양쪽 분산 안 함 (왼쪽 ${left}곳·오른쪽 ${right}곳). 분산하면 식재 ${spreadF[k]}㎡.`;
+    return { priority: req.spread.priority, met, left, right, loss_m2: met ? loss : 0, spread_m2: spreadF[k], note };
+  }
   function compare(body) {
     const T = (t) => ({ value: t && t.value != null ? t.value : null, priority: (t && t.priority) || '선호' });
-    const req = { shelters: T(body.shelters), planting_m2: T(body.planting_m2) };
-    const fmax = {}; for (const f of D.frontier) fmax[f.shelters] = f.planting_m2;
-    const maxN = Math.max(...D.frontier.map((f) => f.shelters));
-    const best = (n) => D.best[String(n)];
+    const req = { shelters: T(body.shelters), planting_m2: T(body.planting_m2), spread: T(body.spread) };
+    const free = {}; for (const f of D.frontier) free[f.shelters] = f.planting_m2;
     const n = req.shelters.value || 0, P = req.planting_m2.value;
+    // 양쪽 분산: 필수면 모든 안을 분산 배치로만, 선호면 식재 기준을 지킬 때만 분산
+    const want = req.spread.value === true, mustSpread = want && req.spread.priority === '필수';
+    const spreadF = {}; if (want) for (const f of D.frontier_spread) spreadF[f.shelters] = f.planting_m2;
+    const fmax = mustSpread ? spreadF : free;
+    const maxN = Math.max(...Object.keys(fmax).map(Number));
+    const best = (k) => {
+      if (!want) return D.best[String(k)];
+      const lay = D.best_spread[String(k)];
+      if (mustSpread || P == null || lay.planting_m2 >= P) return lay;
+      return D.best[String(k)];
+    };
     const plans = [];
     let status = 'ok', headline = '', detail = '';
     if (n > maxN) {
@@ -104,7 +129,15 @@
         detail = `쉼터 ${n}곳이면 식재 최대 ${layA.planting_m2}㎡ (${short}㎡ 부족). 식재 ${P}㎡를 지키면 쉼터 ${k}곳.`;
       }
     }
-    for (const p of plans) { const m = shortfallMust(p, req); if (m.length) { p.requires_consent = true; p.consent_reason = m.join(' / '); } }
+    for (const p of plans) {
+      const m = shortfallMust(p, req);
+      if (m.length) { p.requires_consent = true; p.consent_reason = m.join(' / '); }
+      if (want) { p.spread = spreadNote(p.layout, req, free, spreadF); if (!p.spread.met) p.meets_all = false; }
+    }
+    if (want && plans.length) {
+      detail += ' ' + plans[0].spread.note;
+      if (status === 'ok' && P != null && !plans[0].spread.met) headline = '쉼터·식재 조건 충족 (양쪽 분산은 제외)';
+    }
     if (status === 'conflict') {
       const [a, b] = plans;
       if (!a.requires_consent && b.requires_consent) a.recommended = true;
