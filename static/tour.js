@@ -108,9 +108,9 @@
     };
     await caption('2 · 배치 비교', 'A안은 쉼터 2곳이 한쪽에 모임 → 산책로 양쪽에 나누면 식재 −4㎡');
     await toggle(true);
-    await sleep(1700);
+    await sleep(1300);
     await toggle(false);
-    await sleep(500);
+    await sleep(300);
 
     // 휴대폰 투표
     await caption('2 · 주민 투표', 'QR로 휴대폰 투표방 열기 · 주민은 각자 휴대폰으로 투표');
@@ -131,15 +131,21 @@
         ['A', '', null],
         ['more', '여기 나무가 더 있으면', { plan: hasB ? 'B' : 'A', x: 12.5, y: 6.5 }],
       ];
-      await Promise.all(demo.map(([k, comment, pin], i) => fetch(`${base}api/polls/${id}/vote`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ k, comment, voter: `tour-phone-${i}-${id}`, ...(pin ? { pin } : {}) }),
-      })));
+      // 차례로 보내야 위치 번호가 1(쉼터), 2(식재 구역) 순서로 붙음
+      for (const [i, [k, comment, pin]] of demo.entries()) {
+        await fetch(`${base}api/polls/${id}/vote`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ k, comment, voter: `tour-phone-${i}-${id}`, ...(pin ? { pin } : {}) }),
+        });
+      }
     }
     await caption('2 · 주민 투표', '휴대폰 투표와 도면 위 위치 의견이 바로 집계 · 사전 설문 136명과 비교 (시연용 투표)');
     await click(btn('vote', '[data-k="A"]'), 300);
+    // 도면 위 위치 번호 → 집계 표 순서로 보여 줌
+    const pinEl = $('.card.plan .pin');
+    if (pinEl) { await pointAt(pinEl); await sleep(700); }
     await pointAt($('#voteTable'));
-    await sleep(1500);
+    await sleep(pinEl ? 600 : 1500);
 
     // 필수 조건 변경은 동의 필요
     await caption('2 · 배치 비교', '필수 조건을 바꾸는 B안은 동의 확인을 거쳐야 선택 가능');
