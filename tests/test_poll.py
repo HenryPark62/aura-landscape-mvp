@@ -1,0 +1,51 @@
+"""주민 투표방 API."""
+from fastapi.testclient import TestClient
+
+import aura.poll as poll
+from aura.compare import SolveRequest, compare
+from aura.layout import default_site
+
+
+def client(tmp_path):
+    poll._store = poll.PollStore(tmp_path / "polls.json")
+    import server
+    return TestClient(server.app)
+
+
+def plans():
+    out = compare(default_site(), SolveRequest.model_validate(
+        {"shelters": {"value": 2, "priority": "필수"}, "planting_m2": {"value": 136, "priority": "선호"}}))
+    return [{"key": p["key"], "title": p["title"], "layout": p["layout"]} for p in out["plans"]]
+
+
+def test_poll_flow(tmp_path):
+    c = client(tmp_path)
+    r = c.post("/api/polls", json={"headline": "쉼터 2곳과 식재 136㎡는 동시 충족 불가", "plans": plans()})
+    assert r.status_code == 200
+    pid = r.json()["id"]
+    assert len(pid) == 6 and r.json()["n"] == 0
+    for i, k in enumerate(["A", "A", "B", "more"]):
+        r = c.post(f"/api/polls/{pid}/vote", json={"k": k, "voter": f"phone-{i:03d}", "comment": "그늘이 중요해요" if i == 0 else ""})
+        assert r.status_code == 200
+    # 같은 기기가 다시 투표하면 바뀜 (중복 집계 없음)
+    r = c.post(f"/api/polls/{pid}/vote", json={"k": "none", "voter": "phone-003"})
+    d = r.json()
+    assert d["n"] == 4 and d["counts"] == {"A": 2, "B": 1, "more": 0, "none": 1}
+    assert d["comments"] == [{"k": "A", "comment": "그늘이 중요해요", "at": d["comments"][0]["at"]}]
+    g = c.get(f"/api/polls/{pid.upper()}?voter=phone-002").json()
+    assert g["mine"] == "B" and g["site"]["width"] == 16 and g["plans"][0]["layout"]["planting_m2"] == 132
+    # 파일에 남아 서버를 다시 켜도 유지
+    poll._store = poll.PollStore(tmp_path / "polls.json")
+    assert c.get(f"/api/polls/{pid}").json()["n"] == 4
+
+
+def test_poll_errors(tmp_path):
+    c = client(tmp_path)
+    assert c.get("/api/polls/zzzzzz").status_code == 404
+    assert c.post("/api/polls/zzzzzz/vote", json={"k": "A", "voter": "phone-001"}).status_code == 404
+    pid = c.post("/api/polls", json={"plans": plans()[:1]}).json()["id"]
+    assert c.post(f"/api/polls/{pid}/vote", json={"k": "X", "voter": "phone-001"}).status_code == 422
+    assert c.post(f"/api/polls/{pid}/vote", json={"k": "A", "voter": "p"}).status_code == 422
+    assert c.post(f"/api/polls/{pid}/vote", json={"k": "A", "voter": "phone-001", "comment": "x" * 81}).status_code == 422
+    # B안이 없는 투표방에 B 투표는 무시
+    assert c.post(f"/api/polls/{pid}/vote", json={"k": "B", "voter": "phone-001"}).json()["n"] == 0

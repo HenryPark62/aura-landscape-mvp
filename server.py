@@ -6,6 +6,7 @@ Claude 연결:  ant auth login  또는  ANTHROPIC_API_KEY 설정 (없으면 규�
 공개 배포용 호출 상한 (넘으면 규칙 해석으로 처리)
 - AURA_LLM_PER_IP_HOUR  IP당 시간당 Claude 호출 수, 기본 20
 - AURA_LLM_PER_DAY      서버 전체 하루 Claude 호출 수, 기본 300
+주민 투표방 저장: AURA_POLL_FILE (기본 data/polls.json), 선택 AURA_POLL_GIST_ID + AURA_GITHUB_TOKEN
 """
 from __future__ import annotations
 
@@ -15,7 +16,8 @@ from collections import defaultdict, deque
 from pathlib import Path
 from typing import Optional
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -24,10 +26,14 @@ from aura import requirements as rq
 from aura.compare import SolveRequest, compare
 from aura.edit import MoveRequest, move_shelter
 from aura.layout import default_site
+from aura.poll import PollCreate, VoteIn, store as poll_store
 from aura.review import STATUSES, build_items
 
 ROOT = Path(__file__).resolve().parent
 app = FastAPI(title="AURA 같은공간 MVP")
+# 웹 체험판(GitHub Pages)에서 투표방 API를 부를 수 있게 허용
+app.add_middleware(CORSMiddleware, allow_origins=["https://henrypark62.github.io"], allow_methods=["GET", "POST"],
+                   allow_headers=["Content-Type"])
 
 
 class ParseRequest(BaseModel):
@@ -100,6 +106,46 @@ def edit_move(req: MoveRequest):
 @app.post("/api/review")
 def review(req: ReviewRequest):
     return {"items": build_items(req.other_requests), "statuses": STATUSES}
+
+
+def _client_ip(request: Request) -> str:
+    return request.headers.get("x-forwarded-for", request.client.host if request.client else "-").split(",")[0].strip()
+
+
+_poll_calls: dict[str, deque] = defaultdict(deque)
+
+
+def _poll_rate(ip: str, kind: str, limit: int) -> None:
+    now, q = time.time(), _poll_calls[f"{kind}:{ip}"]
+    while q and now - q[0] > 3600:
+        q.popleft()
+    if len(q) >= limit:
+        raise HTTPException(429, "잠시 뒤 다시 시도해 주세요")
+    q.append(now)
+
+
+@app.post("/api/polls")
+def poll_create(req: PollCreate, request: Request):
+    _poll_rate(_client_ip(request), "create", 30)
+    return poll_store().create(req)
+
+
+@app.get("/api/polls/{pid}")
+def poll_get(pid: str, voter: str = ""):
+    out = poll_store().public(pid.lower(), voter[:64])
+    if out is None:
+        raise HTTPException(404, "없는 투표방")
+    out["site"] = default_site().public()
+    return out
+
+
+@app.post("/api/polls/{pid}/vote")
+def poll_vote(pid: str, v: VoteIn, request: Request):
+    _poll_rate(_client_ip(request), "vote", 120)
+    out = poll_store().vote(pid.lower(), v)
+    if out is None:
+        raise HTTPException(404, "없는 투표방")
+    return out
 
 
 @app.get("/")

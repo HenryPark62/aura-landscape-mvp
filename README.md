@@ -26,9 +26,10 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 · 팀 AURA
 
 <table>
 <tr>
-<td align="center" width="33%"><img src="docs/screens/m-listen.png" width="240" alt="휴대폰 요청 화면"><br><sub>요청 적기</sub></td>
-<td align="center" width="33%"><img src="docs/screens/m-compare.png" width="240" alt="휴대폰 비교 화면"><br><sub>배치 비교</sub></td>
-<td align="center" width="33%"><img src="docs/screens/m-3d.png" width="240" alt="휴대폰 3D 화면"><br><sub>3D 보기</sub></td>
+<td align="center" width="25%"><img src="docs/screens/m-listen.png" width="200" alt="휴대폰 요청 화면"><br><sub>요청 적기</sub></td>
+<td align="center" width="25%"><img src="docs/screens/m-compare.png" width="200" alt="휴대폰 비교 화면"><br><sub>배치 비교</sub></td>
+<td align="center" width="25%"><img src="docs/screens/m-3d.png" width="200" alt="휴대폰 3D 화면"><br><sub>3D 보기</sub></td>
+<td align="center" width="25%"><img src="docs/screens/m-vote.png" width="200" alt="휴대폰 투표 화면"><br><sub>휴대폰 투표</sub></td>
 </tr>
 </table>
 
@@ -49,7 +50,7 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 · 팀 AURA
 |---|---|
 | [henrypark62.github.io/aura-landscape-mvp](https://henrypark62.github.io/aura-landscape-mvp/) | 웹 체험판. 브라우저 안에서 계산, 대기 없음 |
 | […/#demo](https://henrypark62.github.io/aura-landscape-mvp/#demo) | 발표용. 예시 문장부터 비교 화면까지 자동 진행 |
-| […/#tour](https://henrypark62.github.io/aura-landscape-mvp/#tour) | 시연 영상용. 요청부터 시공 승인까지 자막과 함께 자동 진행 (약 55초) |
+| […/#tour](https://henrypark62.github.io/aura-landscape-mvp/#tour) | 시연 영상용. 요청부터 시공 승인까지 자막과 함께 자동 진행 (약 57초, 시연용 투표 3건 전송) |
 | [aura-same-space.onrender.com](https://aura-same-space.onrender.com) | 서버판. 키를 넣으면 Claude가 문장을 정리함. 15분 이상 접속이 없으면 첫 접속에 30~50초 대기 |
 
 **휴대폰에 설치**: 주소를 연 뒤 iPhone은 Safari 공유 → 홈 화면에 추가, Android는 Chrome 메뉴 → 홈 화면에 추가. 주소창 없이 열리고, 한 번 연 뒤에는 오프라인에서도 열림.
@@ -74,12 +75,17 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 · 팀 AURA
 - 같은 축척 도면 2장(A안·B안)과 수치표: 그늘 쉼터, 벤치, 식재 면적, 산책로 침범
 - 목표 대비 차이 표시: A안 식재 −4㎡, B안 쉼터 −1곳
 - 필수 조건을 바꾸는 안은 동의 창을 거쳐야 선택 가능
+- **쉼터를 산책로 양쪽에 나누기**: 식재를 최대로 하면 쉼터 2곳이 산책로 한쪽에 모임. 체크하면 양쪽에 1곳 이상씩 나눠 다시 계산하고 식재 차이를 표시 (132㎡ → 128㎡, −4㎡)
 - "계산 근거 보기"를 펼치면 쉼터 수별 최대 식재 그래프
 
-**주민 선호 집계**
+**주민 선호 집계 · 휴대폰 투표**
 
-<img src="docs/screens/03-votes.png" width="640" alt="주민 선호 집계">
+<img src="docs/screens/03-votes.png" width="720" alt="휴대폰 투표방과 집계">
 
+- **휴대폰 투표 열기** → 투표방(6자리)과 QR 표시. 주민이 각자 휴대폰으로 찍으면 투표 화면이 열림
+- 휴대폰 투표 화면: A·B 도면과 수치, 4개 선택지, 한 줄 의견. 한 기기에 한 표, 다시 누르면 바뀜
+- 비교 화면 집계는 6초마다 갱신
+- 투표방을 열지 않으면 이 기기에서 바로 집계 (회의 자리 대리 입력용)
 - A안 / B안 / 추가 정보 필요 / 둘 다 비선호 + 한 줄 의견
 - 같은 A·B 도면이면 사전 설문 136명 결과를 옆에 표시 (A 75 · B 24 · 추가 정보 32 · 비선호 5)
 - 법정 의결이 아님을 함께 표시
@@ -153,6 +159,9 @@ flowchart LR
   - Python 엔진과 결과가 같은지 테스트로 확인
 - 서버판 Claude 호출 상한: IP당 시간 20회, 하루 300회. 넘으면 규칙 해석
 
+- 휴대폰 투표방은 서버에 모아야 해서 웹 체험판도 투표방 API만 서버판을 씀
+  - 저장: 서버 파일. Render 무료 서버는 잠들면 파일이 지워짐 → 보존이 필요하면 `AURA_POLL_GIST_ID` + `AURA_GITHUB_TOKEN`(Gist 쓰기 권한)으로 GitHub Gist에 저장
+
 | 구분 | 웹 체험판 (GitHub Pages) | 서버판 (Render) |
 |---|---|---|
 | 계산 | 브라우저 | Python 서버 |
@@ -191,7 +200,7 @@ flowchart LR
 | 마일스톤 | 기한 | 박우진 | 천재원 | 장현준 |
 |---|---|---|---|---|
 | [M1 · 제출](https://github.com/HenryPark62/aura-landscape-mvp/milestone/1) | 12-10 03:00 | [#1](https://github.com/HenryPark62/aura-landscape-mvp/issues/1) v1.0 릴리스<br>[#2](https://github.com/HenryPark62/aura-landscape-mvp/issues/2) 시연 영상 | [#6](https://github.com/HenryPark62/aura-landscape-mvp/issues/6) 실기기 점검<br>[#7](https://github.com/HenryPark62/aura-landscape-mvp/issues/7) 경계 조건 테스트 | [#10](https://github.com/HenryPark62/aura-landscape-mvp/issues/10) 시스템 구조도 |
-| [M2 · 본선 발표](https://github.com/HenryPark62/aura-landscape-mvp/milestone/2) | 12-11 | [#3](https://github.com/HenryPark62/aura-landscape-mvp/issues/3) Claude 연결 | [#8](https://github.com/HenryPark62/aura-landscape-mvp/issues/8) 해석 정답표<br>[#9](https://github.com/HenryPark62/aura-landscape-mvp/issues/9) 쉼터 분산 옵션 | [#11](https://github.com/HenryPark62/aura-landscape-mvp/issues/11) 기술 질의응답<br>[#12](https://github.com/HenryPark62/aura-landscape-mvp/issues/12) 시연 리허설 |
+| [M2 · 본선 발표](https://github.com/HenryPark62/aura-landscape-mvp/milestone/2) | 12-11 | [#3](https://github.com/HenryPark62/aura-landscape-mvp/issues/3) Claude 연결 | [#8](https://github.com/HenryPark62/aura-landscape-mvp/issues/8) 해석 정답표<br>~~[#9](https://github.com/HenryPark62/aura-landscape-mvp/issues/9) 쉼터 분산 옵션~~ 완료 | [#11](https://github.com/HenryPark62/aura-landscape-mvp/issues/11) 기술 질의응답<br>[#12](https://github.com/HenryPark62/aura-landscape-mvp/issues/12) 시연 리허설 |
 | [M3 · 해커톤 이후](https://github.com/HenryPark62/aura-landscape-mvp/milestone/3) | – | [#4](https://github.com/HenryPark62/aura-landscape-mvp/issues/4) 실제 도면 입력<br>[#5](https://github.com/HenryPark62/aura-landscape-mvp/issues/5) 생장 비교 | | [#13](https://github.com/HenryPark62/aura-landscape-mvp/issues/13) 시간대별 그늘 |
 
 작업 방식(브랜치, PR, 라벨)은 [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -261,15 +270,17 @@ node tools\record_tour.mjs https://henrypark62.github.io/aura-landscape-mvp/ fra
 | `aura/edit.py` | 쉼터 1곳 이동. 겹친 식재만 다시 배치, 산책로 침범 거절 |
 | `aura/requirements.py` | 문장 → 조건 (Claude / 규칙 해석), 원문 대조, 확인 질문 |
 | `aura/review.py` | 시공 전 점검 5항목 + 넘어온 요청 연결 |
+| `aura/poll.py` | 휴대폰 투표방 저장 (파일 / GitHub Gist) |
 | `data/site.json` | 16m × 12m 가상 부지, 폭 2m 중앙 산책로, 출입구 2곳 |
-| `server.py` | FastAPI 서버, Claude 호출 상한 |
+| `server.py` | FastAPI 서버, Claude 호출 상한, 투표방 API |
 | `static/app.js` · `style.css` | 화면 (빌드 없음, 서체 Pretendard) |
 | `static/view3d.js` | 3D 보기 (Three.js) |
+| `static/vote.html` · `vote.js` · `qr.js` | 휴대폰 투표 화면, QR |
 | `static/local.js` | 웹 체험판용 브라우저 계산 |
 | `static/sw.js` · `manifest.webmanifest` | 설치·오프라인 |
 | `static/tour.js` · `tools/record_tour.mjs` | 시연 영상 자동 진행·녹화 |
 | `tools/build_static.py` | 웹 체험판용 배치 데이터 생성 |
-| `tests/` | 문서 수치 재현, 한국어 입력, 설문 유형, 브라우저 계산 일치 |
+| `tests/` | 문서 수치 재현, 한국어 입력, 설문 유형, 양쪽 분산, 투표방 API, 브라우저 계산 일치 |
 | `.github/workflows/` | 테스트, GitHub Pages 배포 |
 
 </details>
@@ -282,7 +293,7 @@ node tools\record_tour.mjs https://henrypark62.github.io/aura-landscape-mvp/ fra
 |---|---|---|
 | 요구 수집·분석 | 1. 요청 듣기 | 원문, 조건표(근거·출처), 사용자 확인 이력 |
 | 정량 배치 비교 | 2. 배치 비교 | 같은 축척 대안 2개와 수치표 |
-| 주민 의견 수렴 | 2. 주민 선호 집계 | 선호 집계, 한 줄 의견 |
+| 주민 의견 수렴 | 2. 주민 선호 집계 · 휴대폰 투표 | QR 투표방, 선호 집계, 한 줄 의견 |
 | 시공 전 점검 | 3. 시공 전 검토 | 점검 항목, 담당, 자료 상태, 보고서 |
 | 제외 범위 | 보고서 마지막 절 | 실측, 정식 설계도, 구조 검토, 공사, 승인 |
 

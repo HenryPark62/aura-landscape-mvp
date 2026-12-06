@@ -80,35 +80,62 @@
 
     // 1. 요청 듣기
     await caption('1 · 요청 듣기', '주민이 평소 말로 요청');
-    await sleep(1000);
-    await type('#msg', '쉼터 두 곳은 꼭 필요하고, 식재 면적도 136㎡ 이상이면 좋겠어요.', 32);
+    await sleep(600);
+    await type('#msg', '쉼터 두 곳은 꼭 필요하고, 식재 면적도 136㎡ 이상이면 좋겠어요.', 22);
     await click('button.send', 300);
     await caption('1 · 요청 듣기', '필수·선호로 나눠 정리, 원문 근거 표시');
     await waitFor(btn('solve'));
-    await sleep(2000);
+    await sleep(1600);
     await click(btn('solve'), 300);
 
     // 2. 배치 비교
     await waitFor(byText('[data-action="choose"]', 'A안'));
     await caption('2 · 배치 비교', '쉼터 2곳과 식재 136㎡는 동시 충족 불가 → 같은 축척 도면 2장으로 비교');
     window.scrollTo(0, 0);
-    await sleep(2200);
+    await sleep(1800);
     const plans = $('.plans') || $('.plan');
     if (plans) await smoothScroll(plans.getBoundingClientRect().top + scrollY - 64, 700);
     await caption('2 · 배치 비교', 'A안 쉼터 2곳·식재 132㎡(−4㎡) / B안 쉼터 1곳·식재 136㎡(−1곳)');
-    await sleep(2100);
+    await sleep(1800);
 
-    // 주민 선호
-    const votes = await waitFor('.votes');
-    await caption('2 · 주민 의견', '주민 선호 집계 · 사전 설문 136명 결과와 나란히');
-    await pointAt(votes);
-    await type('#voteComment', '아이들이 앉아 쉴 곳이 두 곳은 있어야 해요', 25);
-    await click(btn('vote', '[data-k="A"]'), 400);
-    await sleep(1000);
+    // 쉼터 위치: 산책로 양쪽에 나누기
+    const toggle = async (on) => {
+      const el = await waitFor('[data-input="spread"]');
+      await pointAt(el);
+      cur.classList.add('down'); await sleep(120);
+      el.checked = on; el.dispatchEvent(new Event('change', { bubbles: true }));
+      cur.classList.remove('down');
+    };
+    await caption('2 · 배치 비교', 'A안은 쉼터 2곳이 한쪽에 모임 → 산책로 양쪽에 나누면 식재 −4㎡');
+    await toggle(true);
+    await sleep(1700);
+    await toggle(false);
+    await sleep(500);
+
+    // 휴대폰 투표
+    await caption('2 · 주민 투표', 'QR로 휴대폰 투표방 열기 · 주민은 각자 휴대폰으로 투표');
+    await click(btn('poll-open'), 200);
+    await waitFor('#pollQR svg', 60000);
+    await pointAt($('.poll-qr'));
+    await sleep(600);
+    {
+      // 시연용 투표 3건: 다른 휴대폰에서 들어온 것처럼 투표방 API로 전송
+      const id = JSON.parse(localStorage.getItem('aura-mvp-v1')).poll.id;
+      const base = location.hostname.endsWith('github.io') ? 'https://aura-same-space.onrender.com/' : '';
+      const demo = [['A', '그늘 쉼터 두 곳이 좋아요'], ['A', ''], ['more', '']];
+      await Promise.all(demo.map(([k, comment], i) => fetch(`${base}api/polls/${id}/vote`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ k, comment, voter: `tour-phone-${i}-${id}` }),
+      })));
+    }
+    await caption('2 · 주민 투표', '휴대폰 투표가 바로 집계 · 사전 설문 136명과 나란히 비교 (시연용 투표)');
+    await click(btn('vote', '[data-k="A"]'), 300);
+    await pointAt($('#voteTable'));
+    await sleep(1500);
 
     // 필수 조건 변경은 동의 필요
     await caption('2 · 배치 비교', '필수 조건을 바꾸는 B안은 동의 확인을 거쳐야 선택 가능');
-    await click(byText('[data-action="choose"]', 'B안'), 1300);
+    await click(byText('[data-action="choose"]', 'B안'), 1000);
     await click(btn('modal-close'), 400);
     await click(byText('[data-action="choose"]', 'A안'), 700);
 
@@ -116,24 +143,24 @@
     await caption('2 · 일부 수정', '쉼터를 눌러 1m씩 이동 → 바뀌는 칸과 식재 변화를 미리 보기');
     const sh = await waitFor(() => $('#editPanel [data-shelter="S02"]') || $('#editPanel [data-shelter]'));
     await click(() => $(`#editPanel [data-shelter="${sh.dataset.shelter}"]`), 500);
-    await click('#editPanel [data-action="move"][data-dy="1"]', 2200);
-    await click(btn('edit-apply'), 1200);
+    await click('#editPanel [data-action="move"][data-dy="1"]', 1700);
+    await click(btn('edit-apply'), 900);
     await caption('2 · 일부 수정', '적용하면 v2로 기록. 다른 쉼터와 산책로는 그대로');
-    await sleep(1300);
+    await sleep(900);
 
     // 3D 보기
     await caption('2 · 3D 보기', '실제 치수 모형으로 확인 · 쉼터 높이 2.6m, 나무 높이 4m');
     await click('#editPanel [data-action="view3d"]', 200);
     await waitFor('#v3d canvas', 15000);
-    await sleep(1500);
-    await click('[data-action="view"][data-view="eye"]', 1500);
+    await sleep(1100);
+    await click('[data-action="view"][data-view="eye"]', 1300);
     await click('.viewer [data-action="modal-close"]', 300);
     await click(btn('to-review'), 600);
 
     // 3. 시공 전 검토
     await waitFor('.review .item');
     await caption('3 · 시공 전 검토', '항목별 필요 도면·담당 정리. 입주민은 열람만');
-    await sleep(1800);
+    await sleep(1200);
     await click(btn('role', '[data-role="pro"]'), 500);
     await caption('3 · 시공 전 검토', '설계·시공 담당이 자료 상태와 판단을 기록');
     const judgements = [
@@ -153,12 +180,12 @@
       else { change(ta, say(i)); await sleep(150); }
     }
     await caption('3 · 시공 전 검토', '선호안 선택과 시공 승인은 따로 기록');
-    await click(btn('approve'), 900);
+    await click(btn('approve'), 600);
     const log = $('.log');
     if (log) await pointAt(log);
-    await sleep(1500);
+    await sleep(1000);
     await caption('', '같은공간 · AURA<br><span style="font-weight:500;font-size:15px">henrypark62.github.io/aura-landscape-mvp</span>');
-    await sleep(1900);
+    await sleep(1600);
     document.body.dataset.tourDone = '1';
   }
 

@@ -317,3 +317,27 @@ body.modal-open{overflow:hidden}
   .viewer-foot .seg button{flex:1}
 }
 @media (max-width:720px){.brand-team{display:none}}
+/* 쉼터 양쪽 분산 옵션 */
+.spread-opt{display:flex;gap:10px;align-items:flex-start;margin:-8px 0 20px;padding:12px 14px;border:1px solid var(--hair);border-radius:8px;background:var(--surface);cursor:pointer;line-height:1.45}
+.spread-opt input{width:20px;height:20px;margin:1px 0 0;accent-color:var(--accent-text);flex:none}
+.spread-opt .cost{color:var(--accent-text);font-weight:600;font-size:14px;margin-left:4px}
+.spread-opt:has(input:checked){border-color:var(--accent-line);background:var(--tint-green)}
+/* 휴대폰 투표방 */
+.poll-open{display:grid;gap:6px;margin-bottom:16px;padding-bottom:16px;border-bottom:1px solid var(--hair)}
+.poll-open p{margin:0}
+.poll-open .btn svg,.btn svg{flex:none}
+.poll-qr{display:flex;gap:14px;align-items:center;margin-bottom:16px;padding:12px;border:1px solid var(--accent-line);border-radius:8px;background:var(--tint-green)}
+.poll-qr .qr{width:132px;height:132px;flex:none;display:flex;align-items:center;justify-content:center;background:#fff;border-radius:6px}
+.poll-qr .qr svg{width:100%;height:100%;display:block}
+.poll-info{display:grid;gap:4px;min-width:0}
+.poll-info a{color:var(--accent-text);word-break:break-all}
+.poll-info p{margin:0}
+.poll-info .btn{justify-self:start;margin-top:4px}
+/* 투표 화면 (휴대폰) */
+.vote-page main{max-width:640px;padding-top:20px}
+.vote-page .page-title h1{font-size:24px}
+.vote-page .metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+.vote-page .vote-ab{margin-bottom:12px}
+.vote-page .plan{margin-bottom:16px}
+.vote-input{width:100%;height:46px;border:1px solid var(--hair-strong);border-radius:6px;background:var(--bg);font-size:16px;padding:0 12px;margin-bottom:10px}
+.vote-page .vote-btns .btn{min-height:48px;font-size:15px}
