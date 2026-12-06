@@ -2,6 +2,7 @@
 
 웹 체험판을 headless Chrome으로 열어(#demo-review) 실제 화면에서 확인함. Chrome이나 node가 없으면 건너뜀.
 Chrome 경로를 직접 줄 때: set CHROME=...
+임시 프로필 위치를 바꿀 때: set CHROME_PROFILE_DIR=C:/temp/aura (기본은 OS 임시 폴더)
 """
 import json
 import os

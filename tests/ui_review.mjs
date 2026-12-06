@@ -1,9 +1,10 @@
 // tests/test_ui_review.py가 호출: 웹 체험판을 headless Chrome으로 열어 시공 전 검토 화면의 역할 권한과 보고서 MD를 확인
 // node tests/ui_review.mjs <chrome 경로>   → stdout에 JSON 한 줄
+// 임시 Chrome 프로필 위치: 기본은 OS 임시 폴더, CHROME_PROFILE_DIR 환경 변수로 바꿀 수 있음
 // 서버 없이 static/만 내보내므로 앱은 브라우저 안 계산(local.js)으로 동작함 (GitHub Pages와 같은 구성)
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { mkdtempSync, readFileSync, existsSync, rmSync, readdirSync, statSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, existsSync, readdirSync, statSync, unlinkSync, rmdirSync } from 'node:fs';
 import { join, dirname, extname, normalize } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -25,12 +26,30 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const url = `http://127.0.0.1:${server.address().port}/`;
 
-// 이전 실행에서 못 지운 임시 프로필(10분 이상 지난 것) 정리
-for (const d of readdirSync(tmpdir())) {
-  const p = join(tmpdir(), d);
-  try { if (d.startsWith('aura-ui-') && Date.now() - statSync(p).mtimeMs > 600000) rmSync(p, { recursive: true, force: true }); } catch {}
+// Windows + Node 24에서 경로에 한글(사용자 폴더 이름 등)이 있으면 fs.rmSync가 프로세스째 죽음(0xC0000409).
+// 파일 단위로 직접 지움 (tools/record_tour.mjs의 clearDir과 같은 방식)
+function removeTree(p) {
+  for (const e of readdirSync(p, { withFileTypes: true })) {
+    const q = join(p, e.name);
+    e.isDirectory() ? removeTree(q) : unlinkSync(q);
+  }
+  rmdirSync(p);
 }
-const profile = mkdtempSync(join(tmpdir(), 'aura-ui-'));
+// Chrome이 막 꺼진 직후에는 파일을 잡고 있을 수 있어 몇 번 다시 시도
+async function removeTreeRetry(p, tries = 40) {
+  for (let i = 0; i < tries; i++) {
+    try { if (existsSync(p)) removeTree(p); return; } catch { await sleep(200); }
+  }
+}
+
+const TMP = process.env.CHROME_PROFILE_DIR || tmpdir();
+mkdirSync(TMP, { recursive: true });
+// 이전 실행에서 못 지운 임시 프로필(10분 이상 지난 것) 정리
+for (const d of readdirSync(TMP)) {
+  const p = join(TMP, d);
+  try { if (d.startsWith('aura-ui-') && Date.now() - statSync(p).mtimeMs > 600000) removeTree(p); } catch {}
+}
+const profile = mkdtempSync(join(TMP, 'aura-ui-'));
 const chrome = spawn(CHROME, [
   '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run',
   '--no-default-browser-check', '--disable-gpu', '--window-size=1280,900', '--lang=ko-KR',
@@ -44,7 +63,7 @@ function finish(code, out) {
   if (out) process.stdout.write(JSON.stringify(out));
   server.close();
   // 정상 종료(Browser.close)해야 Windows에서 자식 프로세스까지 내려가 임시 프로필을 지울 수 있음
-  chrome.once('exit', () => { try { rmSync(profile, { recursive: true, force: true, maxRetries: 40, retryDelay: 200 }); } catch {} process.exit(code); });
+  chrome.once('exit', async () => { await removeTreeRetry(profile); process.exit(code); });
   try { ws ? ws.send(JSON.stringify({ id: 1e6, method: 'Browser.close' })) : chrome.kill(); } catch { chrome.kill(); }
   setTimeout(() => { try { chrome.kill(); } catch {} }, 3000).unref();
   setTimeout(() => process.exit(code), 15000).unref();
