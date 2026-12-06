@@ -121,6 +121,10 @@ PYEONG = r"(\d+(?:\.\d+)?)\s*평(?![가-힣]*방)"
 MUST = r"(꼭|반드시|필수|무조건|없으면\s*안|있어야|절대)"
 PREFER = r"(좋겠|좋을|가능하면|되도록|웬만하면|바라|희망|원해|으면\s*해|였으면)"
 VAGUE_GREEN = r"(녹지|나무|식재|숲|꽃|정원|초록|잔디)[^.,!?]{0,10}(많이|넓게|넓혀|늘려|풍성|가득|더)"
+NUM_TAIL = r"(?=\s|[,.!?은는도만이가를을면고인요예쯤로와과랑씩뿐나]|$|정도|으로|밖에)"
+# 쉼터 크기 요청 (쉼터는 3m×3m 한 규격이라 배치 계산 밖 → 그 밖의 요청). 식재·나무를 넓게 하자는 말은 제외
+SHELTER_SIZE = (r"(쉼터|그늘막|정자|퍼걸러|파고라)(?:(?!식재|녹지|나무|숲|꽃|정원|잔디|화단)[^.,!?]){0,12}?"
+                r"(크게|컸으면|크면|크기|넓게|넓었으면|넓으면|넉넉|널찍)")
 VAGUE_SHELTER = r"(쉼터|그늘막|정자|쉴\s*곳|쉬는\s*곳|벤치)[^.,!?]{0,10}(많이|늘려|더|추가)"
 
 OTHER_RULES: list[tuple[str, Category]] = [
@@ -134,6 +138,7 @@ OTHER_RULES: list[tuple[str, Category]] = [
     (r"고령|어르신|노인|노약자|어린이|유아", "연령·접근성"),
     (r"단풍|벚꽃|벚나무|계절|큰\s*나무|키\s*큰|창밖|조망|경관|꽃길", "수목·경관"),
     (r"반려|강아지|애견|펫", "반려동물"),
+    (SHELTER_SIZE, "기타"),
 ]
 
 
@@ -173,7 +178,8 @@ def _shelter_mentions(text: str) -> list[tuple[int, int]]:
     pats = [
         SHELTER_KW + r"[^.,!?\d]{0,10}?" + NUM + UNIT,
         NUM + UNIT + r"\s*(의\s*)?[^.,!?\d]{0,6}?" + SHELTER_KW,
-        SHELTER_KW + r"\s*(를|을|은|는|도|가|이)?\s*(하나|둘|셋|넷)(?=\s|[은는도만이가를을,.!?]|$)",
+        # "쉼터는 하나인데", "하나면", "둘이고" 처럼 숫자 말 뒤에 어미·조사가 붙는 경우까지. "둘러", "하나같이"는 제외
+        SHELTER_KW + r"\s*(를|을|은|는|도|가|이)?\s*(하나|둘|셋|넷)" + NUM_TAIL,
     ]
     for p in pats:
         for m in re.finditer(p, text):
@@ -261,6 +267,8 @@ def site_notices(text: str) -> list[str]:
         if v > diag and re.search(LINEAR_KW, clause):
             out.append(f"{m.group(1)}m 직선은 이 부지(가로 {SITE_W}m, 대각선 약 {diag:.0f}m)에 들어가지 않음. "
                        "기존 산책로를 유지하고 쉼터·식재 조건으로 계산함.")
+    if re.search(SHELTER_SIZE, text):
+        out.append("쉼터 크기는 3m×3m(벤치 2개) 한 가지로 계산함. 더 큰 쉼터 요청은 시공 전 검토 항목으로 넘김.")
     return out
 
 

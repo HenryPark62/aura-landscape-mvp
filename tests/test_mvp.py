@@ -181,6 +181,38 @@ def test_short_length_has_no_notice():
     assert interpret("쉼터 사이 길이 10m 정도면 좋겠어요", use_llm=False)["notices"] == []
 
 
+# 실기기 점검(#6)에서 나온 문장: 숫자 말 뒤에 어미가 붙으면 쉼터 수를 놓쳤음
+@pytest.mark.parametrize("text,s,sp", [
+    ("쉼터는 하나인데 좀 컸으면 좋겠어요", 1, "선호"),
+    ("쉼터는 하나면 돼요", 1, "선호"),
+    ("쉼터는 하나고 식재는 넓게 해 주세요", 1, "선호"),
+    ("쉼터는 둘이면 좋겠어요", 2, "선호"),
+    ("쉼터는 둘인데 꼭 필요해요", 2, "필수"),
+    ("쉼터 셋 정도", 3, "선호"),
+    ("쉼터는 하나같이 낡았어요", None, None),         # "하나같이"는 수가 아님
+    ("쉼터 둘러싸게 나무 심어 주세요", None, None),   # "둘러"는 수가 아님
+])
+def test_number_word_with_endings(text, s, sp):
+    r = interpret(text, use_llm=False)["requirements"]
+    assert r["shelters"]["value"] == s
+    if sp:
+        assert r["shelters"]["priority"] == sp
+
+
+@pytest.mark.parametrize("text,size", [
+    ("쉼터는 하나인데 좀 컸으면 좋겠어요", True),
+    ("쉼터를 넓게 만들어 주세요", True),
+    ("쉼터 옆에 나무를 넓게 심어 주세요", False),      # 식재를 넓게 하자는 말
+    ("쉼터 하나, 식재는 넓게", False),
+])
+def test_shelter_size_goes_to_review(text, size):
+    """쉼터는 3m×3m 한 규격. 크기 요청은 버리지 않고 '그 밖의 요청'과 안내 문구로 남김."""
+    out = interpret(text, use_llm=False)
+    others = [o for o in out["requirements"]["other_requests"] if o["category"] == "기타"]
+    assert bool(others) == size
+    assert any("3m×3m" in n for n in out["notices"]) == size
+
+
 def test_spread_option():
     """쉼터 2곳을 산책로 양쪽에 나누면 식재 128㎡ (한쪽 쏠림 132㎡ 대비 -4㎡)."""
     site = default_site()
