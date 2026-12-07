@@ -41,12 +41,32 @@
     kiosk: { cat: 'facility', ui: 'building', label: '카페 키오스크', w: 2.4, d: 2.4, h: 3, kinds: ['mall'] },
     annex: { cat: 'facility', ui: 'building', label: '별채', w: 4, d: 4, h: 3.8, kinds: ['villa'] },
     shed: { cat: 'facility', ui: 'building', label: '창고', w: 2, d: 2, h: 2.6, kinds: ['villa'] },
-    shelter: { cat: 'facility', ui: 'structure', label: '파고라', w: 3, d: 3, h: 2.8, kinds: ALL },
-    bench: { cat: 'facility', ui: 'structure', label: '벤치', w: 1.8, d: 0.6, h: 0.5, kinds: ALL },
-    play: { cat: 'facility', ui: 'structure', label: '놀이시설', w: 5, d: 4, h: 3, kinds: ['apt', 'villa'] },
-    fitness: { cat: 'facility', ui: 'structure', label: '운동기구', w: 2, d: 2, h: 2.2, kinds: ['apt'] },
-    fountain: { cat: 'facility', ui: 'structure', label: '분수', w: 3, d: 3, h: 1.2, kinds: ['apt', 'mall'] },
-    deck: { cat: 'facility', ui: 'structure', label: '데크', w: 3, d: 2, h: 0.3, kinds: ['mall', 'villa'] },
+    // 구조물: grp = 팔레트 안 묶음 (쉼터·휴게 / 놀이·운동 / 수경·정원 / 편의)
+    shelter: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '파고라', w: 3, d: 3, h: 2.8, kinds: ALL },
+    pavilion: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '정자', w: 3.6, d: 3.6, h: 4.2, kinds: ['apt', 'villa'] },
+    canopy: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '그늘막', w: 4, d: 4, h: 3, kinds: ALL },
+    bench: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '벤치', w: 1.8, d: 0.6, h: 0.5, kinds: ALL },
+    picnic: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '피크닉 테이블', w: 2, d: 1.8, h: 0.8, kinds: ALL },
+    parasol: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '파라솔 테이블', w: 2.4, d: 2.4, h: 2.5, kinds: ['mall', 'villa'] },
+    swingbench: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '흔들 벤치', w: 2.2, d: 1.4, h: 2.1, kinds: ['apt', 'villa'] },
+    play: { cat: 'facility', ui: 'structure', grp: '놀이·운동', label: '놀이시설', w: 5, d: 4, h: 3, kinds: ['apt', 'villa'] },
+    swing: { cat: 'facility', ui: 'structure', grp: '놀이·운동', label: '그네', w: 3.4, d: 2, h: 2.4, kinds: ['apt', 'villa'] },
+    slide: { cat: 'facility', ui: 'structure', grp: '놀이·운동', label: '미끄럼틀', w: 3.6, d: 1.4, h: 2.2, kinds: ['apt', 'villa'] },
+    seesaw: { cat: 'facility', ui: 'structure', grp: '놀이·운동', label: '시소', w: 3, d: 0.8, h: 0.8, kinds: ['apt'] },
+    fitness: { cat: 'facility', ui: 'structure', grp: '놀이·운동', label: '운동기구', w: 2, d: 2, h: 2.2, kinds: ['apt'] },
+    dogpark: { cat: 'facility', ui: 'structure', grp: '놀이·운동', label: '반려견 놀이터', w: 6, d: 4.5, h: 1.2, kinds: ['apt'] },
+    stage: { cat: 'facility', ui: 'structure', grp: '놀이·운동', label: '계단식 스탠드', w: 6, d: 3.6, h: 1.4, kinds: ['apt', 'mall'] },
+    fountain: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '분수', w: 3, d: 3, h: 1.2, kinds: ['apt', 'mall'] },
+    waterwall: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '벽천', w: 3, d: 1, h: 2.2, kinds: ['apt', 'mall'] },
+    pond: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '연못', w: 4, d: 3, h: 0.3, kinds: ['apt', 'villa'] },
+    garden: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '텃밭 상자', w: 3, d: 1.2, h: 0.5, kinds: ['apt', 'villa'] },
+    planter: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '플랜터', w: 1.6, d: 1.6, h: 0.8, kinds: ALL },
+    arch: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '아치 트렐리스', w: 2.2, d: 0.8, h: 2.7, kinds: ['apt', 'villa'] },
+    deck: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '데크', w: 3, d: 2, h: 0.3, kinds: ['mall', 'villa'] },
+    bike: { cat: 'facility', ui: 'structure', grp: '편의', label: '자전거 보관대', w: 5, d: 2, h: 2.3, kinds: ['apt', 'mall'] },
+    recycle: { cat: 'facility', ui: 'structure', grp: '편의', label: '분리수거장', w: 4, d: 2, h: 2.4, kinds: ['apt'] },
+    drink: { cat: 'facility', ui: 'structure', grp: '편의', label: '음수대', w: 0.6, d: 0.6, h: 1, kinds: ['apt', 'mall'] },
+    bbq: { cat: 'facility', ui: 'structure', grp: '편의', label: '바비큐 그릴', w: 1.2, d: 0.7, h: 1, kinds: ['villa'] },
     sculpture: { cat: 'facility', ui: 'art', label: '단지 조형물', w: 1.2, d: 1.2, h: 2.6, kinds: ALL },
     clock: { cat: 'facility', ui: 'art', label: '시계탑', w: 1, d: 1, h: 3.6, kinds: ['apt', 'mall'] },
     lamp: { cat: 'facility', ui: 'art', label: '보안등', w: 0.4, d: 0.4, h: 3.5, kinds: ALL },
@@ -63,8 +83,27 @@
     ['conifer', /소나무|해송|잣나무|주목|측백|향나무|전나무|구상|편백|PINE|CONIFER|상록/i],
     ['tree', /느티|벚|단풍|이팝|산수유|목련|은행|메타|자작|팽나무|층층|TREE|교목|수목/i],
     ['shrub', /관목|SHRUB|회양|철쭉|영산홍|사철|조릿대|화살|산철/i],
-    ['shelter', /파고라|퍼걸러|PERGOLA|정자|쉼터|SHELTER|그늘막/i],
+    ['pavilion', /정자|PAVILION/i],
+    ['canopy', /그늘막|차양막|CANOPY|SHADE/i],
+    ['shelter', /파고라|퍼걸러|PERGOLA|쉼터|SHELTER/i],
+    ['swingbench', /흔들\s*(벤치|의자)|SWING.?BENCH/i],
+    ['parasol', /파라솔|PARASOL/i],
+    ['picnic', /피크닉|테이블|PICNIC|TABLE/i],
     ['bench', /벤치|BENCH|의자|SEAT/i],
+    ['dogpark', /반려견|애견|DOG/i],
+    ['swing', /그네|SWING/i],
+    ['slide', /미끄럼|SLIDE/i],
+    ['seesaw', /시소|SEESAW/i],
+    ['stage', /무대|스탠드|STAGE|AMPHI/i],
+    ['waterwall', /벽천|WATER.?WALL/i],
+    ['pond', /연못|POND/i],
+    ['garden', /텃밭|KITCHEN.?GARDEN/i],
+    ['planter', /플랜터|화분|PLANTER/i],
+    ['arch', /아치|트렐리스|ARCH|TRELLIS/i],
+    ['bike', /자전거|BIKE|BICYC/i],
+    ['recycle', /분리수거|재활용|RECYCL/i],
+    ['drink', /음수|DRINK/i],
+    ['bbq', /바비큐|BBQ|GRILL/i],
     ['lamp', /조명|보안등|정원등|가로등|볼라드|LAMP|LIGHT/i],
     ['play', /놀이|PLAY/i],
     ['fitness', /운동|FITNESS/i],
@@ -477,6 +516,8 @@
           : distTo([u.x, u.y], f) < u.r;
         if (hit) push('충돌', '매설물 위 시설', f, u, `${f.id} ${f.label}: ${u.id} ${u.label} 위`);
       }
+      const hedge = m.areas.find((a) => a.cls === 'shrubmass' && (corners(f).some((c) => inPoly(c, a.pts)) || a.pts.some((q) => inPoly(q, corners(f)))));
+      if (hedge) push('충돌', '관목군 겹침', f, null, `${f.id} ${f.label}: 관목군(생울타리)과 겹침`);
       for (const t of plants) if (distTo([t.x, t.y], f) < 0.2) push('충돌', '시설·식재 겹침', field(t) && !field(f) ? t : f, field(t) && !field(f) ? f : t, `${f.id} ${f.label}·${t.id} ${t.label}: 겹침`);
       // 시설이 놓인 포장 중 가장 넓은 곳 기준 (광장 안이면 통로 폭 검사 안 함)
       const ws = pav.filter((a) => inPoly([f.x, f.y], a.pts)).map((a) => stripWidth(a.pts));
@@ -623,6 +664,12 @@
       const layer = o.cat === 'obstacle' ? OBS : (model.objects.find((q) => q.type === o.type) || model.objects.find((q) => q.cat === o.cat) || { layer: REV }).layer;
       const blk = o.cat !== 'obstacle' && blockFor(o.type);
       if (blk) emit(W.insert(layer, blk, [U(o.x), U(o.y)]));
+      else if (o.cat === 'facility') {   // 블록 없는 시설: 중심 원(다시 읽을 때 위치 유지) + 외곽선 + 이름
+        emit(W.circle(layer, [U(o.x), U(o.y)], U(Math.min(o.w, o.d) / 2)));
+        const cs = corners(o);
+        cs.forEach((c, k) => emit(W.line(layer, [U(c[0]), U(c[1])], [U(cs[(k + 1) % 4][0]), U(cs[(k + 1) % 4][1])])));
+        emit(W.text(layer, [U(o.x - Math.min(o.w, 2.4) / 2), U(o.y - 0.15)], U(0.3), `${o.id} ${o.label}`));
+      }
       else emit(W.circle(layer, [U(o.x), U(o.y)], U(o.r || Math.max(o.w, o.d) / 2), o.cat === 'obstacle' ? 6 : null));
       if (o.cat === 'obstacle') emit(W.text(layer, [U(o.x + (o.r || 0.5) + 0.2), U(o.y)], U(0.35), `${o.id} ${o.label} (현장 확인 ${date})`));
     }
@@ -724,10 +771,15 @@
         if (!inPoly(p, m.boundary)) continue;
         if (zone === 'planting' && !plant.some((a) => inPoly(p, a.pts))) continue;
         if (zone === 'lawn' && (pav.some((a) => inPoly(p, a.pts)) || plant.some((a) => inPoly(p, a.pts)))) continue;
+        if (zone === 'lawn' && TYPES[type].w) {   // 큰 시설: 네 모서리도 포장·관목군·건물·식재지 밖
+          const cs = corners({ ...TYPES[type], x, y, rot: 0 });
+          if (cs.some((c) => pav.some((a) => inPoly(c, a.pts)) || plant.some((a) => inPoly(c, a.pts)))) continue;
+        }
         if (opts.near) { const d = Math.hypot(x - opts.near.x, y - opts.near.y); if (d < (opts.near.min || 0) || d > opts.near.max) continue; }
         if (opts.nearBuilding != null) { const b = m.areas.filter((a) => a.cls === 'building'); const d = Math.min(...b.map((a) => edgeDist(p, a.pts))); if (!(d <= opts.nearBuilding)) continue; }
         const pavD = zone === 'lawn' ? Math.min(...m.areas.filter((a) => a.cls === 'paving').map((a) => edgeDist(p, a.pts))) : 0;
-        if (zone === 'lawn' && pavD > (opts.pathGap || 1.5)) continue;   // 시설은 보행로 옆
+        const half = TYPES[type].w ? Math.max(TYPES[type].w, TYPES[type].d) / 2 : 0;
+        if (zone === 'lawn' && pavD - half > (opts.pathGap || 1.5)) continue;   // 시설은 보행로 옆 (큰 시설은 가장자리 기준)
         // 이웃과 알맞은 간격(pref)에 가까운 곳, 같으면 기준점에 가까운 곳
         let dmin = Infinity;
         for (const o of cur.objects) if (!o.deleted && o.cat !== 'obstacle') dmin = Math.min(dmin, Math.hypot(o.x - x, o.y - y) - (o.r || Math.max(o.w, o.d) / 2));
@@ -808,7 +860,11 @@
       const sp = findSpots(m, 'conifer', 2, { zone: 'planting' }, guide);
       out.push({ key: 'shops', tag: '상가', title: '상가 쪽 소음·시선 차폐용 상록교목 2주', why: '상가 이용객 시선과 소음 차단', act: addAct('conifer', sp, '옵션: 상가 차폐') });
     }
-    if (has('near', 'station')) out.push({ key: 'station', tag: '지하철역', title: '역 방향 출입구 근처 자전거 보관대 공간 검토', why: '역 이용 동선. 보행폭을 줄이지 않는 위치' });
+    const can = (t) => TYPES[t].kinds.includes(prof.kind || 'apt');
+    if (has('near', 'station')) {
+      const sp = can('bike') ? findSpots(m, 'bike', 1, { zone: 'lawn' }, guide) : [];
+      out.push({ key: 'station', tag: '지하철역', title: sp.length ? '보행로 옆 자전거 보관대 1곳' : '역 방향 출입구 근처 자전거 보관대 공간 검토', why: '역 이용 동선. 보행폭을 줄이지 않는 위치', act: addAct('bike', sp, '옵션: 역 이용 자전거') });
+    }
     if (has('near', 'river')) out.push({ key: 'river', tag: '하천', title: '빗물 침투 녹지(빗물정원) 검토', why: '하천 방향 우수 유출 저감' });
     const play = live.find((o) => o.type === 'play');
     if (has('life', 'kids') && play) {
@@ -822,7 +878,12 @@
       const sp = need ? findSpots(m, 'bench', Math.min(need, 3), { zone: 'lawn' }, guide) : [];
       out.push({ key: 'senior', tag: '고령자', title: need ? `쉬어 갈 벤치 ${Math.min(need, 3)}개 추가 (보행로 약 ${Math.round(walkLen)}m, 30m마다 1개 기준)` : `벤치 ${benches}개 · 보행로 약 ${Math.round(walkLen)}m로 30m마다 1개 충족`, why: '고령자 보행 중 휴식 간격', act: addAct('bench', sp, '옵션: 고령자 휴식') });
     }
-    if (has('life', 'pet')) out.push({ key: 'pet', tag: '반려동물', title: '놀이터와 떨어진 잔디 동선에 배변봉투함·음수대', why: '어린이 시설과 동선 분리, 잔디 훼손 관리' });
+    if (has('life', 'pet')) {
+      const far = play ? { x: play.x, y: play.y, min: 8, max: 60 } : null;
+      const dp = can('dogpark') ? findSpots(m, 'dogpark', 1, { zone: 'lawn', near: far || undefined }, guide) : [];
+      const dk = !dp.length && can('drink') ? findSpots(m, 'drink', 1, { zone: 'lawn', near: far || undefined }, guide) : [];
+      out.push({ key: 'pet', tag: '반려동물', title: dp.length ? '놀이터와 떨어진 잔디에 반려견 놀이터 1곳' : '놀이터와 떨어진 잔디 동선에 음수대·배변봉투함', why: '어린이 시설과 동선 분리, 잔디 훼손 관리', act: dp.length ? addAct('dogpark', dp, '옵션: 반려견 놀이터') : addAct('drink', dk, '옵션: 반려동물 음수대') });
+    }
     if (has('life', 'walk')) {
       const walkLen = m.areas.filter((a) => a.cls === 'paving').reduce((s, a) => s + perimeter(a.pts) / 2, 0);
       const sp = findSpots(m, 'fitness', 1, { zone: 'lawn' }, guide);

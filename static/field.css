@@ -143,3 +143,6 @@ body.field main{max-width:1400px}
 .f-kindbar button{min-height:44px;border:0;border-left:1px solid var(--hair-strong);background:#fff;font-size:15px;font-weight:600;color:var(--muted)}
 .f-kindbar button:first-child{border-left:0}
 .f-kindbar button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);font-weight:800}
+
+.f-grp{margin:10px 0 4px;font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.02em}
+.f-grp:first-of-type{margin-top:2px}

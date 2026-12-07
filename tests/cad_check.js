@@ -142,4 +142,30 @@ t('R2000 UTF-8 읽기와 내보내기', () => {
   assert.ok(parseInt(seed, 16) > Math.max(...handles.map((h) => parseInt(h, 16))));
 });
 
+t('구조물 전 종류: 빈 자리에 충돌 없이 놓이고, DXF로 내보낸 뒤 다시 읽어도 위치·이름 유지', () => {
+  const structs = Object.entries(C.TYPES).filter(([, x]) => x.ui === 'structure');
+  assert.ok(structs.length >= 25);
+  for (const [k, x] of structs) {
+    assert.ok(x.grp, `${k} 묶음`); assert.ok(x.kinds.length, `${k} 단지 종류`);
+    assert.equal(C.findSpots(model, k, 1, {}).length, 1, `${k} 빈 자리`);
+  }
+  for (const kind of ['apt', 'mall', 'villa']) {   // 단지 종류별로 쓸 수 있는 구조물을 한 부지에 모두
+    const ch = [];
+    for (const [k] of structs.filter(([, x]) => x.kinds.includes(kind))) {
+      const sp = C.findSpots(C.applyChanges(model, ch), k, 1, {});
+      if (sp.length) ch.push({ n: ch.length + 1, op: 'add', type: k, x: sp[0].x, y: sp[0].y, reason: '시험', by: '시험', at: '' });
+    }
+    assert.ok(ch.length >= 10, `${kind} ${ch.length}개`);
+    assert.equal(C.conflicts(C.applyChanges(model, ch)).filter((c) => c.cause === 'field').length, 0, `${kind} 충돌`);
+    const text = C.exportDxf(doc, model, ch, { mode: 'asbuilt', date: '2026-12-07' });
+    const back = C.load(C.encode(text, doc.enc));
+    for (const c of ch) {
+      assert.ok(back.model.objects.some((o) => Math.abs(o.x - c.x) < 0.01 && Math.abs(o.y - c.y) < 0.01), `${kind} ${c.type} 위치`);
+      assert.ok(text.includes(C.TYPES[c.type].label), `${kind} ${c.type} 이름`);
+    }
+  }
+  // 블록 이름으로 종류 읽기
+  for (const [name, k] of [['정자-01', 'pavilion'], ['그늘막', 'canopy'], ['흔들벤치', 'swingbench'], ['반려견놀이터', 'dogpark'], ['벽천', 'waterwall'], ['자전거보관대', 'bike'], ['분리수거장', 'recycle']]) assert.equal(C.blockType(name, 'facility'), k, name);
+});
+
 console.log(`cad ok ${n}`);

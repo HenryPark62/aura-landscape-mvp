@@ -210,7 +210,12 @@
     const sc = o ? CONF.filter((c) => c.a === o.id || c.b === o.id) : [];
     return `<div class="f-group"><h3>추가하기</h3>
         <div class="f-cats" role="tablist">${C.UI_CATS.map((c) => `<button role="tab" data-ui="${c.key}" aria-selected="${S.ui === c.key}">${c.label}</button>`).join('')}</div>
-        <div class="f-items">${items.map(([k, t]) => `<button data-tool="${k}" aria-pressed="${S.tool === k}"><b>${t.label}</b><small>${t.r ? `ø${r1(t.r * 2)}m` : `${t.w}×${t.d}m`}</small></button>`).join('') || '<span class="small muted">이 단지 종류에서 쓰는 항목 없음</span>'}</div>
+        ${(() => {
+          const btn = ([k, t]) => `<button data-tool="${k}" aria-pressed="${S.tool === k}"><b>${t.label}</b><small>${t.r ? `ø${r1(t.r * 2)}m` : `${t.w}×${t.d}m`}</small></button>`;
+          if (!items.length) return '<div class="f-items"><span class="small muted">이 단지 종류에서 쓰는 항목 없음</span></div>';
+          const grps = [...new Set(items.map(([, t]) => t.grp || ''))];
+          return grps.map((gname) => `${gname ? `<p class="f-grp">${gname}</p>` : ''}<div class="f-items">${items.filter(([, t]) => (t.grp || '') === gname).map(btn).join('')}</div>`).join('');
+        })()}
         ${S.tool ? '<button class="btn sm ghost" data-tool="">놓기 그만</button>' : ''}
       </div>
       <div class="f-group f-selbox">${o ? `<h3>${esc(o.id)} ${esc(o.label)} <small>${o.origin === 'field' ? '현장 추가' : o.moved ? `원 설계에서 ${r1(Math.hypot(o.x - o.x0, o.y - o.y0))}m 이동` : '원 설계 위치'}</small></h3>

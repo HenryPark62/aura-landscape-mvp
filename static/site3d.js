@@ -302,6 +302,134 @@ export function mount(el, opts0) {
         box(w, 0.12, 0.12, C.post, 0, 2.6, -(d / 2 - 0.2)); box(w, 0.12, 0.12, C.post, 0, 2.6, d / 2 - 0.2);
         box(w * 0.6, 0.08, 0.45, C.wood, 0, 0.45, 0); break;
       case 'bench': box(w, 0.08, d, C.wood, 0, 0.45, 0); box(w, 0.4, 0.06, C.wood, 0, 0.7, -d / 2 + 0.05); box(0.08, 0.42, d * 0.8, C.metal, -w / 2 + 0.2, 0.21, 0); box(0.08, 0.42, d * 0.8, C.metal, w / 2 - 0.2, 0.21, 0); break;
+      // ---- 쉼터·휴게
+      case 'pavilion': {   // 정자: 마루 + 기둥 4 + 단청 띠 + 기와 모임지붕
+        const s2 = Math.min(w, d) / 2 - 0.35;
+        box(w - 0.4, 0.45, d - 0.4, 0xa07850, 0, 0.23, 0); box(1.2, 0.22, 0.5, 0xa07850, 0, 0.11, d / 2 - 0.05);
+        for (const [x, z] of [[-s2, -s2], [s2, -s2], [-s2, s2], [s2, s2]]) cyl(0.13, 0.15, 2.7, 0x7a4a2c, x, 1.8, z, 10);
+        for (const z of [-s2, s2]) box(2 * s2 + 0.3, 0.28, 0.22, 0x3f7a5a, 0, 3.1, z); for (const x of [-s2, s2]) box(0.22, 0.28, 2 * s2 + 0.3, 0x3f7a5a, x, 3.1, 0);
+        for (const z of [-s2, s2]) box(2 * s2, 0.08, 0.24, 0xb5523b, 0, 2.92, z);
+        for (const x of [-s2, s2]) box(0.06, 0.35, 2 * s2, 0x7a4a2c, x, 0.75, 0); box(2 * s2, 0.35, 0.06, 0x7a4a2c, 0, 0.75, -s2);   // 난간 (앞은 열림)
+        const rf = cyl(0.25, Math.hypot(w, d) / 2 + 0.25, 1.3, 0x5b6164, 0, 3.85, 0, 4); rf.rotation.y = Math.PI / 4;
+        cyl(0.05, 0.25, 0.35, 0x4a4f52, 0, 4.65, 0, 4).rotation.y = Math.PI / 4;
+        break;
+      }
+      case 'canopy': {   // 그늘막: 기둥 4 + 낮은 사각뿔 천막
+        const s2x = w / 2 - 0.2, s2z = d / 2 - 0.2;
+        for (const [x, z] of [[-s2x, -s2z], [s2x, -s2z], [-s2x, s2z], [s2x, s2z]]) cyl(0.05, 0.05, 2.6, C.metal, x, 1.3, z, 8);
+        const t = cyl(0.05, Math.hypot(w, d) / 2, 0.55, 0xf5f1e6, 0, 2.85, 0, 4); t.rotation.y = Math.PI / 4; t.scale.set(1, 1, d / w);
+        break;
+      }
+      case 'picnic': {
+        box(w * 0.8, 0.06, 0.8, C.wood, 0, 0.76, 0);
+        for (const z of [-0.65, 0.65]) box(w * 0.8, 0.05, 0.3, C.wood, 0, 0.45, z);
+        for (const x of [-w * 0.3, w * 0.3]) { box(0.08, 0.75, 0.08, C.post, x, 0.38, 0); box(0.08, 0.06, 1.6, C.post, x, 0.4, 0); }
+        break;
+      }
+      case 'parasol': {
+        cyl(0.5, 0.5, 0.05, 0xf2efe8, 0, 0.75, 0, 20); cyl(0.04, 0.04, 2.45, C.metal, 0, 1.22, 0, 8);
+        cyl(0.04, Math.min(w, d) / 2, 0.45, 0xe58e5a, 0, 2.3, 0, 10);
+        for (let k = 0; k < 3; k++) { const a = (k / 3) * Math.PI * 2; box(0.42, 0.45, 0.42, 0xd9d4c8, Math.cos(a) * 0.85, 0.23, Math.sin(a) * 0.85); }
+        break;
+      }
+      case 'swingbench': {   // 흔들 벤치: 양쪽 A형 틀 + 지붕 + 매단 의자
+        for (const x of [-w / 2 + 0.1, w / 2 - 0.1]) for (const z of [-0.45, 0.45]) { const m = box(0.08, 2, 0.08, C.wood, x, 1, z * 0.55); m.rotation.x = z > 0 ? -0.22 : 0.22; }
+        box(w, 0.1, 0.1, C.wood, 0, 1.98, 0); box(w + 0.2, 0.06, d, 0xe9e3d5, 0, 2.08, 0);
+        for (const x of [-w * 0.3, w * 0.3]) cyl(0.012, 0.012, 1.4, C.metal, x, 1.28, 0, 6);
+        box(w * 0.7, 0.06, 0.5, C.wood, 0, 0.55, 0); box(w * 0.7, 0.4, 0.05, C.wood, 0, 0.78, -0.25);
+        break;
+      }
+      // ---- 놀이·운동
+      case 'swing': {
+        for (const x of [-w / 2 + 0.1, w / 2 - 0.1]) for (const s of [-1, 1]) { const m = box(0.09, 2.45, 0.09, 0x3c7fbf, x, 1.18, s * 0.42); m.rotation.x = s * 0.33; }
+        box(w, 0.1, 0.1, 0x3c7fbf, 0, 2.3, 0);
+        for (const x of [-w * 0.2, w * 0.2]) { for (const dz of [-0.12, 0.12]) cyl(0.012, 0.012, 1.75, C.metal, x, 1.38, dz, 6); box(0.48, 0.05, 0.22, 0xe8b43a, x, 0.5, 0); }
+        break;
+      }
+      case 'slide': {
+        const tx = -w / 2 + 0.6;
+        for (const [x, z] of [[tx - 0.45, -0.45], [tx + 0.45, -0.45], [tx - 0.45, 0.45], [tx + 0.45, 0.45]]) box(0.08, 2.0, 0.08, 0x3c7fbf, x, 1.0, z);
+        box(1.0, 0.08, 1.0, 0xe9d9a8, tx, 1.4, 0); box(1.0, 0.5, 0.05, 0x3c7fbf, tx, 1.7, -0.5); box(1.0, 0.18, 1.0, 0xc14828, tx, 2.1, 0);
+        for (let k = 0; k < 4; k++) box(0.05, 0.05, 0.7, C.metal, tx - 0.55, 0.3 + k * 0.33, 0);   // 사다리
+        const L = Math.hypot(w - 1.1, 1.35), ch = box(L, 0.06, 0.6, 0xe8b43a, tx + 0.5 + (w - 1.1) / 2, 0.75, 0); ch.rotation.z = -Math.atan2(1.35, w - 1.1);
+        for (const z of [-0.3, 0.3]) { const r = box(L, 0.18, 0.04, 0xe8b43a, tx + 0.5 + (w - 1.1) / 2, 0.85, z); r.rotation.z = ch.rotation.z; }
+        break;
+      }
+      case 'seesaw': {
+        box(0.3, 0.4, 0.3, 0x3c7fbf, 0, 0.2, 0);
+        const tilt = 0.12, pl = box(w, 0.08, 0.3, 0xe8b43a, 0, 0.45, 0); pl.rotation.z = tilt;
+        for (const s of [-1, 1]) { const x = s * (w / 2 - 0.35), y = 0.45 + Math.tan(tilt) * x; box(0.35, 0.05, 0.32, 0xc14828, x, y + 0.06, 0); cyl(0.02, 0.02, 0.35, C.metal, x - s * 0.22, y + 0.24, 0, 6); }
+        break;
+      }
+      case 'dogpark': {   // 반려견 놀이터: 잔디 바닥 + 낮은 울타리 + 허들·터널
+        box(w - 0.1, 0.03, d - 0.1, 0xcfe6b3, 0, 0.02, 0, false);
+        const rail = (len, x, z, along) => { for (const y of [0.4, 1.0]) box(along ? len : 0.05, 0.06, along ? 0.05 : len, 0xb08a5c, x, y, z, false); };
+        rail(w, 0, -d / 2, true); rail(w, 0, d / 2, true); rail(d, -w / 2, 0, false); rail(d, w / 2, 0, false);
+        for (let k = 0; k <= Math.round(w / 1.5); k++) for (const z of [-d / 2, d / 2]) box(0.08, 1.15, 0.08, C.post, -w / 2 + (k * w) / Math.round(w / 1.5), 0.58, z, false);
+        for (let k = 0; k <= Math.round(d / 1.5); k++) for (const x of [-w / 2, w / 2]) box(0.08, 1.15, 0.08, C.post, x, 0.58, -d / 2 + (k * d) / Math.round(d / 1.5), false);
+        for (const x of [-w * 0.2, w * 0.05]) { for (const z of [-0.5, 0.5]) box(0.05, 0.6, 0.05, 0xe8b43a, x, 0.3, z); box(0.05, 0.05, 1, 0xc14828, x, 0.5, 0); }
+        const tg = new THREE.CylinderGeometry(0.4, 0.4, 1.6, 16, 1, true, 0, Math.PI); const tn = add(tg, 0x3c7fbf, w * 0.28, 0, -0.6, true, { side: THREE.DoubleSide }); tn.rotation.z = Math.PI / 2; tn.rotation.y = 0;
+        break;
+      }
+      case 'stage': {   // 계단식 스탠드: 뒤(-Z)로 올라가는 3단 + 나무 좌판
+        const n = 3, td = d / n;
+        for (let k = 0; k < n; k++) { const h = 0.45 * (k + 1); box(w, h, td, 0xd8d2c6, 0, h / 2, d / 2 - td * (k + 0.5)); box(w - 0.2, 0.05, td * 0.6, C.wood, 0, h + 0.03, d / 2 - td * (k + 0.5) + td * 0.15); }
+        break;
+      }
+      // ---- 수경·정원
+      case 'waterwall': {
+        box(w, 2.2, 0.4, 0xb9b1a3, 0, 1.1, -d / 2 + 0.2);
+        add(new THREE.BoxGeometry(w * 0.8, 1.7, 0.03), 0x9fd3e6, 0, 1.25, -d / 2 + 0.42, false, { emissive: 0x6fb8d6, emissiveIntensity: 0.25 });
+        box(w, 0.35, d - 0.4, 0xcfc8bb, 0, 0.18, 0.2); box(w - 0.2, 0.03, d - 0.6, 0x9fd3e6, 0, 0.36, 0.2, false);
+        break;
+      }
+      case 'pond': {
+        const wa = cyl(1, 1, 0.08, 0x8fc9dc, 0, 0.05, 0, 28, false); wa.scale.set(w / 2 - 0.2, 1, d / 2 - 0.2);
+        for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2, st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.28 + 0.12 * hash(k, w), 0), mat(0xa39d92)); dynGeoms.push(st.geometry); st.position.set(Math.cos(a) * (w / 2 - 0.15), 0.12, Math.sin(a) * (d / 2 - 0.15)); st.scale.y = 0.6; st.castShadow = true; g.add(st); }
+        for (const [x, z] of [[-0.5, 0.2], [0.4, -0.3], [0.9, 0.4]]) { const lp = cyl(0.22, 0.22, 0.02, 0x6fae62, x, 0.11, z, 12, false); lp.scale.z = 0.8; }
+        break;
+      }
+      case 'garden': {
+        box(w, 0.45, 0.08, C.wood, 0, 0.23, d / 2 - 0.04); box(w, 0.45, 0.08, C.wood, 0, 0.23, -d / 2 + 0.04);
+        box(0.08, 0.45, d, C.wood, w / 2 - 0.04, 0.23, 0); box(0.08, 0.45, d, C.wood, -w / 2 + 0.04, 0.23, 0);
+        box(w - 0.16, 0.36, d - 0.16, 0x6b4f35, 0, 0.18, 0, false);
+        for (let i = 0; i < Math.floor(w / 0.5); i++) for (const z of [-d * 0.22, d * 0.22]) { const m = new THREE.Mesh(leafG, mat(i % 3 ? 0x7cbf72 : 0x9bcf6a)); m.position.set(-w / 2 + 0.3 + i * 0.5, 0.48, z); m.scale.set(0.18, 0.14, 0.18); g.add(m); }
+        break;
+      }
+      case 'planter': {
+        box(w, 0.7, d, 0xd8d4cc, 0, 0.35, 0); box(w - 0.15, 0.05, d - 0.15, 0x6b4f35, 0, 0.71, 0, false);
+        { const m = new THREE.Mesh(leafG, mat(C.shrub)); m.position.set(0, 1.05, 0); m.scale.set(w * 0.32, 0.42, d * 0.32); m.castShadow = true; g.add(m); }
+        for (let k = 0; k < 6; k++) { const a = (k / 6) * Math.PI * 2; sphere(0.09, [0xe58e9a, 0xf2d15c, 0xffffff][k % 3], Math.cos(a) * w * 0.36, 0.8, Math.sin(a) * d * 0.36); }
+        break;
+      }
+      case 'arch': {
+        for (const x of [-w / 2 + 0.1, w / 2 - 0.1]) { box(0.1, 2.0, 0.1, 0xf5f2ea, x, 1.0, -0.25); box(0.1, 2.0, 0.1, 0xf5f2ea, x, 1.0, 0.25); for (let k = 0; k < 5; k++) box(0.04, 0.04, 0.55, 0xf5f2ea, x, 0.3 + k * 0.4, 0); }
+        for (const z of [-0.25, 0.25]) { const t = add(new THREE.TorusGeometry(w / 2 - 0.1, 0.05, 8, 24, Math.PI), 0xf5f2ea, 0, 2.0, z); t.castShadow = true; }
+        for (let k = 0; k < 9; k++) { const a = (k / 8) * Math.PI, m = new THREE.Mesh(leafG, mat(k % 2 ? 0x77bd73 : 0x86c97f)); m.position.set(Math.cos(a) * (w / 2 - 0.1), 2.0 + Math.sin(a) * (w / 2 - 0.1), 0); m.scale.set(0.28, 0.24, 0.36); g.add(m); }
+        break;
+      }
+      // ---- 편의
+      case 'bike': {   // 자전거 보관대: 뒤쪽 기둥 + 기운 지붕 + 거치대
+        for (const x of [-w / 2 + 0.2, w / 2 - 0.2]) { box(0.08, 2.3, 0.08, C.metal, x, 1.15, -d / 2 + 0.2); box(0.08, 0.08, d, C.metal, x, 2.25, 0); }
+        const rf = box(w + 0.2, 0.06, d + 0.2, 0xcfe0e6, 0, 2.3, 0); rf.rotation.x = -0.08;
+        const n = Math.max(3, Math.floor(w / 0.9));
+        for (let k = 0; k < n; k++) { const x = -w / 2 + 0.45 + k * ((w - 0.9) / (n - 1)); const t = add(new THREE.TorusGeometry(0.35, 0.03, 6, 16, Math.PI), C.metal, x, 0, 0.1); t.rotation.y = Math.PI / 2; }
+        for (const x of [-w * 0.25, w * 0.15]) { for (const z of [-0.45, 0.5]) { const wh = add(new THREE.TorusGeometry(0.32, 0.03, 6, 18), 0x333a36, x, 0.34, z); wh.rotation.y = Math.PI / 2; } box(0.04, 0.04, 0.9, 0x2f6b3d, x, 0.6, 0.02); }
+        break;
+      }
+      case 'recycle': {   // 분리수거장: 지붕 + 뒷벽 + 색 수거함
+        for (const x of [-w / 2 + 0.1, w / 2 - 0.1]) for (const z of [-d / 2 + 0.1, d / 2 - 0.1]) box(0.1, 2.3, 0.1, C.metal, x, 1.15, z);
+        box(w + 0.2, 0.1, d + 0.3, 0x6f8a78, 0, 2.38, 0); box(w - 0.2, 1.6, 0.06, 0xd9d4c8, 0, 0.9, -d / 2 + 0.12);
+        [0x3c7fbf, 0xe8b43a, 0x6fae62, 0x8d969a].forEach((c, k) => { const x = -w / 2 + 0.6 + k * ((w - 1.2) / 3); box(0.75, 1.0, 0.8, c, x, 0.5, -0.1); box(0.78, 0.06, 0.83, 0x55605a, x, 1.03, -0.1); });
+        break;
+      }
+      case 'drink': cyl(0.18, 0.22, 0.85, 0xb9b1a3, 0, 0.43, 0, 12); cyl(0.3, 0.22, 0.14, 0xd8d4cc, 0, 0.92, 0, 16); cyl(0.02, 0.02, 0.15, C.metal, 0, 1.05, 0.12, 6); break;
+      case 'bbq': {
+        for (const [x, z] of [[-0.3, -0.2], [0.3, -0.2], [-0.3, 0.2], [0.3, 0.2]]) box(0.05, 0.75, 0.05, C.metal, x, 0.38, z);
+        box(0.8, 0.25, 0.5, 0x2f3533, 0, 0.85, 0); const lid = add(new THREE.CylinderGeometry(0.25, 0.25, 0.8, 16, 1, false, 0, Math.PI), 0x2f3533, 0, 0.97, 0); lid.rotation.z = Math.PI / 2;
+        for (const x of [-0.55, 0.55]) box(0.3, 0.04, 0.45, C.wood, x, 0.88, 0);
+        break;
+      }
       case 'lamp': cyl(0.05, 0.07, 3.4, C.metal, 0, 1.7, 0, 8); { const m = add(new THREE.SphereGeometry(0.2, 12, 10), 0xfff2c0, 0, 3.5, 0, false, { emissive: 0xffe08a, emissiveIntensity: 0.6 }); m.castShadow = false; } break;
       case 'play':
         box(w - 0.2, 0.05, d - 0.2, 0xeadcb8, 0, 0.05, 0, false);

@@ -57,7 +57,12 @@
       } else {
         const ox = { ...o, x, y };
         const cs = root.AuraCad.geom.corners(ox);
-        s += `<polygon points="${pts(cs)}" fill="${o.type === 'play' ? '#F6E3B4' : '#F3E7D3'}" stroke="#9A6A3A" stroke-width="${1 * sw}"${hot ? ` style="stroke:#C14828;stroke-width:${2 * sw}"` : ''}/>`;
+        // 구조물 묶음별 색: 놀이·운동 노랑, 수경 하늘, 정원 연두, 편의 회색, 그 밖 베이지
+        const T = (root.AuraCad.TYPES[o.type] || {}), wet = ['fountain', 'waterwall', 'pond'].includes(o.type);
+        const fill = wet ? '#CFE8F0' : T.grp === '놀이·운동' ? '#F6E3B4' : T.grp === '수경·정원' ? '#E3EBC9' : T.grp === '편의' ? '#E6E6E2' : '#F3E7D3';
+        const st = hot ? ` style="stroke:#C14828;stroke-width:${2 * sw}"` : '';
+        if (o.type === 'pond') s += `<ellipse cx="${X(x)}" cy="${Y(y)}" rx="${o.w / 2}" ry="${o.d / 2}" fill="${fill}" stroke="#5E9DB5" stroke-width="${1 * sw}"${st}/>`;
+        else s += `<polygon points="${pts(cs)}" fill="${fill}" stroke="${wet ? '#5E9DB5' : '#9A6A3A'}" stroke-width="${1 * sw}"${st}/>`;
       }
       const tagOn = mode === 'revised' && o.rev && o.rev.length;
       if (tagOn) {
