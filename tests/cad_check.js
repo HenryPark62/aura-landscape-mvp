@@ -1,0 +1,145 @@
+// tests/test_cad.py가 호출: node tests/cad_check.js → 실패하면 0이 아닌 종료 코드
+// 도면 읽기·충돌·기준·추천·DXF 내보내기(R12 cp949, R2000 UTF-8)를 확인
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const C = require('../static/cad.js');
+const ROOT = path.join(__dirname, '..');
+let n = 0;
+const t = (name, fn) => { fn(); n += 1; };
+
+const bytes = fs.readFileSync(path.join(ROOT, 'static/sample/sample_site.dxf'));
+const { doc, model } = C.load(bytes);
+const count = (m, f) => m.objects.filter((o) => !o.deleted && f(o)).length;
+
+t('예시 도면 읽기', () => {
+  assert.equal(doc.enc, 'euc-kr');
+  assert.equal(model.units, 'mm');
+  assert.equal(count(model, (o) => o.cat === 'tree'), 45);
+  assert.equal(count(model, (o) => o.type === 'conifer'), 10);
+  assert.equal(count(model, (o) => o.type === 'bench'), 4);
+  assert.equal(count(model, (o) => o.type === 'manhole'), 2);
+  assert.ok(!model.boundaryGuessed);
+  assert.ok(model.texts.some((x) => x.s === '101동'));
+  assert.ok(model.objects.some((o) => o.label === '느티나무'));
+});
+
+const cur0 = C.applyChanges(model, []);
+t('원 설계 충돌·기준', () => {
+  const cf = C.conflicts(cur0);
+  assert.equal(cf.length, 1);
+  assert.equal(cf[0].a, 'T23'); assert.equal(cf[0].cause, 'design');
+  assert.match(cf[0].msg, /맨홀과/);   // 조사
+  const ck = C.checks(cur0), bad = ck.items.filter((i) => !i.ok).map((i) => i.key);
+  assert.equal(ck.planting_m2, 232);
+  assert.deepEqual(bad.sort(), ['treePerM2', 'utilityClear'].sort());
+});
+
+const SCEN = [
+  { op: 'add', type: 'manhole', x: 9, y: 18, by: '시공사', reason: '현장 확인' },
+];
+t('현장 장애물 추가 → 현장 변경 충돌', () => {
+  const cur = C.applyChanges(model, SCEN);
+  const field = C.conflicts(cur).filter((c) => c.cause === 'field').map((c) => c.a).sort();
+  assert.deepEqual(field, ['T08', 'T09']);
+  assert.equal(SCEN[0].id, 'O03');
+});
+
+t('가까운 빈 자리로 옮기면 충돌 해소', () => {
+  const ch = SCEN.map((c) => ({ ...c }));
+  let cur = C.applyChanges(model, ch);
+  for (const id of ['T08', 'T09', 'T23']) {
+    const nc = C.nearestClear(cur, id);
+    assert.ok(nc && nc.d <= 5, id);
+    ch.push({ op: 'move', id, x: nc.x, y: nc.y });
+    cur = C.applyChanges(model, ch);
+  }
+  assert.equal(C.conflicts(cur).length, 0);
+});
+
+t('추천: 자리는 충돌 없이, 반영하면 교목 기준 충족', () => {
+  const adv = C.advise(cur0, { floor: 'low', life: ['kids', 'senior', 'quiet'], near: ['shops'] });
+  const keys = adv.map((a) => a.key);
+  for (const k of ['trees', 'low', 'kids', 'senior', 'quiet', 'shops']) assert.ok(keys.includes(k), k);
+  for (const a of adv.filter((q) => q.act)) for (const p of a.act.spots) assert.equal(C.placeCheck(cur0, a.act.type, p.x, p.y).length, 0, `${a.key} ${p.x},${p.y}`);
+  const tr = adv.find((a) => a.key === 'trees');
+  const cur = C.applyChanges(model, tr.act.spots.map((p) => ({ op: 'add', type: tr.act.type, x: p.x, y: p.y })));
+  assert.ok(C.checks(cur).items.find((i) => i.key === 'treePerM2').ok);
+  assert.equal(C.advise(cur0, {}).length, 1);   // 옵션 없으면 기준 추천만
+});
+
+t('추가 객체 번호가 겹치지 않음', () => {
+  const ch = [{ op: 'add', type: 'tree', x: 34, y: 20 }, { op: 'add', type: 'tree', x: 39, y: 20.5 }];
+  C.applyChanges(model, ch);
+  const kept = [ch[1], { op: 'add', type: 'tree', x: 20, y: 5 }];
+  const cur = C.applyChanges(model, kept);
+  const ids = cur.objects.map((o) => o.id);
+  assert.equal(new Set(ids).size, ids.length);
+});
+
+const FULL = [
+  { op: 'add', type: 'manhole', x: 9, y: 18, by: '시공사 현장', reason: '현장 맨홀', approved: true },
+  { op: 'move', id: 'T23', x: 41.5, y: 17, by: '시공사 현장', reason: '이격 부족', approved: true },
+  { op: 'delete', id: 'F05', by: '현대건설 조경 담당', reason: '동선 확보' },
+  { op: 'add', type: 'conifer', x: 16, y: 21.5, by: '시공사 현장', reason: '수량 보완' },
+];
+FULL.forEach((c, i) => { c.n = i + 1; });
+t('수정 도면 DXF: 원본 유지 + REV 레이어, 다시 읽으면 같은 위치', () => {
+  const text = C.exportDxf(doc, model, FULL, { mode: 'revised', date: '2026-12-07' });
+  const back = C.load(C.encode(text, doc.enc));
+  assert.equal(back.doc.enc, 'euc-kr');
+  const cur = C.applyChanges(model, FULL);
+  const live = cur.objects.filter((o) => !o.deleted && o.cat !== 'obstacle');
+  const got = back.model.objects.filter((o) => o.cat !== 'obstacle');
+  assert.equal(got.length, live.length);
+  const t23 = back.model.objects.find((o) => Math.abs(o.x - 41.5) < 0.01 && Math.abs(o.y - 17) < 0.01);
+  assert.ok(t23, 'T23 이동 위치');
+  assert.ok(back.model.layers.some((l) => l.name === 'REV-현장변경'));
+  assert.ok(text.includes('R2 T23'), '변경 내역 문자');
+  assert.ok(back.model.texts.some((x) => x.s === '101동'), '한글 보존');
+  // 원본 줄 수 대부분 유지 (바뀐 객체만 고침)
+  assert.ok(text.split(/\r?\n/).length > doc.lines.length);
+});
+t('준공도면 DXF: 변경 표시 없이 최종 위치, 현장 매설물 포함', () => {
+  const text = C.exportDxf(doc, model, FULL, { mode: 'asbuilt', date: '2026-12-07' });
+  const back = C.load(C.encode(text, doc.enc));
+  assert.ok(!back.model.layers.some((l) => l.name === 'REV-현장변경' && l.count));
+  assert.equal(count(back.model, (o) => o.type === 'manhole'), 3);
+  assert.ok(text.includes('준공'));
+});
+
+// R2000 이상 (UTF-8, LWPOLYLINE, 핸들)
+const R2000 = [
+  '0', 'SECTION', '2', 'HEADER', '9', '$ACADVER', '1', 'AC1015', '9', '$INSUNITS', '70', '6', '9', '$HANDSEED', '5', '200', '0', 'ENDSEC',
+  '0', 'SECTION', '2', 'TABLES', '0', 'TABLE', '2', 'LAYER', '5', '2', '330', '0', '100', 'AcDbSymbolTable', '70', '3',
+  '0', 'LAYER', '5', '10', '330', '2', '100', 'AcDbSymbolTableRecord', '100', 'AcDbLayerTableRecord', '2', '0', '70', '0', '62', '7', '6', 'CONTINUOUS',
+  '0', 'LAYER', '5', '11', '330', '2', '100', 'AcDbSymbolTableRecord', '100', 'AcDbLayerTableRecord', '2', 'L-대지경계', '70', '0', '62', '7', '6', 'CONTINUOUS',
+  '0', 'LAYER', '5', '12', '330', '2', '100', 'AcDbSymbolTableRecord', '100', 'AcDbLayerTableRecord', '2', 'L-식재', '70', '0', '62', '3', '6', 'CONTINUOUS',
+  '0', 'LAYER', '5', '13', '330', '2', '100', 'AcDbSymbolTableRecord', '100', 'AcDbLayerTableRecord', '2', 'L-수목', '70', '0', '62', '3', '6', 'CONTINUOUS',
+  '0', 'ENDTAB', '0', 'ENDSEC',
+  '0', 'SECTION', '2', 'ENTITIES',
+  '0', 'LWPOLYLINE', '5', '20', '330', '1F', '100', 'AcDbEntity', '8', 'L-대지경계', '100', 'AcDbPolyline', '90', '4', '70', '1', '10', '0', '20', '0', '10', '20', '20', '0', '10', '20', '20', '10', '10', '0', '20', '10',
+  '0', 'LWPOLYLINE', '5', '21', '330', '1F', '100', 'AcDbEntity', '8', 'L-식재', '100', 'AcDbPolyline', '90', '4', '70', '1', '10', '1', '20', '1', '10', '19', '20', '1', '10', '19', '20', '9', '10', '1', '20', '9',
+  '0', 'CIRCLE', '5', '22', '330', '1F', '100', 'AcDbEntity', '8', 'L-수목', '100', 'AcDbCircle', '10', '5', '20', '5', '30', '0', '40', '1.5',
+  '0', 'CIRCLE', '5', '23', '330', '1F', '100', 'AcDbEntity', '8', 'L-수목', '100', 'AcDbCircle', '10', '10', '20', '5', '30', '0', '40', '1.5',
+  '0', 'ENDSEC', '0', 'EOF', '',
+].join('\r\n');
+t('R2000 UTF-8 읽기와 내보내기', () => {
+  const r = C.load(new TextEncoder().encode(R2000));
+  assert.equal(r.doc.enc, 'utf-8');
+  assert.equal(r.model.units, 'm');
+  assert.equal(count(r.model, (o) => o.cat === 'tree'), 2);
+  const ch = [{ n: 1, op: 'move', id: 'T02', x: 12, y: 6 }, { n: 2, op: 'add', type: 'tree', x: 15, y: 5 }];
+  const text = C.exportDxf(r.doc, r.model, ch, { mode: 'revised', date: '2026-12-07' });
+  const back = C.load(C.encode(text, r.doc.enc));
+  assert.equal(count(back.model, (o) => o.cat === 'tree'), 3);
+  assert.ok(back.model.objects.some((o) => o.x === 12 && o.y === 6));
+  // 새 객체에 핸들이 있고 핸들이 겹치지 않음
+  const lines = text.split(/\r?\n/), handles = [];
+  const hs = lines.indexOf('$HANDSEED'); for (let i = 0; i + 1 < lines.length; i += 2) if (i !== hs + 1 && (lines[i].trim() === '5' || lines[i].trim() === '105')) handles.push(lines[i + 1].trim());
+  assert.equal(new Set(handles).size, handles.length);
+  const seed = lines[lines.findIndex((l) => l.trim() === '$HANDSEED') + 2].trim();
+  assert.ok(parseInt(seed, 16) > Math.max(...handles.map((h) => parseInt(h, 16))));
+});
+
+console.log(`cad ok ${n}`);

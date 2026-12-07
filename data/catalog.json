@@ -1,0 +1,35 @@
+{
+  "note": "직접 배치에서 놓을 수 있는 항목. aura/sandbox.py와 static/sandbox.js가 같이 씀. w·h는 칸(1m), height는 3D 높이(m). walk=true면 산책로에 붙어야 함(출입 동선).",
+  "kinds": [
+    {"key": "apt", "label": "아파트 단지", "desc": "주동 사이 공용 조경"},
+    {"key": "mall", "label": "상가 단지", "desc": "상가 앞 광장·휴게 공간"},
+    {"key": "villa", "label": "별장", "desc": "주택 정원"}
+  ],
+  "categories": [
+    {"key": "building", "label": "건물"},
+    {"key": "tree", "label": "나무"},
+    {"key": "structure", "label": "구조물"},
+    {"key": "art", "label": "단지 조형물"}
+  ],
+  "items": [
+    {"key": "community", "cat": "building", "label": "커뮤니티 센터", "prefix": "K", "w": 4, "h": 3, "height": 4.2, "walk": true, "kinds": ["apt"]},
+    {"key": "office", "cat": "building", "label": "관리동", "prefix": "O", "w": 3, "h": 2, "height": 3.5, "walk": true, "kinds": ["apt", "mall"]},
+    {"key": "guard", "cat": "building", "label": "경비실", "prefix": "G", "w": 2, "h": 2, "height": 3.0, "walk": true, "kinds": ["apt"]},
+    {"key": "kiosk", "cat": "building", "label": "카페 키오스크", "prefix": "Q", "w": 2, "h": 2, "height": 3.0, "walk": true, "kinds": ["mall"]},
+    {"key": "annex", "cat": "building", "label": "별채", "prefix": "A", "w": 3, "h": 3, "height": 3.8, "walk": true, "kinds": ["villa"]},
+    {"key": "shed", "cat": "building", "label": "창고", "prefix": "W", "w": 2, "h": 2, "height": 2.6, "walk": false, "kinds": ["villa"]},
+
+    {"key": "tree", "cat": "tree", "label": "교목", "prefix": "T", "w": 1, "h": 1, "height": 4.0, "walk": false, "kinds": ["apt", "mall", "villa"]},
+    {"key": "conifer", "cat": "tree", "label": "침엽수", "prefix": "N", "w": 1, "h": 1, "height": 4.5, "walk": false, "kinds": ["apt", "mall", "villa"]},
+    {"key": "shrub", "cat": "tree", "label": "관목", "prefix": "U", "w": 1, "h": 1, "height": 1.0, "walk": false, "kinds": ["apt", "mall", "villa"]},
+
+    {"key": "play", "cat": "structure", "label": "놀이터", "prefix": "Y", "w": 3, "h": 3, "height": 2.8, "walk": true, "kinds": ["apt", "villa"]},
+    {"key": "fitness", "cat": "structure", "label": "운동기구", "prefix": "F", "w": 2, "h": 2, "height": 2.2, "walk": false, "kinds": ["apt"]},
+    {"key": "fountain", "cat": "structure", "label": "분수", "prefix": "J", "w": 2, "h": 2, "height": 1.2, "walk": false, "kinds": ["apt", "mall"]},
+    {"key": "deck", "cat": "structure", "label": "데크", "prefix": "D", "w": 2, "h": 2, "height": 0.3, "walk": false, "kinds": ["mall", "villa"]},
+
+    {"key": "sculpture", "cat": "art", "label": "단지 조형물", "prefix": "M", "w": 1, "h": 1, "height": 2.6, "walk": false, "kinds": ["apt", "mall", "villa"]},
+    {"key": "clock", "cat": "art", "label": "시계탑", "prefix": "Z", "w": 1, "h": 1, "height": 3.6, "walk": false, "kinds": ["apt", "mall"]},
+    {"key": "lamp", "cat": "art", "label": "정원등", "prefix": "L", "w": 1, "h": 1, "height": 2.4, "walk": false, "kinds": ["apt", "mall", "villa"]}
+  ]
+}

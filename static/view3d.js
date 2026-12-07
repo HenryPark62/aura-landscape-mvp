@@ -11,20 +11,21 @@ const COLOR = {
 
 function hash(x, y) { const s = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return s - Math.floor(s); }
 
-function label(text) {
-  const c = document.createElement('canvas'); c.width = 128; c.height = 64;
+function label(text, edge = '#8a5a2b') {
+  const wide = text.length > 3, cw = wide ? 256 : 128;
+  const c = document.createElement('canvas'); c.width = cw; c.height = 64;
   const g = c.getContext('2d');
-  g.fillStyle = 'rgba(255,255,255,.92)'; g.beginPath(); g.roundRect(4, 8, 120, 48, 10); g.fill();
-  g.strokeStyle = '#8a5a2b'; g.lineWidth = 3; g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.92)'; g.beginPath(); g.roundRect(4, 8, cw - 8, 48, 10); g.fill();
+  g.strokeStyle = edge; g.lineWidth = 3; g.stroke();
   g.fillStyle = '#18201b'; g.font = '700 30px Pretendard, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(text, 64, 33);
+  g.fillText(text, cw / 2, 33);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
-  sp.scale.set(1.4, 0.7, 1); sp.renderOrder = 10;
+  sp.scale.set(wide ? 2.8 : 1.4, 0.7, 1); sp.renderOrder = 10;
   return sp;
 }
 
-export function mount(el, { layout, site, selectedId = null, changed = [], build = false, onHover = null, onTap = null }) {
+export function mount(el, { layout, site, selectedId = null, changed = [], build = false, onHover = null, onTap = null, catalog = null }) {
   const W = site.width, H = site.height;
   const P = (x, y) => [x - W / 2, y - H / 2];  // 도면 (x, y) → 장면 (X, Z)
 
@@ -125,6 +126,7 @@ export function mount(el, { layout, site, selectedId = null, changed = [], build
     }
     const tag = label(sh.id); tag.position.set(X, 3.4, Z); dyn.add(tag);
   }
+  for (const e of layout.extras || []) drawExtra(e);
   for (const c of changed) {
     const [X, Z] = P(c.x + 0.5, c.y + 0.5);
     const g = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.96, 0.02, 0.96)); dynGeoms.push(g);
@@ -135,13 +137,145 @@ export function mount(el, { layout, site, selectedId = null, changed = [], build
   }
   drawLayout(layout, selectedId, changed);
 
+  // 원기둥·박공지붕 (box와 같이 parent·gl에 추가)
+  function cyl(rt, rb, h, color, x, y, z, seg = 12) {
+    const g = new THREE.CylinderGeometry(rt, rb, h, seg); gl.push(g);
+    const m = new THREE.Mesh(g, mat(color)); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
+  }
+  // 박공지붕: 세모 단면(폭 wid, 높이 h)을 x축으로 len만큼. y는 지붕 밑면 높이
+  function prism(len, wid, h, color, x, y, z, shadow = true) {
+    const sh = new THREE.Shape(); sh.moveTo(-wid / 2, 0); sh.lineTo(wid / 2, 0); sh.lineTo(0, h); sh.closePath();
+    const g = new THREE.ExtrudeGeometry(sh, { depth: len, bevelEnabled: false }); g.translate(0, 0, -len / 2); gl.push(g);
+    const m = new THREE.Mesh(g, mat(color)); m.rotation.y = Math.PI / 2; m.position.set(x, y, z);
+    m.castShadow = shadow; parent.add(m); return m;
+  }
+  // ---------- 직접 배치 시설 (단순 모형, 치수는 data/catalog.json) ----------
+  function drawExtra(e) {
+    const spec = ((catalog && catalog.items) || []).find((i) => i.key === e.type) || { height: 2 };
+    const [X, Z] = P(e.x + e.w / 2, e.y + e.h / 2), w = e.w, d = e.h, ht = spec.height;
+    const tag = (text) => { const t = label(text, '#4a5a4e'); t.position.set(X, ht + 0.9, Z); dyn.add(t); };
+    const building = (wall, roof, glass, name, green = false) => {
+      box(w - 0.3, ht, d - 0.3, wall, X, ht / 2 + 0.06, Z);
+      if (glass) box(w - 0.26, ht * 0.38, d - 0.26, glass, X, ht * 0.42, Z, false);
+      box(w - 0.1, 0.16, d - 0.1, roof, X, ht + 0.12, Z);
+      if (green) box(w - 0.7, 0.1, d - 0.7, 0x9fd49a, X, ht + 0.25, Z, false);  // 옥상 녹화
+      tag(name);
+    };
+    switch (e.type) {
+      case 'community': building(0xf3f0e8, 0xd9d4c8, 0x9cc7d6, '커뮤니티', true); break;
+      case 'office': building(0xece8de, 0xc9c2b4, 0xb8d0d8, '관리동'); break;
+      case 'guard': building(0xe8e4da, 0xb9b2a4, 0xb8d0d8, '경비실'); break;
+      case 'kiosk':
+        box(w - 0.4, ht - 0.5, d - 0.4, 0xf6efe2, X, (ht - 0.5) / 2 + 0.06, Z);
+        box(w + 0.2, 0.12, d + 0.2, 0xe58e5a, X, ht - 0.3, Z); tag('카페'); break;
+      case 'annex':
+        box(w - 0.3, ht * 0.65, d - 0.3, 0xf2ece0, X, ht * 0.325 + 0.06, Z);
+        prism(w - 0.1, d - 0.1, ht * 0.35, 0xb0704a, X, ht * 0.65 + 0.06, Z); tag('별채'); break;
+      case 'shed':
+        box(w - 0.4, ht * 0.7, d - 0.4, 0xb89a72, X, ht * 0.35 + 0.06, Z);
+        prism(w - 0.2, d - 0.3, ht * 0.3, 0x8a6542, X, ht * 0.7 + 0.06, Z); break;
+      case 'tree': {
+        const r = hash(e.x + 0.5, e.y + 0.5);
+        const leaf = new THREE.Mesh(leafG, mat(COLOR.leaf[Math.floor(r * 3)]));
+        if (build) { leaf.scale.set(0.42, 0.34, 0.42); leaf.position.set(X, 0.5, Z); }
+        else { cyl(0.07, 0.09, 2.2, COLOR.trunk, X, 1.1, Z, 8); leaf.scale.set(0.75, 0.8, 0.75); leaf.position.set(X, 2.7, Z); }
+        leaf.castShadow = true; dyn.add(leaf); break;
+      }
+      case 'conifer': {
+        const s = build ? 0.45 : 1;
+        cyl(0.06, 0.08, 0.8 * s, COLOR.trunk, X, 0.4 * s, Z, 8);
+        cyl(0.0, 0.55, 2.2 * s, 0x4f8f5a, X, 0.8 * s + 1.1 * s, Z, 10);
+        cyl(0.0, 0.42, 1.6 * s, 0x5a9c63, X, 0.8 * s + 2.0 * s, Z, 10); break;
+      }
+      case 'shrub': {
+        const m = new THREE.Mesh(leafG, mat(0x7cbf72)); m.scale.set(0.45, 0.32, 0.45); m.position.set(X, 0.34, Z); m.castShadow = true; dyn.add(m); break;
+      }
+      case 'play':
+        box(w - 0.1, 0.05, d - 0.1, 0xeadcb8, X, 0.08, Z, false);
+        for (const [dx, dz] of [[-0.6, -0.6], [0.6, -0.6], [-0.6, 0.6], [0.6, 0.6]]) cyl(0.06, 0.06, 1.8, 0x5a8fc0, X + dx - 0.3, 0.9, Z + dz, 8);
+        box(1.5, 0.12, 1.5, 0xe8b43a, X - 0.3, 1.2, Z);
+        box(1.7, 0.08, 1.7, 0x5a8fc0, X - 0.3, 1.95, Z);
+        { const sl = box(0.6, 0.08, 1.9, 0xe0604a, X + 0.95, 0.65, Z); sl.rotation.x = 0; sl.rotation.z = -0.55; }
+        tag('놀이터'); break;
+      case 'fitness':
+        box(w - 0.2, 0.05, d - 0.2, 0xd9e3d5, X, 0.08, Z, false);
+        cyl(0.05, 0.05, 1.9, 0x7d8a84, X - 0.5, 0.95, Z, 8); cyl(0.05, 0.05, 1.9, 0x7d8a84, X + 0.5, 0.95, Z, 8);
+        box(1.1, 0.07, 0.07, 0x7d8a84, X, 1.85, Z); box(0.5, 0.5, 0.3, 0x5a8fc0, X, 0.5, Z + 0.5); break;
+      case 'fountain':
+        cyl(0.92, 0.95, 0.45, 0xd8d4cc, X, 0.28, Z, 24);
+        cyl(0.8, 0.8, 0.05, 0x9fd3e6, X, 0.5, Z, 24);
+        cyl(0.12, 0.16, 1.1, 0xcfcac0, X, 0.6, Z, 10); break;
+      case 'deck':
+        box(w - 0.1, 0.22, d - 0.1, 0xb98c5e, X, 0.15, Z);
+        for (let k = -2; k <= 2; k++) box(0.03, 0.01, d - 0.12, 0x8a6542, X + k * (w - 0.2) / 5, 0.265, Z, false); break;
+      case 'sculpture':
+        box(0.7, 0.5, 0.7, 0xd8d4cc, X, 0.3, Z);
+        { const g = new THREE.TorusGeometry(0.42, 0.11, 12, 32); dynGeoms.push(g);
+          const m = new THREE.Mesh(g, mat(0xd0a060)); m.position.set(X, 1.15, Z); m.rotation.y = 0.6; m.castShadow = true; dyn.add(m); }
+        cyl(0.05, 0.05, 2.0, 0xd0a060, X, 1.3, Z, 8); break;
+      case 'clock':
+        cyl(0.09, 0.12, ht - 0.6, 0x55605a, X, (ht - 0.6) / 2, Z, 10);
+        box(0.6, 0.6, 0.6, 0x55605a, X, ht - 0.3, Z);
+        cyl(0.24, 0.24, 0.02, 0xffffff, X, ht - 0.3, Z + 0.31, 20).rotation.x = Math.PI / 2; break;
+      case 'lamp':
+        cyl(0.04, 0.06, ht, 0x3f4a44, X, ht / 2, Z, 8);
+        { const g = new THREE.SphereGeometry(0.18, 12, 10); dynGeoms.push(g);
+          const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xfff2c0, emissive: 0xffe08a, emissiveIntensity: 0.6 }));
+          dynGeoms.push({ dispose: () => m.material.dispose() }); m.position.set(X, ht + 0.1, Z); dyn.add(m); }
+        break;
+      default: box(w - 0.2, 0.5, d - 0.2, 0xcccccc, X, 0.3, Z);
+    }
+  }
+
+  // ---------- 단지 종류별 주변 (부지 밖, 배경용) ----------
+  const ctxGroup = new THREE.Group(); scene.add(ctxGroup);
+  let ctxGeoms = [];
+  function setKind(kind) {
+    ctxGeoms.forEach((g) => g.dispose()); ctxGroup.traverse((o) => { if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } });
+    ctxGroup.clear(); ctxGeoms = [];
+    if (!kind) return;
+    const pb = parent, gb = gl; parent = ctxGroup; gl = ctxGeoms;
+    const tower = (x, z, w, d, h) => {
+      box(w, h, d, 0xf1f1ec, x, h / 2, z, false);
+      for (let y = 3; y < h; y += 3) box(w + 0.04, 0.35, d + 0.04, 0xc9d3d6, x, y, z, false);
+      box(w + 0.3, 0.3, d + 0.3, 0xb7bdb5, x, h + 0.15, z, false);
+    };
+    if (kind === 'apt') {
+      // 뒤쪽(북측)에만 주동을 둠: 옆에 두면 카메라 가까이서 화면을 가림
+      tower(-4.5, -H / 2 - 4.5, 7, 4, 15); tower(4.5, -H / 2 - 4.5, 7, 4, 12);
+      tower(-W / 2 - 6, -H / 2 - 2.5, 5, 4, 12); tower(W / 2 + 6, -H / 2 - 2.5, 5, 4, 15);
+      for (const sx of [-1, 1]) for (let z = -H / 2 + 1; z <= H / 2 - 1; z += 2.2) box(1.2, 0.8, 1.6, 0x9fcf98, sx * (W / 2 + 1.2), 0.4, z, false);  // 옆 산울타리
+    } else if (kind === 'mall') {
+      const cols = [0xe58e5a, 0x5a8fc0, 0x6cbf68, 0xe8b43a];
+      for (let i = 0; i < 4; i++) {
+        const x = -W / 2 + 2 + i * 4.2;
+        box(4, 7, 4, 0xf4efe6, x, 3.5, -H / 2 - 3.4, false);
+        box(4.1, 0.15, 1.2, cols[i], x, 3.0, -H / 2 - 1.2, false);
+        box(3.6, 2.2, 0.06, 0x9cc7d6, x, 1.4, -H / 2 - 1.47, false);
+      }
+      box(3, 3.2, 12, 0xefe9de, W / 2 + 2.6, 1.6, 0, false);
+      box(1.0, 0.12, 11, 0xe58e5a, W / 2 + 0.7, 2.6, 0, false);
+    } else if (kind === 'villa') {
+      box(6, 3.6, 8, 0xf4efe4, -W / 2 - 4, 1.8, -1, false);
+      prism(6.4, 8.4, 2.4, 0xb0704a, -W / 2 - 4, 3.6, -1, false);
+      for (let x = -W / 2; x <= W / 2; x += 1.6) box(0.08, 1.0, 0.08, 0xb89a72, x, 0.5, H / 2 + 1.6, false);
+      box(W, 0.06, 0.06, 0xb89a72, 0, 0.85, H / 2 + 1.6, false);
+      for (const [x, z] of [[W / 2 + 3, -4], [W / 2 + 4, 2], [-2, -H / 2 - 4], [4, -H / 2 - 5]]) {
+        const m = new THREE.Mesh(leafG, mat(COLOR.leaf[1])); m.scale.set(1.4, 1.5, 1.4); m.position.set(x, 2.6, z); ctxGroup.add(m);
+        box(0.18, 2.2, 0.18, COLOR.trunk, x, 1.1, z, false);
+      }
+    }
+    parent = pb; gl = gb;
+  }
+  setKind(layout.kind || null);
+
   // 직접 배치: 놓을 자리 미리보기 (초록 = 놓을 수 있음, 빨강 = 안 됨)
   const ghostMat = new THREE.MeshBasicMaterial({ color: 0x4f9f55, transparent: true, opacity: 0.45, depthWrite: false });
   const ghostG = new THREE.BoxGeometry(1, 1, 1); geoms.push(ghostG);
   const ghost = new THREE.Mesh(ghostG, ghostMat); ghost.visible = false; ghost.renderOrder = 5; scene.add(ghost);
   function setGhost(g) {
     if (!g) { ghost.visible = false; return; }
-    const r = g.rect, [X, Z] = P(r.x + r.w / 2, r.y + r.h / 2), hgt = g.kind === 'shelter' ? 2.6 : 0.5;
+    const r = g.rect, [X, Z] = P(r.x + r.w / 2, r.y + r.h / 2), hgt = Math.max(0.3, Math.min(g.height || 0.5, 4.5));
     ghost.scale.set(r.w - 0.06, hgt, r.h - 0.06); ghost.position.set(X, hgt / 2 + 0.05, Z);
     ghostMat.color.set(g.ok ? 0x4f9f55 : 0xc14828); ghost.visible = true;
   }
@@ -228,10 +362,19 @@ export function mount(el, { layout, site, selectedId = null, changed = [], build
     renderer.render(scene, camera);
   });
 
+  // 도면 칸 (x, y) 가운데 → 캔버스 안 비율 (자동 캡처·테스트용)
+  function toScreen(x, y) {
+    const [X, Z] = P(x, y), v = new THREE.Vector3(X, 0.1, Z).project(camera);
+    return { fx: (v.x + 1) / 2, fy: (1 - v.y) / 2 };
+  }
+  el.dataset.probe = '1'; el.__toScreen = toScreen;
+
   return {
     setView,
+    toScreen,
     update(layout, opts = {}) { drawLayout(layout, opts.selectedId || null, opts.changed || []); },
     setGhost,
+    setKind,
     dispose() {
       cv.removeEventListener('pointerdown', onDown); cv.removeEventListener('pointerup', onUp);
       cv.removeEventListener('pointermove', onMove); cv.removeEventListener('pointerleave', onLeave);

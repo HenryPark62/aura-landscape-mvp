@@ -134,3 +134,45 @@ def test_sandbox_matches():
         assert got == norm(check(site, CheckRequest.model_validate(b))), b
     for got in js[-4:]:
         assert got["ok"] and got["gap_m2"] == 0
+
+
+def _random_build(rnd, i):
+    from aura.sandbox import catalog
+    keys = [it["key"] for it in catalog()["items"]] + ["ufo"]
+    return {
+        "kind": rnd.choice(["apt", "mall", "villa", "x"]),
+        "shelters": [{"x": rnd.randint(-1, 14), "y": rnd.randint(-1, 10)} for _ in range(rnd.randint(0, 3))],
+        "tiles": [{"x": rnd.randint(-1, 15), "y": rnd.randint(-1, 11)} for _ in range(rnd.randint(0, 12))],
+        "extras": [{"type": rnd.choice(keys), "x": rnd.randint(-1, 15), "y": rnd.randint(-1, 11)} for _ in range(rnd.randint(0, 10))],
+        "request": {"shelters": {"value": rnd.choice([None, 1, 2]), "priority": "필수"}, "planting_m2": {"value": 120}},
+    }
+
+
+def test_sandbox_extras_match():
+    import random
+    from aura.sandbox import CheckRequest, check
+    site = default_site()
+    rnd = random.Random(11)
+    bodies = [_random_build(rnd, i) for i in range(200)]
+    js = run_js([{"path": "/api/layout/check", "body": b} for b in bodies])
+    for b, got in zip(bodies, js):
+        assert got == norm(check(site, CheckRequest.model_validate(b))), b
+    assert any(g["ok"] for g in js) and any(not g["ok"] for g in js)
+
+
+def test_move_with_extras_matches():
+    from aura.sandbox import CheckRequest, check
+    site = default_site()
+    L = site.best_layout(2)
+    body = {"kind": "apt", "shelters": [{"x": s["x"], "y": s["y"]} for s in L["shelters"]],
+            "tiles": [{"x": t["x"], "y": t["y"]} for t in L["tiles"]][:20],
+            "extras": [{"type": "community", "x": 9, "y": 8}, {"type": "tree", "x": 0, "y": 11}, {"type": "sculpture", "x": 6, "y": 6}]}
+    lay = check(site, CheckRequest.model_validate(body))["plan"]["layout"]
+    calls = [{"path": "/api/edit/move", "body": {"layout": lay, "target_id": s["id"], "dx": dx, "dy": dy}}
+             for s in lay["shelters"] for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (0, 3), (2, 0))]
+    js = run_js(calls)
+    for c, got in zip(calls, js):
+        want = norm(move_shelter(site, MoveRequest.model_validate(c["body"])))
+        assert got == want, c["body"]["target_id"]
+        if want["ok"]:
+            assert want["layout"]["extras"] == lay["extras"]

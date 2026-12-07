@@ -29,7 +29,7 @@ from aura.edit import MoveRequest, move_shelter
 from aura.layout import default_site
 from aura.poll import CloseIn, PollClosed, PollCreate, VoteIn, store as poll_store
 from aura.review import STATUSES, build_items
-from aura.sandbox import CheckRequest, check as sandbox_check
+from aura.sandbox import CheckRequest, catalog as sandbox_catalog, check as sandbox_check
 
 ROOT = Path(__file__).resolve().parent
 app = FastAPI(title="AURA 같은공간 MVP")
@@ -66,7 +66,7 @@ class DigestRequest(BaseModel):
 @app.get("/api/status")
 def status():
     site = default_site()
-    return {"llm": rq.llm_status(), "site": site.public(), "statuses": STATUSES}
+    return {"llm": rq.llm_status(), "site": site.public(), "statuses": STATUSES, "catalog": sandbox_catalog()}
 
 
 PER_IP_HOUR = int(os.environ.get("AURA_LLM_PER_IP_HOUR", "20"))

@@ -52,6 +52,10 @@ def move_shelter(site: Site, req: MoveRequest) -> dict:
     for o in others:
         if new.cells() & _rect(o).cells():
             return {"ok": False, "reason": f"{o['id']} 쉼터와 겹침 → 이동 불가, 기존 안 유지."}
+    extras = [dict(e) for e in req.layout.get("extras") or []]
+    for e in extras:
+        if new.cells() & _rect(e).cells():
+            return {"ok": False, "reason": f"{e['id']} {e.get('label', '시설')}와 겹침 → 이동 불가, 기존 안 유지."}
 
     before = _cell_map(shelters, tiles)
     removed = [t for t in tiles if _rect(t).cells() & new.cells()]
@@ -62,6 +66,8 @@ def move_shelter(site: Site, req: MoveRequest) -> dict:
         occupied |= _rect(o).cells()
     for t in kept:
         occupied |= _rect(t).cells()
+    for e in extras:
+        occupied |= _rect(e).cells()
 
     # 빠진 구역 근처부터 다시 놓기
     replaced: list[dict] = []
@@ -92,6 +98,13 @@ def move_shelter(site: Site, req: MoveRequest) -> dict:
         "tiles": new_tiles,
         **site.metrics(new_shelters, new_tiles),
     }
+    # 직접 배치안: 단지 종류와 그 밖의 시설은 그대로 (교목 수는 식재 구역 수가 바뀔 수 있어 다시 셈)
+    for k in ("kind", "kind_label", "extra_counts", "built_m2"):
+        if k in req.layout:
+            layout[k] = req.layout[k]
+    if "extras" in req.layout:
+        layout["extras"] = extras
+        layout["trees_total"] = len(new_tiles) + sum(1 for e in extras if e.get("type") in ("tree", "conifer"))
     delta = layout["planting_m2"] - req.layout["planting_m2"]
     if delta < 0:
         note = f"겹친 식재 구역 {len(removed) - len(replaced)}개 재배치 자리 없음 → 식재 {-delta}㎡ 감소."

@@ -436,17 +436,38 @@ svg.plot.pinnable{cursor:crosshair;touch-action:manipulation}
 .build-stats .short{color:var(--warn)}
 .build-stats .good{color:var(--accent-text);font-weight:600}
 .bline{flex-basis:100%;font-size:13px;color:var(--muted)}
-.build-foot{display:grid;grid-template-columns:auto auto 1fr auto;align-items:center}
+.build-foot{display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:8px 14px}
+.build-foot .palette{grid-column:1/-1}
 .build-load{display:flex;gap:6px}
 .build-msg{margin:0;font-size:14px;color:var(--muted)}
 .build-msg.warn{color:var(--warn);font-weight:600}
-.seg.tools button{min-height:40px;padding:0 14px;font-size:14px}
+/* 단지 종류 → 분류 → 항목 */
+.kinds{display:flex;gap:8px;padding:10px 16px;border-bottom:1px solid var(--hair);overflow-x:auto}
+.kinds button{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:120px;padding:7px 12px;border:1px solid var(--hair-strong);border-radius:8px;background:var(--surface);text-align:left}
+.kinds button b{font-size:14px}
+.kinds button small{font-size:12px;color:var(--muted)}
+.kinds button[aria-pressed=true]{border-color:var(--accent-line);background:var(--tint-green);box-shadow:inset 0 0 0 1px var(--accent-line)}
+.cats{display:flex;gap:4px;border-bottom:1px solid var(--hair);overflow-x:auto}
+.cats button{flex:none;min-height:36px;padding:0 14px;border:0;border-bottom:3px solid transparent;background:none;font-size:14px;color:var(--muted)}
+.cats button[aria-selected=true]{color:var(--ink);font-weight:700;border-bottom-color:var(--accent-line)}
+.cats button.erase{margin-left:auto}
+.cats button.erase[aria-selected=true]{border-bottom-color:var(--warn);color:var(--warn)}
+.items{display:flex;flex-wrap:wrap;gap:6px;padding-top:8px}
+.items button{display:flex;align-items:baseline;gap:6px;min-height:38px;padding:0 12px;border:1px solid var(--hair-strong);border-radius:6px;background:var(--surface);font-size:14px}
+.items button small{font-size:12px;color:var(--muted)}
+.items button[aria-pressed=true]{background:var(--accent);border-color:var(--accent-line);color:var(--on-accent)}
+.items button[aria-pressed=true] small{color:var(--on-accent)}
 @media (max-width:720px){
   .build-stats{gap:4px 14px;padding:8px 12px}
   .bstat b{font-size:16px}
   .bstat .goal{display:none}
-  .build-foot{grid-template-columns:1fr auto;gap:8px}
-  .build-foot .tools{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr)}
-  .build-msg{grid-column:1/-1;order:-1}
-  .build-foot .btn.primary{grid-column:1/-1}
+  .viewer.build .viewer-head p{display:none}
+  .kinds{padding:8px 12px;gap:6px}
+  .kinds button{min-width:0;flex:1 0 auto;padding:6px 10px}
+  .kinds button small{display:none}
+  .items{flex-wrap:nowrap;overflow-x:auto;padding-bottom:2px}
+  .items button{flex:none}
+  .build-foot{grid-template-columns:1fr;gap:8px}
+  .build-msg{order:-1}
+  .build-load{justify-content:flex-start}
 }

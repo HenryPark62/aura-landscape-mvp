@@ -102,7 +102,7 @@ async function until(expr, what) {
 
 try {
   await send('Runtime.enable');
-  await send('Page.navigate', { url: url + '#demo-review' });
+  await send('Page.navigate', { url: url + 'static/resident.html#demo-review' });
   await until(`!!document.querySelector('[data-action="approve"]') && document.querySelectorAll('[data-input="status"]').length > 0`, '검토 화면');
 
   // 화면 함수: 역할 바꾸기, 현재 잠김 상태 읽기

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#FFFFFF">
-<meta name="description" content="아파트 조경 요청을 쉼터 수·식재 면적 조건으로 정리하고 배치안을 계산해 비교하는 웹앱">
+<meta name="description" content="2D 조경 도면(DXF)을 3D로 보고 현장에서 고친 뒤 수정 도면·준공도면으로 내보내는 웹앱">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="같은공간">
@@ -16,8 +16,9 @@
 <title>같은공간 · AURA</title>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="static/style.css">
+<link rel="stylesheet" href="static/field.css">
 </head>
-<body>
+<body class="field">
 <header class="top">
   <div class="top-inner">
     <a class="brand" href="#" data-go="1" aria-label="같은공간 처음으로">
@@ -28,28 +29,23 @@
         <rect x="14.5" y="3.5" width="4" height="4" rx="1" fill="#6CBF68"/><rect x="14.5" y="14.5" width="4" height="4" rx="1" fill="#9A6A3A"/>
       </svg>
       <span class="brand-name">같은공간</span>
-      <span class="brand-team">AURA · 아파트 조경 배치 검토</span>
+      <span class="brand-team">AURA · 조경 도면 현장 연계</span>
     </a>
     <ol class="steps" aria-label="진행 단계" id="steps"></ol>
-    <div class="compact-step" id="compactStep"></div>
+    <a class="f-alt" href="static/resident.html">주민 의견 수렴 →</a>
     <div class="roles-wrap">
-      <span class="roles-label">보는 사람</span>
-      <div class="roles" role="group" aria-label="보는 사람" id="roles"></div>
+      <span class="roles-label">작업자</span>
+      <div class="roles" role="group" aria-label="작업자" id="roles"></div>
     </div>
   </div>
 </header>
 
 <main id="app" aria-live="polite"></main>
-
 <nav class="tabbar" aria-label="단계 메뉴" id="tabbar"></nav>
-<div id="modalRoot"></div>
-<script src="static/plot.js"></script>
-<script src="static/qr.js"></script>
-<script src="static/local.js"></script>
-<script src="static/sandbox.js"></script>
-<script>if (location.hash === "#tour") try { localStorage.removeItem("aura-mvp-v1"); } catch (e) {}</script>
-<script src="static/app.js"></script>
-<script src="static/tour.js"></script>
+
+<script src="static/cad.js"></script>
+<script src="static/cadplot.js"></script>
+<script src="static/field.js"></script>
 <script>
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     addEventListener('load', () => navigator.serviceWorker.register("sw.js").catch(() => {}));

@@ -43,6 +43,24 @@
       s += `<text x="${x + w / 2}" y="${y + h / 2 + 5}" text-anchor="middle" font-size="13" font-weight="700" style="fill:var(--ink)">${esc(sh.id)}</text>`;
       s += `</g>`;
     }
+    // 직접 배치 시설
+    const SHORT = { community: '커뮤니티', office: '관리동', guard: '경비실', kiosk: '카페', annex: '별채', shed: '창고', play: '놀이터', fitness: '운동', fountain: '분수', deck: '데크' };
+    for (const e of layout.extras || []) {
+      const x = X(e.x), y = Y(e.y), w = e.w * C, h = e.h * C, cx = x + w / 2, cy = y + h / 2;
+      if (e.cat === 'building') {
+        s += `<rect x="${x + 2}" y="${y + 2}" width="${w - 4}" height="${h - 4}" rx="2" style="fill:#E4E0D6;stroke:#6F6A60" stroke-width="2"/>`;
+        s += `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="11" font-weight="700" style="fill:var(--ink)">${esc(SHORT[e.type] || e.label)}</text>`;
+      } else if (e.cat === 'structure') {
+        s += `<rect x="${x + 3}" y="${y + 3}" width="${w - 6}" height="${h - 6}" rx="3" style="fill:#F3EAD6;stroke:#9A8A6A" stroke-width="1.6" stroke-dasharray="${e.type === 'deck' ? '0' : '3 2'}"/>`;
+        s += `<text x="${cx}" y="${cy + 4}" text-anchor="middle" font-size="10" font-weight="600" style="fill:var(--ink)">${esc(SHORT[e.type] || e.label)}</text>`;
+      } else if (e.type === 'conifer') {
+        s += `<path d="M${cx} ${y + 3} L${x + w - 3} ${y + h - 3} L${x + 3} ${y + h - 3} Z" style="fill:#5A9C63"/>`;
+      } else if (e.cat === 'tree') {
+        s += `<circle cx="${cx}" cy="${cy}" r="${e.type === 'shrub' ? C * 0.28 : C * 0.42}" style="fill:${e.type === 'shrub' ? '#7CBF72' : 'var(--tree)'};stroke:var(--tile-line)" stroke-width="1"/>`;
+      } else {
+        s += `<path d="M${cx} ${y + 3} L${x + w - 3} ${cy} L${cx} ${y + h - 3} L${x + 3} ${cy} Z" style="fill:${e.type === 'lamp' ? '#F2D27A' : '#D0A060'};stroke:#7A5A2B" stroke-width="1"/>`;
+      }
+    }
     for (const c of changed) {
       s += `<rect x="${X(c.x) + 1.5}" y="${Y(c.y) + 1.5}" width="${C - 3}" height="${C - 3}" fill="none" style="stroke:var(--changed)" stroke-width="2.5"/>`;
     }

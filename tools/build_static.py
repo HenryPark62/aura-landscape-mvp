@@ -13,7 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from aura.layout import default_site  # noqa: E402
+from aura.layout import default_site
+from aura.sandbox import catalog  # noqa: E402
 from aura.review import BASE_ITEMS, EXTRA_BY_CATEGORY, STATUSES  # noqa: E402
 
 OUT = ROOT / "static" / "engine-data.json"
@@ -30,6 +31,7 @@ def build() -> dict:
         "frontier_spread": site.frontier(True),
         "best_spread": {str(n): site.best_layout(n, True) for n in range(2, max_n + 1)},
         "candidates": len(site.shelter_candidates()),
+        "catalog": catalog(),
         "review": {"base": BASE_ITEMS, "extra": {k: list(v) for k, v in EXTRA_BY_CATEGORY.items()}},
     }
 

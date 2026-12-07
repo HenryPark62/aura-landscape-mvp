@@ -1,0 +1,299 @@
+// 도면 3D: DXF에서 읽은 조경 객체를 실제 치수(m)로 세운 단순 모형
+// 도면 (x, y) → 장면 (X, Z) = (x - cx, cy - y). 북쪽이 화면 안쪽(-Z)
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const C = {
+  sky: 0xf3f8f1, ground: 0xe9efe5, site: 0xf4f7f0, lawn: 0xd9eccf, planting: 0xc7e4bb, hedge: 0x6fae62,
+  paving: 0xe6e8e3, rubber: 0xe9b9a0, building: 0xf1f0ea, buildingEdge: 0xc9ccc4, trunk: 0x7d5c3e,
+  leaf: [0x86c97f, 0x97d38e, 0x77bd73], conifer: [0x4f8f5a, 0x5a9c63], shrub: 0x7cbf72,
+  wood: 0xb58a5c, post: 0x8c6238, metal: 0x6f7a74, obstacle: 0xb0306a, conflict: 0xc14828, select: 0x2e7d3a, ghost: 0x9aa19b,
+};
+const hash = (x, y) => { const s = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return s - Math.floor(s); };
+
+function label(text, edge = '#4a5a4e') {
+  const cw = Math.max(128, 34 * text.length + 32);
+  const c = document.createElement('canvas'); c.width = cw; c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(255,255,255,.94)'; g.beginPath(); g.roundRect(4, 8, cw - 8, 48, 10); g.fill();
+  g.strokeStyle = edge; g.lineWidth = 3; g.stroke();
+  g.fillStyle = '#18201b'; g.font = '700 30px Pretendard, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, cw / 2, 33);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
+  sp.scale.set(cw / 64 * 0.7, 0.7, 1); sp.renderOrder = 10;
+  return sp;
+}
+
+export function mount(el, { model, conflicts = [], selected = null, onPick = null, onHover = null }) {
+  const [ex0, ey0, ex1, ey1] = model.ext;
+  const cx = (ex0 + ex1) / 2, cy = (ey0 + ey1) / 2, SW = ex1 - ex0, SH = ey1 - ey0, R = Math.max(SW, SH);
+  const P = (x, y) => [x - cx, cy - y];
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  el.appendChild(renderer.domElement);
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(C.sky);
+  scene.fog = new THREE.Fog(C.sky, R * 2.2, R * 5);
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, R * 8);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xcfd6cc, 1.5));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+  sun.position.set(-R * 0.5, R * 0.9, R * 0.35); sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -R * 0.8, right: R * 0.8, top: R * 0.8, bottom: -R * 0.8, near: 1, far: R * 3 });
+  sun.shadow.bias = -0.0004;
+  scene.add(sun);
+
+  const mats = new Map();
+  const mat = (color, extra) => { const k = color + (extra ? JSON.stringify(extra) : ''); if (!mats.has(k)) mats.set(k, new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...(extra || {}) })); return mats.get(k); };
+  const geoms = [];
+  let parent = scene, gl = geoms;
+  const add = (g, color, x, y, z, shadow = true, extra) => { gl.push(g); const m = new THREE.Mesh(g, mat(color, extra)); m.position.set(x, y, z); m.castShadow = shadow; m.receiveShadow = true; parent.add(m); return m; };
+  const box = (w, h, d, color, x, y, z, shadow) => add(new THREE.BoxGeometry(w, h, d), color, x, y, z, shadow);
+  const cyl = (rt, rb, h, color, x, y, z, seg = 12, shadow) => add(new THREE.CylinderGeometry(rt, rb, h, seg), color, x, y, z, shadow);
+  const sphere = (r, color, x, y, z) => add(new THREE.SphereGeometry(r, 14, 10), color, x, y, z);
+  // 다각형 판·돌출 (도면 좌표 그대로)
+  const slab = (pts, color, y, h) => {
+    const sh = new THREE.Shape(pts.map(([x, yy]) => { const [X, Z] = P(x, yy); return new THREE.Vector2(X, -Z); }));
+    const g = h ? new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false }) : new THREE.ShapeGeometry(sh);
+    g.rotateX(-Math.PI / 2); const m = add(g, color, 0, y, 0, !!h && h > 0.3); m.receiveShadow = true; return m;
+  };
+
+  // ---------- 고정: 땅, 대지, 포장, 식재지, 건물
+  box(R * 6, 0.1, R * 6, C.ground, 0, -0.06, 0, false);
+  slab(model.boundary, C.site, 0.0);
+  for (const a of model.areas) {
+    if (a.cls === 'planting') slab(a.pts, C.planting, 0.02);
+    else if (a.cls === 'paving') slab(a.pts, /탄성/.test(a.layer) ? C.rubber : C.paving, 0.03);
+  }
+  for (const a of model.areas.filter((q) => q.cls === 'shrubmass')) slab(a.pts, C.hedge, 0.03, 0.9);
+  const buildings = model.areas.filter((a) => a.cls === 'building');
+  const BH = 45;   // 건물 15층 (층고 3m)
+  for (const a of buildings) {
+    const m = slab(a.pts, C.building, 0, BH);
+    m.material = new THREE.MeshStandardMaterial({ color: C.building, roughness: 0.95, transparent: true, opacity: 0.9 });
+    // 층 띠 (3m)
+    for (let y = 3; y < BH; y += 3) {
+      const g = new THREE.EdgesGeometry(new THREE.ShapeGeometry(new THREE.Shape(a.pts.map(([x, yy]) => { const [X, Z] = P(x, yy); return new THREE.Vector2(X, -Z); }))));
+      g.rotateX(-Math.PI / 2); geoms.push(g);
+      const ln = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: C.buildingEdge })); ln.position.y = y; scene.add(ln);
+    }
+  }
+  for (const t of model.texts.filter((q) => buildings.some((b) => ptIn([q.x, q.y], b.pts)))) {
+    const s = label(t.s); const [X, Z] = P(t.x, t.y); s.position.set(X, BH + 1.5, Z); s.scale.multiplyScalar(2.2); scene.add(s);
+  }
+  function ptIn([x, y], pts) { let ins = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) ins = !ins; } return ins; }
+
+  // ---------- 바뀌는 것: 객체, 표시
+  const dyn = new THREE.Group(); scene.add(dyn);
+  let dynGeoms = [];
+  const leafG = new THREE.SphereGeometry(1, 16, 12); geoms.push(leafG);
+  let pickables = [];
+
+  function model3d(o, X, Z) {
+    const g = new THREE.Group(); g.position.set(X, 0, Z); g.rotation.y = (o.rot || 0) * Math.PI / 180;
+    const pb = parent; parent = g;
+    const w = o.w, d = o.d;
+    const tag = (s, y) => { const t = label(s); t.position.set(0, y, 0); g.add(t); };
+    const building = (wall, roof, h, name, green) => {
+      box(w - 0.2, h, d - 0.2, wall, 0, h / 2, 0); box(w - 0.16, h * 0.36, d - 0.16, 0x9cc7d6, 0, h * 0.42, 0, false);
+      box(w, 0.18, d, roof, 0, h + 0.09, 0); if (green) box(w - 0.8, 0.12, d - 0.8, 0x9fd49a, 0, h + 0.24, 0, false);
+      if (name) tag(name, h + 1);
+    };
+    switch (o.type) {
+      case 'tree': {
+        const r = o.r || 1.5, s = 0.85 + hash(o.x, o.y) * 0.3;
+        cyl(0.12, 0.16, 2.4, C.trunk, 0, 1.2, 0, 8);
+        const m = new THREE.Mesh(leafG, mat(C.leaf[Math.floor(hash(o.y, o.x) * 3)])); m.scale.set(r, r * 0.9 * s, r); m.position.set(0, 2.4 + r * 0.7, 0); m.castShadow = true; g.add(m);
+        break;
+      }
+      case 'conifer': {
+        const r = o.r || 1.2;
+        cyl(0.1, 0.14, 1.2, C.trunk, 0, 0.6, 0, 8);
+        cyl(0, r, 3.2, C.conifer[0], 0, 1.0 + 1.6, 0, 12); cyl(0, r * 0.72, 2.2, C.conifer[1], 0, 2.6 + 1.1, 0, 12);
+        break;
+      }
+      case 'shrub': { const m = new THREE.Mesh(leafG, mat(C.shrub)); m.scale.set(o.r, o.r * 0.8, o.r); m.position.set(0, o.r * 0.7, 0); m.castShadow = true; g.add(m); break; }
+      case 'shelter':
+        for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(0.14, 2.6, 0.14, C.post, a * (w / 2 - 0.2), 1.3, b * (d / 2 - 0.2));
+        for (let k = -3; k <= 3; k++) box(0.08, 0.14, d, C.wood, k * (w / 7), 2.7, 0);
+        box(w, 0.12, 0.12, C.post, 0, 2.6, -(d / 2 - 0.2)); box(w, 0.12, 0.12, C.post, 0, 2.6, d / 2 - 0.2);
+        box(w * 0.6, 0.08, 0.45, C.wood, 0, 0.45, 0); break;
+      case 'bench': box(w, 0.08, d, C.wood, 0, 0.45, 0); box(w, 0.4, 0.06, C.wood, 0, 0.7, -d / 2 + 0.05); box(0.08, 0.42, d * 0.8, C.metal, -w / 2 + 0.2, 0.21, 0); box(0.08, 0.42, d * 0.8, C.metal, w / 2 - 0.2, 0.21, 0); break;
+      case 'lamp': cyl(0.05, 0.07, 3.4, C.metal, 0, 1.7, 0, 8); { const m = add(new THREE.SphereGeometry(0.2, 12, 10), 0xfff2c0, 0, 3.5, 0, false, { emissive: 0xffe08a, emissiveIntensity: 0.6 }); m.castShadow = false; } break;
+      case 'play':
+        box(w - 0.2, 0.05, d - 0.2, 0xeadcb8, 0, 0.05, 0, false);
+        for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) cyl(0.07, 0.07, 2.4, 0x5a8fc0, a * 0.9 - 0.6, 1.2, b * 0.9, 8);
+        box(2, 0.14, 2, 0xe8b43a, -0.6, 1.4, 0); box(2.2, 0.1, 2.2, 0x5a8fc0, -0.6, 2.45, 0);
+        { const sl = box(0.7, 0.08, 2.4, 0xe0604a, 1.3, 0.75, 0); sl.rotation.z = -0.5; }
+        tag('놀이터', 3.4); break;
+      case 'fitness': cyl(0.05, 0.05, 2, C.metal, -0.6, 1, 0, 8); cyl(0.05, 0.05, 2, C.metal, 0.6, 1, 0, 8); box(1.3, 0.07, 0.07, C.metal, 0, 1.95, 0); box(0.5, 0.5, 0.3, 0x5a8fc0, 0, 0.5, 0.4); break;
+      case 'fountain': { const r = Math.min(w, d) / 2; cyl(r, r * 1.03, 0.45, 0xd8d4cc, 0, 0.23, 0, 28); cyl(r * 0.88, r * 0.88, 0.05, 0x9fd3e6, 0, 0.47, 0, 28); cyl(0.15, 0.2, 1.1, 0xcfcac0, 0, 0.6, 0, 10); break; }
+      case 'deck': box(w, 0.22, d, 0xb98c5e, 0, 0.12, 0); break;
+      case 'sculpture': box(0.7, 0.5, 0.7, 0xd8d4cc, 0, 0.25, 0); { const tg = new THREE.TorusGeometry(0.42, 0.11, 12, 32); const m = add(tg, 0xd0a060, 0, 1.15, 0); m.rotation.y = 0.6; } cyl(0.05, 0.05, 2, 0xd0a060, 0, 1.3, 0, 8); break;
+      case 'clock': cyl(0.09, 0.12, 3, 0x55605a, 0, 1.5, 0, 10); box(0.6, 0.6, 0.6, 0x55605a, 0, 3.3, 0); break;
+      case 'kiosk': box(w - 0.4, 2.5, d - 0.4, 0xf6efe2, 0, 1.25, 0); box(w + 0.2, 0.12, d + 0.2, 0xe58e5a, 0, 2.7, 0); tag('카페', 3.6); break;
+      case 'community': building(0xf3f0e8, 0xd9d4c8, o.h || 4.2, '커뮤니티', true); break;
+      case 'office': building(0xece8de, 0xc9c2b4, o.h || 3.5, '관리동'); break;
+      case 'guard': building(0xe8e4da, 0xb9b2a4, o.h || 3, '경비실'); break;
+      case 'annex': building(0xf2ece0, 0xb0704a, o.h || 3.8, '별채'); break;
+      case 'shed': building(0xb89a72, 0x8a6542, o.h || 2.6, ''); break;
+      case 'manhole': cyl(o.r, o.r, 0.06, 0x55605a, 0, 0.06, 0, 20, false); cyl(0.04, 0.04, 1.4, C.obstacle, 0, 0.7, 0, 6, false); box(0.5, 0.3, 0.02, C.obstacle, 0.25, 1.25, 0, false); break;
+      case 'rock': { const m = new THREE.Mesh(new THREE.DodecahedronGeometry(o.r, 0), mat(0x9a948a)); dynGeoms.push(m.geometry); m.scale.set(1, 0.6, 1); m.position.y = o.r * 0.4; m.castShadow = true; g.add(m); break; }
+      default: box(w, Math.max(0.4, o.h || 1), d, 0xd9cdb8, 0, Math.max(0.4, o.h || 1) / 2, 0);
+    }
+    parent = pb;
+    return g;
+  }
+
+  function ring(X, Z, r, color, y = 0.08, width = 0.12, dashed = false) {
+    const g = new THREE.RingGeometry(r, r + width, 48); g.rotateX(-Math.PI / 2); dynGeoms.push(g);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: dashed, opacity: dashed ? 0.55 : 1, depthWrite: false }));
+    m.position.set(X, y, Z); m.renderOrder = 5; dyn.add(m); return m;
+  }
+
+  function draw(m, conf, sel) {
+    dynGeoms.forEach((g) => g.dispose());
+    dyn.traverse((o) => { if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } if (o.material && o.material.isMeshBasicMaterial) o.material.dispose(); });
+    dyn.clear(); dynGeoms = []; pickables = [];
+    const pb = parent, gb = gl; parent = dyn; gl = dynGeoms;
+    for (const o of m.objects) {
+      if (o.deleted) continue;
+      const [X, Z] = P(o.x, o.y);
+      if (o.pts) {   // 매설관: 선
+        const pts = o.pts.map(([x, y]) => { const [a, b] = P(x, y); return new THREE.Vector3(a, 0.1, b); });
+        const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0), Math.max(8, pts.length * 6), 0.12, 6, false);
+        dynGeoms.push(tube); const mm = new THREE.Mesh(tube, mat(C.obstacle)); mm.userData.id = o.id; dyn.add(mm); pickables.push(mm);
+        continue;
+      }
+      const g = model3d(o, X, Z);
+      g.userData.id = o.id; g.traverse((q) => { q.userData.id = o.id; });
+      dyn.add(g); pickables.push(g);
+      if (o.moved) {
+        const [ox, oz] = P(o.x0, o.y0);
+        ring(ox, oz, (o.r || Math.max(o.w, o.d) / 2), C.ghost, 0.07, 0.1, true);
+        const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(ox, 0.12, oz), new THREE.Vector3(X, 0.12, Z)]); dynGeoms.push(lg);
+        dyn.add(new THREE.Line(lg, new THREE.LineBasicMaterial({ color: C.conflict })));
+      }
+    }
+    for (const c of conf) {
+      const o = m.objects.find((q) => q.id === c.a); if (!o || o.deleted) continue;
+      const [X, Z] = P(o.x, o.y);
+      ring(X, Z, (o.r || Math.max(o.w, o.d) / 2) + 0.4, c.sev === '충돌' ? C.conflict : 0xe8b43a, 0.09, 0.18);
+    }
+    if (sel) {
+      const o = m.objects.find((q) => q.id === sel);
+      if (o && !o.deleted) { const [X, Z] = P(o.x, o.y); ring(X, Z, (o.r || Math.max(o.w, o.d) / 2) + 0.15, C.select, 0.1, 0.22); }
+    }
+    parent = pb; gl = gb;
+  }
+  draw(model, conflicts, selected);
+
+  // ---------- 미리보기 (놓을 자리)
+  const ghostMat = new THREE.MeshBasicMaterial({ color: C.select, transparent: true, opacity: 0.35, depthWrite: false });
+  const ghost = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 24), ghostMat); geoms.push(ghost.geometry); ghost.visible = false; scene.add(ghost);
+  function setGhost(gh) {
+    if (!gh) { ghost.visible = false; return; }
+    const [X, Z] = P(gh.x, gh.y), r = gh.r || 1, h = gh.h || 1;
+    ghost.scale.set(r, h, r); ghost.position.set(X, h / 2, Z); ghostMat.color.set(gh.ok ? C.select : C.conflict); ghost.visible = true;
+  }
+
+  // ---------- 카메라
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true; controls.maxPolarAngle = Math.PI / 2 - 0.02;
+  controls.minDistance = 2; controls.maxDistance = R * 4;
+  const fit = (w, h) => { const v = THREE.MathUtils.degToRad(camera.fov) / 2, hz = Math.atan(Math.tan(v) * camera.aspect); return Math.max(h / 2 / Math.tan(v), w / 2 / Math.tan(hz)); };
+  // 거주 층 시점: 건물 남쪽 창가에서 대지 쪽을 봄. 바로 앞에 나무가 없는 창을 고름
+  let curModel = model;
+  const frontAt = () => {
+    const b = buildings[0]; if (!b) return null;
+    const xs = b.pts.map((p) => p[0]), ys = b.pts.map((p) => p[1]);
+    const x0 = Math.min(...xs) + 2, x1 = Math.max(...xs) - 2, my = Math.min(...ys), mid = (x0 + x1) / 2;
+    const trees = curModel.objects.filter((o) => !o.deleted && (o.cat === 'tree'));
+    let best = null;
+    for (let x = x0; x <= x1; x += 0.5) {
+      const clear = Math.min(8, ...trees.map((t) => Math.hypot(t.x - x, t.y - my) - (t.r || 1)));
+      const score = clear * 2 - Math.abs(x - mid) * 0.15;
+      if (!best || score > best.score) best = { x, score };
+    }
+    return P(best.x, my);
+  };
+  const views = {
+    oblique: () => { const dir = new THREE.Vector3(-0.3, 1.15, 0.85), d = fit(SW + 6, SH + 6) * (camera.aspect < 1 ? 1.15 : 1.12); return { pos: dir.normalize().multiplyScalar(d).add(new THREE.Vector3(0, 0, 3)).toArray(), target: [0, 0, 3] }; },
+    top: () => ({ pos: [0, fit(SW + 2, SH + 2) + 1, 0.01], target: [0, 0, 0] }),
+    eye: () => ({ pos: [0, 1.6, SH / 2 + 2], target: [0, 1.4, 0] }),
+    floor: (n = 3) => {
+      const y = Math.max(1.6, n * 3 - 1.4), front = frontAt();
+      if (!front) return { pos: [0, y, -SH / 2], target: [0, 0, SH / 4] };
+      return { pos: [front[0], y, front[1] + 0.5], target: [front[0] * 0.3, 0, front[1] + Math.min(SH * 0.7, 18 + y * 0.3)] };
+    },
+  };
+  let anim = null, last = 'oblique';
+  function setView(name, arg, instant) {
+    if (!views[name]) return; last = name;
+    const v = views[name](arg);
+    const to = { p: new THREE.Vector3(...v.pos), t: new THREE.Vector3(...v.target) };
+    if (instant) { camera.position.copy(to.p); controls.target.copy(to.t); controls.update(); return; }
+    anim = { from: { p: camera.position.clone(), t: controls.target.clone() }, to, t0: performance.now() };
+  }
+  function focus(x, y) {
+    const [X, Z] = P(x, y);
+    const off = camera.position.clone().sub(controls.target).setLength(Math.min(30, camera.position.distanceTo(controls.target)));
+    anim = { from: { p: camera.position.clone(), t: controls.target.clone() }, to: { p: new THREE.Vector3(X, 0, Z).add(off), t: new THREE.Vector3(X, 0, Z) }, t0: performance.now() };
+  }
+  function resize() {
+    const w = el.clientWidth || 1, h = el.clientHeight || 1;
+    renderer.setSize(w, h, false); renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%';
+    camera.aspect = w / h; camera.updateProjectionMatrix();
+  }
+  resize(); setView('oblique', null, true);
+  const ro = new ResizeObserver(() => resize()); ro.observe(el);
+
+  // ---------- 누르기: 객체 고르기 / 땅 좌표
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  function hitAt(ev) {
+    const b = renderer.domElement.getBoundingClientRect();
+    ndc.set(((ev.clientX - b.left) / b.width) * 2 - 1, -((ev.clientY - b.top) / b.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const objs = ray.intersectObjects(pickables, true);
+    const id = objs.length ? objs[0].object.userData.id : null;
+    const g = new THREE.Vector3();
+    const pt = ray.ray.intersectPlane(floor, g) ? { x: g.x + cx, y: cy - g.z } : null;
+    return { id, pt };
+  }
+  let down = null;
+  const cv = renderer.domElement;
+  const onDown = (ev) => { down = { x: ev.clientX, y: ev.clientY, t: performance.now() }; };
+  const onUp = (ev) => { if (!down) return; const mv = Math.hypot(ev.clientX - down.x, ev.clientY - down.y), dt = performance.now() - down.t; down = null; if (mv < 8 && dt < 700 && onPick) onPick(hitAt(ev)); };
+  const onMove = (ev) => { if (ev.pointerType === 'mouse' && !ev.buttons && onHover) onHover(hitAt(ev)); };
+  cv.addEventListener('pointerdown', onDown); cv.addEventListener('pointerup', onUp); cv.addEventListener('pointermove', onMove);
+
+  renderer.setAnimationLoop(() => {
+    if (anim) {
+      const k = Math.min(1, (performance.now() - anim.t0) / 650), e = 1 - Math.pow(1 - k, 3);
+      camera.position.lerpVectors(anim.from.p, anim.to.p, e); controls.target.lerpVectors(anim.from.t, anim.to.t, e);
+      if (k >= 1) anim = null;
+    }
+    controls.update(); renderer.render(scene, camera);
+  });
+
+  // 자동 캡처·테스트용: 도면 좌표 → 캔버스 비율
+  el.__toScreen = (x, y, h = 0) => { const [X, Z] = P(x, y); const v = new THREE.Vector3(X, h, Z).project(camera); return { fx: (v.x + 1) / 2, fy: (1 - v.y) / 2 }; };
+
+  return {
+    update(m, opts = {}) { curModel = m; draw(m, opts.conflicts || [], opts.selected || null); },
+    setView, focus, setGhost,
+    view: () => last,
+    snapshot: () => renderer.domElement.toDataURL('image/png'),
+    dispose() {
+      cv.removeEventListener('pointerdown', onDown); cv.removeEventListener('pointerup', onUp); cv.removeEventListener('pointermove', onMove);
+      renderer.setAnimationLoop(null); ro.disconnect(); controls.dispose();
+      dynGeoms.forEach((g) => g.dispose()); geoms.forEach((g) => g.dispose());
+      scene.traverse((o) => { if (o.material && o.material.map) o.material.map.dispose(); });
+      mats.forEach((mm) => mm.dispose()); renderer.dispose(); renderer.domElement.remove();
+    },
+  };
+}

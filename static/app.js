@@ -43,9 +43,11 @@
 
   // 서버(/api)가 없으면 브라우저 안 계산(static/local.js)으로 전환. GitHub Pages 배포용
   let LOCAL = false;
+  // 이 화면은 static/resident.html에 있음: API와 정적 파일 경로를 사이트 맨 위 기준으로 맞춤
+  const ROOT = location.pathname.includes('/static/') ? '../' : '';
   async function api(path, body) {
     if (LOCAL) return window.AuraLocal.handle(path, body === undefined ? {} : JSON.parse(JSON.stringify(body)));
-    path = path.replace(/^\//, '');
+    path = ROOT + path.replace(/^\//, '');
     const res = await fetch(path, body === undefined ? {} : {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
@@ -54,7 +56,7 @@
   }
 
   // 주민 투표방은 서버에 모아야 해서 웹 체험판에서도 서버판 API를 씀
-  const POLL_BASE = () => (LOCAL ? 'https://aura-same-space.onrender.com/' : '');
+  const POLL_BASE = () => (LOCAL ? 'https://aura-same-space.onrender.com/' : ROOT);
   async function pollApi(path, body) {
     const res = await fetch(POLL_BASE() + path, body === undefined ? {} : {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -368,7 +370,8 @@
         ${row('그늘 쉼터', goal(req.shelters, '곳'), (p) => num(p.layout.shelter_count, '곳', short(p, '쉼터')))}
         ${row('식재 면적', goal(req.planting_m2, '㎡'), (p) => num(p.layout.planting_m2, '㎡', short(p, '식재')))}
         ${row('벤치', '—', (p) => num(p.layout.bench_count, '개'))}
-        ${row('교목', '—', (p) => num((p.layout.tiles || []).length, '주'))}
+        ${row('교목', '—', (p) => num(p.layout.trees_total ?? (p.layout.tiles || []).length, '주'))}
+        ${R.plans.some((p) => (p.layout.extras || []).length) ? row('그 밖의 시설', '—', (p) => ((p.layout.extras || []).length ? `${(p.layout.extras || []).length}개` : '—')) : ''}
         ${row('산책로 침범', '0건', (p) => num(p.layout.walkway_intrusions + p.layout.entrance_intrusions, '건', p.layout.walkway_intrusions + p.layout.entrance_intrusions > 0))}
         ${row('필수 조건', '유지', (p) => (p.requires_consent ? '<span class="short">변경 · 동의 필요</span>' : '유지'))}
       </tbody>
@@ -398,7 +401,7 @@
       return `<article class="card plan ${chosen ? 'chosen' : ''}" data-key="${p.key}">
         <div class="plan-head"><span class="key">${p.key}</span><h3>${esc(p.title)}</h3>${status}</div>
         ${S.explain && S.explain.plans[p.key] ? `<p class="plan-note">${esc(S.explain.plans[p.key])}</p>` : ''}
-        ${p.kind === 'custom' && p.engine_best_m2 != null ? `<p class="plan-note">주민이 직접 놓은 배치. 쉼터 ${p.layout.shelter_count}곳 기준 계산 최대 ${p.engine_best_m2}㎡${p.gap_m2 ? ` 대비 ${p.gap_m2}㎡` : '와 같음'}</p>` : ''}
+        ${p.kind === 'custom' && p.engine_best_m2 != null ? `<p class="plan-note">주민이 직접 놓은 배치${p.layout.kind_label ? ` (${esc(p.layout.kind_label)}${(p.layout.extras || []).length ? ` · 시설 ${p.layout.extras.length}개` : ''})` : ''}. 쉼터 ${p.layout.shelter_count}곳 기준 계산 최대 ${p.engine_best_m2}㎡${p.gap_m2 ? ` 대비 ${p.gap_m2}㎡` : '와 같음'}</p>` : ''}
         ${p.kind === 'custom' ? '<button class="link-btn" data-action="build-open">다시 배치하기</button>' : ''}
         ${planSVG(p.layout, SITE, { label: `${p.key}안 배치도`, pins: pinsFor(p.key) })}
         ${p.diffs.length ? p.diffs.map((d) => `<div class="diff">${esc(diffText(d))}</div>`).join('') : '<div class="diff ok">요청 조건 충족</div>'}
@@ -524,7 +527,7 @@
         summary: (S.explain && S.explain.summary) || '',
         plans: R.plans.slice(0, 2).map((p) => ({ key: p.key, title: p.title, layout: p.layout, note: (S.explain && S.explain.plans[p.key]) || '' })),
       });
-      S.poll = { id: d.id, url: new URL(`static/vote.html?p=${d.id}`, document.baseURI).href, admin: d.admin };
+      S.poll = { id: d.id, url: new URL(`${ROOT}static/vote.html?p=${d.id}`, document.baseURI).href, admin: d.admin };
       S.pollData = d; pollQR = '';
       logConfirm(`휴대폰 투표방 ${d.id} 열림`);
       startPoll(); makeQR();
@@ -684,9 +687,15 @@
       ['그늘 쉼터', `${sh.length}곳`, `${s0.w}m × ${s0.h}m, 그늘막`],
       ['벤치', `${L.bench_count}개`, `쉼터당 ${per}개`],
       ['식재 구역', `${tl.length}곳`, `${t0.w}m × ${t0.h}m`],
-      ['교목', `${tl.length}주`, '식재 구역당 1주 (3D 기준 식재 시점 높이 4m)'],
+      ['교목', `${L.trees_total ?? tl.length}주`, L.trees_total != null && L.trees_total !== tl.length ? `식재 구역 ${tl.length}주 + 직접 놓은 나무 ${L.trees_total - tl.length}주` : '식재 구역당 1주 (3D 기준 식재 시점 높이 4m)'],
       ['식재 면적', `${L.planting_m2}㎡`, '식재 구역 합계'],
       ['산책로', `${walk}㎡`, `${(SITE.walkways || []).map((w) => `폭 ${Math.min(w.w, w.h)}m`).join(', ')} · 위치 고정`],
+      // 직접 배치안: 단지 종류와 그 밖의 시설
+      ...(L.kind_label ? [['단지 종류', L.kind_label, '직접 배치에서 고름']] : []),
+      ...CATALOG.items.filter((it) => (L.extra_counts || {})[it.key] && it.key !== 'tree' && it.key !== 'conifer')
+        .map((it) => [it.label, `${L.extra_counts[it.key]}${it.cat === 'tree' ? '주' : '곳'}`, `${it.w}m × ${it.h}m${it.cat === 'building' ? `, 높이 ${it.height}m` : ''}`]),
+      ...(L.extra_counts && (L.extra_counts.tree || L.extra_counts.conifer) ? [['직접 놓은 나무', `${(L.extra_counts.tree || 0) + (L.extra_counts.conifer || 0)}주`, `교목 ${L.extra_counts.tree || 0} · 침엽수 ${L.extra_counts.conifer || 0}`]] : []),
+      ...(L.built_m2 ? [['건축 면적', `${L.built_m2}㎡`, '건물 바닥 합계']] : []),
     ];
   }
   function renderReview(opts = {}) {
@@ -879,69 +888,96 @@
   }
 
   // ------------------------------------------------------------ 직접 배치 (C안)
-  const TOOLS = [['shelter', '쉼터 3×3'], ['tile', '식재 2×2'], ['erase', '빼기']];
+  // 단지 종류 → 분류(건물·나무·구조물·단지 조형물) → 항목. 쉼터·식재 구역은 엔진과 같은 항목이라 각각 구조물·나무에 둠
+  let CATALOG = { kinds: [], categories: [], items: [] };
+  const BASE_ITEMS = { shelter: { key: 'shelter', cat: 'structure', label: '그늘 쉼터', w: 3, h: 3, height: 2.6, walk: true },
+    tile: { key: 'tile', cat: 'tree', label: '식재 구역', w: 2, h: 2, height: 0.6, walk: false } };
+  const itemsFor = (kind, cat) => [...Object.values(BASE_ITEMS).filter((b) => b.cat === cat), ...CATALOG.items.filter((it) => it.cat === cat && it.kinds.includes(kind))];
+  const specOf = (key) => BASE_ITEMS[key] || CATALOG.items.find((it) => it.key === key);
   function openBuild() {
     const R = S.result, base = (R.plans.find((p) => p.key === 'C') || (S.chosen && S.chosen.key !== 'C' && S.chosen) || R.plans[0]).layout;
-    modal = { kind: 'build', tool: 'tile', msg: '', ...fromLayout(base) };
+    modal = { kind: 'build', complex: base.kind || 'apt', cat: 'tree', tool: 'tile', msg: '', ...fromLayout(base) };
     renderModal();
   }
-  const fromLayout = (L) => ({ shelters: L.shelters.map((r) => ({ x: r.x, y: r.y })), tiles: L.tiles.map((r) => ({ x: r.x, y: r.y })) });
-  const buildBody = (m) => ({ shelters: m.shelters, tiles: m.tiles,
+  const fromLayout = (L) => ({ shelters: L.shelters.map((r) => ({ x: r.x, y: r.y })), tiles: L.tiles.map((r) => ({ x: r.x, y: r.y })),
+    extras: (L.extras || []).map((e) => ({ type: e.type, x: e.x, y: e.y })) });
+  const buildBody = (m) => ({ kind: m.complex, shelters: m.shelters, tiles: m.tiles, extras: m.extras,
     request: { shelters: { value: S.req.shelters.value, priority: priOf(S.req.shelters) }, planting_m2: { value: S.req.planting_m2.value, priority: priOf(S.req.planting_m2) } } });
   // 수치 막대용 계산은 브라우저에서 바로 (정할 때는 서버 엔진이 다시 검사)
   const buildFrontier = () => (S.result && !(S.result.spread && S.result.spread.on) ? S.result.frontier : null);
   function buildStatsHTML(m) {
-    const c = window.AuraSandbox.check(SITE, buildFrontier(), buildBody(m)), L = c.plan.layout, req = S.req;
+    const c = window.AuraSandbox.check(SITE, buildFrontier(), buildBody(m), CATALOG), L = c.plan.layout, req = S.req;
     const short = (item) => c.plan.diffs.find((d) => d.item === item && d.diff < 0);
     const goal = (t, u) => (t.value != null ? `<span class="goal">요청 ${t.value}${u}·${priOf(t)}</span>` : '');
     const gap = c.engine_best_m2 == null ? '' : c.gap_m2 === 0 ? `<span class="good">쉼터 ${L.shelter_count}곳 기준 계산 최대와 같음</span>`
       : `쉼터 ${L.shelter_count}곳 기준 계산 최대 ${c.engine_best_m2}㎡ · <b class="short">${c.gap_m2}㎡</b>`;
+    const ex = CATALOG.items.filter((it) => L.extra_counts[it.key]).map((it) => `${it.label} ${L.extra_counts[it.key]}`).join(' · ');
     return `<div class="bstat"><span class="k">그늘 쉼터</span><b class="${short('쉼터') ? 'short' : ''}">${L.shelter_count}곳</b>${goal(req.shelters, '곳')}</div>
       <div class="bstat"><span class="k">식재 면적</span><b class="${short('식재') ? 'short' : ''}">${L.planting_m2}㎡</b>${goal(req.planting_m2, '㎡')}</div>
-      <div class="bstat"><span class="k">벤치</span><b>${L.bench_count}개</b></div>
-      <div class="bstat"><span class="k">교목</span><b>${L.tile_count}주</b></div>
-      <div class="bline">${gap}${c.problems.length ? ` · <b class="short">규칙 위반 ${c.problems.length}건</b>` : ''}</div>`;
+      <div class="bstat"><span class="k">교목</span><b>${L.trees_total}주</b></div>
+      <div class="bstat"><span class="k">건축 면적</span><b>${L.built_m2}㎡</b></div>
+      <div class="bline">${gap}${c.problems.length ? ` · <b class="short">규칙 위반 ${c.problems.length}건</b>` : ''}${ex ? `<br>${esc(ex)}` : ''}</div>`;
   }
-  function buildLayout(m) { return window.AuraSandbox.check(SITE, null, buildBody(m)).plan.layout; }
+  function buildLayout(m) { return window.AuraSandbox.check(SITE, null, buildBody(m), CATALOG).plan.layout; }
   function buildRefresh() {
     const m = modal; if (!m || m.kind !== 'build') return;
     const st = document.getElementById('buildStats'); if (st) st.innerHTML = buildStatsHTML(m);
-    const msg = document.getElementById('buildMsg'); if (msg) { msg.textContent = m.msg || TIP[m.tool]; msg.classList.toggle('warn', !!m.bad); }
+    const msg = document.getElementById('buildMsg'); if (msg) { msg.textContent = m.msg || tipOf(m.tool); msg.classList.toggle('warn', !!m.bad); }
     if (viewer) viewer.update(buildLayout(m));
   }
-  const TIP = { shelter: '산책로에 붙은 칸을 누르면 쉼터(3m×3m, 벤치 2개)를 놓음', tile: '빈 칸을 누르면 식재 구역(2m×2m, 교목 1주)을 놓음', erase: '쉼터나 식재 구역을 누르면 뺌' };
+  function tipOf(tool) {
+    if (tool === 'erase') return '놓인 시설을 누르면 뺌';
+    const it = specOf(tool); if (!it) return '';
+    const extra = tool === 'shelter' ? ', 벤치 2개' : tool === 'tile' ? ', 교목 1주 · 식재 면적에 포함' : '';
+    return `${it.label} ${it.w}m×${it.h}m${extra}. ${it.walk ? '산책로에 붙은 칸' : '빈 칸'}을 누르면 놓음`;
+  }
   function buildSpot(m, pt) {
     if (!pt || m.tool === 'erase') return null;
-    const w = m.tool === 'shelter' ? SITE.shelter.w : SITE.planting.w, h = m.tool === 'shelter' ? SITE.shelter.h : SITE.planting.h;
-    const x = Math.round(pt.x - w / 2), y = Math.round(pt.y - h / 2);
-    return { kind: m.tool, ...window.AuraSandbox.canPlace(SITE, m, m.tool, x, y) };
+    const it = specOf(m.tool); if (!it) return null;
+    const x = Math.round(pt.x - it.w / 2), y = Math.round(pt.y - it.h / 2);
+    return { kind: m.tool, height: it.height, ...window.AuraSandbox.canPlace(SITE, m, m.tool, x, y, CATALOG) };
   }
   function buildTap(pt) {
     const m = modal; if (!m || m.kind !== 'build') return;
     if (!pt) { m.msg = '부지 밖을 누름'; m.bad = true; buildRefresh(); return; }
-    const hit = window.AuraSandbox.itemAt(SITE, m, Math.floor(pt.x), Math.floor(pt.y));
+    const hit = window.AuraSandbox.itemAt(SITE, m, Math.floor(pt.x), Math.floor(pt.y), CATALOG);
     if (m.tool === 'erase') {
-      if (hit) { m[hit.kind === 'shelter' ? 'shelters' : 'tiles'].splice(hit.i, 1); m.msg = hit.kind === 'shelter' ? '쉼터를 뺌' : '식재 구역을 뺌'; m.bad = false; }
+      if (hit) {
+        const list = hit.kind === 'shelter' ? m.shelters : hit.kind === 'tile' ? m.tiles : m.extras;
+        const name = hit.kind === 'extra' ? specOf(list[hit.i].type).label : hit.kind === 'shelter' ? '쉼터' : '식재 구역';
+        list.splice(hit.i, 1); m.msg = `뺌: ${name}`; m.bad = false;
+      }
     } else if (hit) { m.msg = '이미 놓인 자리. 빼려면 "빼기"를 고름'; m.bad = true; }
     else {
       const g = buildSpot(m, pt);
-      if (g.ok) { (g.kind === 'shelter' ? m.shelters : m.tiles).push({ x: g.rect.x, y: g.rect.y }); m.msg = ''; m.bad = false; }
-      else { m.msg = g.reason; m.bad = true; }
+      if (g.ok) {
+        if (g.kind === 'shelter') m.shelters.push({ x: g.rect.x, y: g.rect.y });
+        else if (g.kind === 'tile') m.tiles.push({ x: g.rect.x, y: g.rect.y });
+        else m.extras.push({ type: g.kind, x: g.rect.x, y: g.rect.y });
+        m.msg = ''; m.bad = false;
+      } else { m.msg = g.reason; m.bad = true; }
     }
     if (viewer) viewer.setGhost(null);
     buildRefresh();
   }
+  function buildToolsHTML(m) {
+    const items = itemsFor(m.complex, m.cat);
+    return `<div class="cats" role="tablist" aria-label="분류">${CATALOG.categories.map((c) => `<button role="tab" data-action="build-cat" data-cat="${c.key}" aria-selected="${m.tool !== 'erase' && m.cat === c.key}">${esc(c.label)}</button>`).join('')}
+        <button role="tab" data-action="build-tool" data-tool="erase" class="erase" aria-selected="${m.tool === 'erase'}">빼기</button></div>
+      <div class="items" role="group" aria-label="항목">${items.map((it) => `<button data-action="build-tool" data-tool="${it.key}" aria-pressed="${m.tool === it.key}"><b>${esc(it.label)}</b><small>${it.w}×${it.h}m</small></button>`).join('')}</div>`;
+  }
   function renderBuild(root) {
     const m = modal;
     root.innerHTML = `<div class="modal viewer-modal" role="dialog" aria-modal="true" aria-labelledby="bt"><div class="viewer build">
-      <div class="viewer-head"><div><h2 id="bt">직접 배치</h2><p class="small muted">수치는 놓을 때마다 바로 계산 · 규칙은 배치 엔진과 같음</p></div>
+      <div class="viewer-head"><div><h2 id="bt">직접 배치</h2><p class="small muted">단지 종류를 고르고 시설을 놓으면 수치가 바로 바뀜 · 규칙은 배치 엔진과 같음</p></div>
         <button class="btn sm" data-action="modal-close">닫기</button></div>
+      <div class="kinds" role="group" aria-label="단지 종류">${CATALOG.kinds.map((k) => `<button data-action="build-kind" data-k="${k.key}" aria-pressed="${m.complex === k.key}"><b>${esc(k.label)}</b><small>${esc(k.desc)}</small></button>`).join('')}</div>
       <div class="build-stats" id="buildStats">${buildStatsHTML(m)}</div>
       <div class="viewer-canvas" id="v3d"><p class="viewer-msg">3D 부지 불러오는 중…</p></div>
       <div class="viewer-foot build-foot">
-        <span class="seg tools" role="group" aria-label="놓을 것">${TOOLS.map(([k, t]) => `<button data-action="build-tool" data-tool="${k}" aria-pressed="${m.tool === k}">${t}</button>`).join('')}</span>
+        <div class="palette" id="buildTools">${buildToolsHTML(m)}</div>
+        <p class="build-msg" id="buildMsg">${esc(tipOf(m.tool))}</p>
         <span class="build-load"><button class="btn sm" data-action="build-load" data-key="A">A안</button><button class="btn sm" data-action="build-load" data-key="B">B안</button><button class="btn sm" data-action="build-clear">비우기</button></span>
-        <p class="build-msg" id="buildMsg">${esc(TIP[m.tool])}</p>
         <button class="btn primary" data-action="build-done">이 배치로 정하기</button>
       </div>
     </div></div>`;
@@ -949,10 +985,23 @@
     load3D().then((mod) => {
       if (modal !== m) return;
       box.innerHTML = '';
-      viewer = mod.mount(box, { layout: buildLayout(m), site: SITE, build: true,
+      viewer = mod.mount(box, { layout: buildLayout(m), site: SITE, build: true, catalog: CATALOG,
         onHover: (pt) => { if (viewer && modal === m) viewer.setGhost(buildSpot(m, pt)); },
         onTap: buildTap });
     }).catch(() => { box.innerHTML = '<p class="viewer-msg">이 기기에서는 3D를 열 수 없어요. 인터넷 연결을 확인해 주세요.</p>'; });
+  }
+  function buildSetKind(k) {
+    const m = modal; if (!m || m.complex === k) return;
+    const before = m.extras.length;
+    m.complex = k;
+    m.extras = m.extras.filter((e) => { const it = specOf(e.type); return it && it.kinds.includes(k); });
+    const gone = before - m.extras.length, label = (CATALOG.kinds.find((x) => x.key === k) || {}).label;
+    if (!itemsFor(k, m.cat).some((it) => it.key === m.tool) && m.tool !== 'erase') { m.cat = 'tree'; m.tool = 'tile'; }
+    m.msg = gone ? `단지 종류: ${label} · 쓰지 않는 시설 ${gone}개를 뺌` : `단지 종류: ${label}`; m.bad = false;
+    document.querySelectorAll('.kinds button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.k === k)));
+    document.getElementById('buildTools').innerHTML = buildToolsHTML(m);
+    if (viewer) viewer.setKind(k);
+    buildRefresh();
   }
   async function buildDone() {
     const m = modal;
@@ -1067,10 +1116,16 @@
       case 'view3d': open3D(el.dataset.src, el.dataset.key); break;
       case 'build-open': openBuild(); break;
       case 'build-tool': modal.tool = el.dataset.tool; modal.msg = ''; modal.bad = false;
-        el.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
+        document.getElementById('buildTools').innerHTML = buildToolsHTML(modal);
         if (viewer) viewer.setGhost(null); buildRefresh(); break;
-      case 'build-load': { const p = S.result.plans.find((x) => x.key === el.dataset.key); if (p) Object.assign(modal, fromLayout(p.layout), { msg: `${p.key}안 배치를 불러옴`, bad: false }); buildRefresh(); break; }
-      case 'build-clear': Object.assign(modal, { shelters: [], tiles: [], msg: '모두 비움', bad: false }); buildRefresh(); break;
+      case 'build-cat': { const m = modal; m.cat = el.dataset.cat; const first = itemsFor(m.complex, m.cat)[0]; if (first) m.tool = first.key; m.msg = ''; m.bad = false;
+        document.getElementById('buildTools').innerHTML = buildToolsHTML(m); if (viewer) viewer.setGhost(null); buildRefresh(); break; }
+      case 'build-kind': buildSetKind(el.dataset.k); break;
+      case 'build-load': { const p = S.result.plans.find((x) => x.key === el.dataset.key); if (p) Object.assign(modal, fromLayout(p.layout), { extras: modal.extras, msg: `${p.key}안의 쉼터·식재 구역을 불러옴 (다른 시설은 그대로)`, bad: false });
+        const keep = modal.extras.length; modal.extras = modal.extras.filter((e) => { const it = specOf(e.type); return window.AuraSandbox.canPlace(SITE, { shelters: modal.shelters, tiles: modal.tiles, extras: [] }, e.type, e.x, e.y, CATALOG).ok || !it; });
+        if (keep !== modal.extras.length) modal.msg += ` · 겹친 시설 ${keep - modal.extras.length}개 뺌`;
+        buildRefresh(); break; }
+      case 'build-clear': Object.assign(modal, { shelters: [], tiles: [], extras: [], msg: '모두 비움', bad: false }); buildRefresh(); break;
       case 'build-done': buildDone(); break;
       case 'view': {
         if (viewer) viewer.setView(el.dataset.view);
@@ -1196,7 +1251,7 @@
 
   async function boot() {
     try { return await api('/api/status'); } catch (e) {
-      const res = await fetch('static/engine-data.json');
+      const res = await fetch(`${ROOT}static/engine-data.json`);
       if (!res.ok || !window.AuraLocal) throw e;
       window.AuraLocal.init(await res.json());
       LOCAL = true;
@@ -1204,7 +1259,7 @@
     }
   }
   boot().then((st) => {
-    SITE = st.site; STATUSES = st.statuses; render();
+    SITE = st.site; STATUSES = st.statuses; if (st.catalog) CATALOG = st.catalog; render();
     if (S.poll) { startPoll(); makeQR(); }
     if (location.hash === '#demo' || location.hash === '#demo-review') runDemo(location.hash === '#demo-review');
   })

@@ -1,0 +1,818 @@
+/* 같은공간 · 도면 엔진 (브라우저와 Node에서 같이 씀)
+ *
+ * 1. DXF(ASCII, R12~R2018) 읽기 → 레이어 분류 → 조경 객체 모델 (단위 m)
+ * 2. 현장 변경(이동·추가·삭제·장애물) 적용
+ * 3. 충돌 탐지: 원 설계에 있던 충돌과 현장 변경으로 생긴 충돌을 나눠 표시
+ * 4. 기준 검토: 조경면적, 식재 수량, 상록 비율, 보행 유효폭, 이격 거리
+ * 5. 내보내기: 원본 DXF를 그대로 두고 바뀐 객체만 고친 수정 도면, 준공도면
+ *
+ * 수치는 모두 이 파일의 계산으로만 냄. 기준값은 GUIDE에 모아 둠 (근거와 확인 수준 같이 표시).
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.AuraCad = api;
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  // ------------------------------------------------------------ 기준값
+  const GUIDE = {
+    landscapeRatio: { value: 0.15, label: '조경면적 비율', unit: '%', basis: '건축법 제42조·시행령 제27조, 지자체 건축조례 (대지·연면적 규모에 따라 다름)', level: '프로젝트별 확인' },
+    treePerM2: { value: 0.2, label: '교목 수량', unit: '주/㎡', basis: '조경기준(국토교통부 고시) 식재수량: 조경면적 ㎡당 교목', level: '원문 확인 필요' },
+    shrubPerM2: { value: 1.0, label: '관목 수량', unit: '주/㎡', basis: '조경기준(국토교통부 고시) 식재수량: 조경면적 ㎡당 관목', level: '원문 확인 필요' },
+    evergreenRatio: { value: 0.2, label: '상록 교목 비율', unit: '%', basis: '조경기준 수종 비율', level: '원문 확인 필요' },
+    walkWidth: { value: 1.2, label: '보행 유효폭', unit: 'm', basis: '장애인·노인·임산부 등의 편의증진 보장에 관한 법률 시행규칙 별표 1 (접근로 유효폭 1.2m 이상)', level: '법령 원문 확인' },
+    buildingClear: { value: 2.0, label: '교목-건물 이격', unit: 'm', basis: '사내 설계 가이드 예시값', level: '사내 기준' },
+    utilityClear: { value: 1.5, label: '교목-매설물 이격', unit: 'm', basis: '사내 시공 가이드 예시값 (매설물 보호)', level: '사내 기준' },
+    treeSpacing: { value: 1.5, label: '교목 간격', unit: 'm', basis: '사내 설계 가이드 예시값', level: '사내 기준' },
+    shrubDensity: { value: 3, label: '관목군 식재 밀도', unit: '주/㎡', basis: '관목군 면적으로 수량을 셀 때 쓰는 값', level: '도면 표기 우선' },
+  };
+
+  // ------------------------------------------------------------ 객체 종류
+  // ui: 현장 변경 팔레트 분류 (건물·나무·구조물·단지 조형물·장애물), kinds: 이 단지 종류에서 쓰는 항목
+  const ALL = ['apt', 'mall', 'villa'];
+  const TYPES = {
+    tree: { cat: 'tree', ui: 'tree', label: '낙엽교목', r: 1.5, h: 5, kinds: ALL },
+    conifer: { cat: 'tree', ui: 'tree', label: '상록교목', r: 1.2, h: 5, evergreen: true, kinds: ALL },
+    shrub: { cat: 'shrub', ui: 'tree', label: '관목', r: 0.5, h: 1, kinds: ALL },
+    community: { cat: 'facility', ui: 'building', label: '커뮤니티 센터', w: 8, d: 6, h: 4.2, kinds: ['apt'] },
+    office: { cat: 'facility', ui: 'building', label: '관리동', w: 6, d: 4, h: 3.5, kinds: ['apt', 'mall'] },
+    guard: { cat: 'facility', ui: 'building', label: '경비실', w: 2.5, d: 2.5, h: 3, kinds: ['apt'] },
+    kiosk: { cat: 'facility', ui: 'building', label: '카페 키오스크', w: 2.4, d: 2.4, h: 3, kinds: ['mall'] },
+    annex: { cat: 'facility', ui: 'building', label: '별채', w: 4, d: 4, h: 3.8, kinds: ['villa'] },
+    shed: { cat: 'facility', ui: 'building', label: '창고', w: 2, d: 2, h: 2.6, kinds: ['villa'] },
+    shelter: { cat: 'facility', ui: 'structure', label: '파고라', w: 3, d: 3, h: 2.8, kinds: ALL },
+    bench: { cat: 'facility', ui: 'structure', label: '벤치', w: 1.8, d: 0.6, h: 0.5, kinds: ALL },
+    play: { cat: 'facility', ui: 'structure', label: '놀이시설', w: 5, d: 4, h: 3, kinds: ['apt', 'villa'] },
+    fitness: { cat: 'facility', ui: 'structure', label: '운동기구', w: 2, d: 2, h: 2.2, kinds: ['apt'] },
+    fountain: { cat: 'facility', ui: 'structure', label: '분수', w: 3, d: 3, h: 1.2, kinds: ['apt', 'mall'] },
+    deck: { cat: 'facility', ui: 'structure', label: '데크', w: 3, d: 2, h: 0.3, kinds: ['mall', 'villa'] },
+    sculpture: { cat: 'facility', ui: 'art', label: '단지 조형물', w: 1.2, d: 1.2, h: 2.6, kinds: ALL },
+    clock: { cat: 'facility', ui: 'art', label: '시계탑', w: 1, d: 1, h: 3.6, kinds: ['apt', 'mall'] },
+    lamp: { cat: 'facility', ui: 'art', label: '보안등', w: 0.4, d: 0.4, h: 3.5, kinds: ALL },
+    facility: { cat: 'facility', ui: null, label: '시설물', w: 1.5, d: 1.5, h: 1.5, kinds: [] },
+    manhole: { cat: 'obstacle', ui: 'obstacle', label: '맨홀', r: 0.45, kinds: ALL },
+    utility: { cat: 'obstacle', ui: 'obstacle', label: '매설관', r: 0.3, kinds: ALL },
+    rock: { cat: 'obstacle', ui: 'obstacle', label: '암반·지장물', r: 1.0, kinds: ALL },
+  };
+  const KINDS = [{ key: 'apt', label: '아파트 단지' }, { key: 'mall', label: '상가 단지' }, { key: 'villa', label: '별장·주택 정원' }];
+  const UI_CATS = [{ key: 'building', label: '건물' }, { key: 'tree', label: '나무' }, { key: 'structure', label: '구조물' }, { key: 'art', label: '단지 조형물' }, { key: 'obstacle', label: '현장 장애물' }];
+  const PREFIX = { tree: 'T', shrub: 'U', facility: 'F', obstacle: 'O' };
+
+  const BLOCK_RULES = [
+    ['conifer', /소나무|해송|잣나무|주목|측백|향나무|전나무|구상|편백|PINE|CONIFER|상록/i],
+    ['tree', /느티|벚|단풍|이팝|산수유|목련|은행|메타|자작|팽나무|층층|TREE|교목|수목/i],
+    ['shrub', /관목|SHRUB|회양|철쭉|영산홍|사철|조릿대|화살|산철/i],
+    ['shelter', /파고라|퍼걸러|PERGOLA|정자|쉼터|SHELTER|그늘막/i],
+    ['bench', /벤치|BENCH|의자|SEAT/i],
+    ['lamp', /조명|보안등|정원등|가로등|볼라드|LAMP|LIGHT/i],
+    ['play', /놀이|PLAY/i],
+    ['fitness', /운동|FITNESS/i],
+    ['fountain', /분수|FOUNT|수경/i],
+    ['sculpture', /조형|SCULP|상징/i],
+    ['clock', /시계/i],
+    ['deck', /데크|DECK/i],
+    ['community', /커뮤니티|COMMUNITY|주민공동/i],
+    ['guard', /경비/i],
+    ['office', /관리동|관리사무/i],
+    ['manhole', /맨홀|MANHOLE|MH\b|우수|오수|배수|집수/i],
+    ['utility', /가스|GAS|배관|매설|전력|통신|UTIL|PIPE/i],
+    ['rock', /암반|바위|ROCK/i],
+  ];
+  const LAYER_RULES = [
+    ['obstacle', /^U-|UTIL|맨홀|MANHOLE|매설|장애|OBST|지장물/i],
+    ['boundary', /경계|BOUND|^SITE$|대지|PROP/i],
+    ['building', /건물|건축|BLDG|BUILD|^A-|주동/i],
+    ['shrubmass', /관목군|생울|HEDGE|SHRUB/i],
+    ['tree', /교목|TREE|수목/i],
+    ['planting', /식재지|식재|PLANT|잔디|LAWN|화단|GREEN|녹지/i],
+    ['paving', /포장|PAVE|보도|산책|PATH|WALK|광장|PLAZA/i],
+    ['facility', /시설|FURN|놀이|PLAY|벤치|조명/i],
+    ['text', /문자|TEXT|ANNO|치수|DIM|TITLE/i],
+  ];
+  const LAYER_CLASSES = { boundary: '대지 경계', building: '건물', paving: '포장', planting: '식재지', shrubmass: '관목군', tree: '수목', facility: '시설물', obstacle: '매설물·장애물', text: '문자', other: '기타 (3D 제외)' };
+
+  const classifyLayer = (name) => { for (const [k, re] of LAYER_RULES) if (re.test(name)) return k; return 'other'; };
+  const blockType = (name, layerCls) => {
+    for (const [k, re] of BLOCK_RULES) if (re.test(name)) return k;
+    if (layerCls === 'tree') return 'tree';
+    if (layerCls === 'obstacle') return 'manhole';
+    if (layerCls === 'facility') return 'facility';
+    if (layerCls === 'shrubmass') return 'shrub';
+    return null;
+  };
+
+  // ------------------------------------------------------------ 글자 인코딩
+  function decode(input) {
+    if (typeof input === 'string') return { text: input.replace(/^﻿/, ''), enc: 'utf-8' };  // 저장해 둔 글은 load(text, { enc })로 원래 인코딩 지정
+    const buf = input instanceof Uint8Array ? input : new Uint8Array(input);
+    const head = new TextDecoder('latin1').decode(buf.subarray(0, Math.min(buf.length, 40000)));
+    const ver = (head.match(/\$ACADVER\s*\r?\n\s*1\s*\r?\n\s*(AC\d+)/) || [])[1] || '';
+    const cp = (head.match(/\$DWGCODEPAGE\s*\r?\n\s*3\s*\r?\n\s*(\S+)/) || [])[1] || '';
+    let enc = 'utf-8';
+    if (!(ver && ver >= 'AC1021')) {
+      let utf8 = true;
+      try { new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { utf8 = false; }
+      if (/949|KOR|HANG/i.test(cp)) enc = 'euc-kr';
+      else if (!utf8) enc = /1252/.test(cp) ? 'windows-1252' : 'euc-kr';
+    }
+    const text = new TextDecoder(enc).decode(buf).replace(/^﻿/, '');
+    return { text, enc };
+  }
+  let CP949 = null;
+  function encode(text, enc) {
+    if (enc !== 'euc-kr') return new TextEncoder().encode(text);
+    if (!CP949) {
+      // 2바이트 코드마다 줄바꿈을 붙여 한 번에 풀고, 한 글자로 풀린 것만 역방향 표에 넣음
+      CP949 = new Map();
+      const bytes = [], keys = [];
+      for (let a = 0x81; a <= 0xfe; a++) for (let b = 0x41; b <= 0xfe; b++) {
+        if ((b > 0x5a && b < 0x61) || (b > 0x7a && b < 0x81)) continue;
+        bytes.push(a, b, 0x0a); keys.push([a, b]);
+      }
+      const parts = new TextDecoder('euc-kr').decode(new Uint8Array(bytes)).split('\n');
+      keys.forEach((k, i) => { const ch = parts[i]; if (ch && ch.length === 1 && ch !== '�' && !CP949.has(ch)) CP949.set(ch, k); });
+    }
+    const out = [];
+    for (const ch of text) {
+      const c = ch.codePointAt(0);
+      if (c < 0x80) out.push(c);
+      else { const m = CP949.get(ch); if (m) out.push(m[0], m[1]); else out.push(0x3f); }
+    }
+    return new Uint8Array(out);
+  }
+  const unescapeText = (s) => s.replace(/\\U\+([0-9A-Fa-f]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+
+  // ------------------------------------------------------------ DXF 읽기
+  function readDoc(input) {
+    const { text, enc } = decode(input);
+    const lines = text.split(/\r?\n/);
+    if (lines.length && lines[lines.length - 1] === '') lines.pop();
+    const P = [];
+    for (let i = 0; i + 1 < lines.length; i += 2) {
+      const c = parseInt(lines[i].trim(), 10);
+      if (Number.isNaN(c)) throw new Error(`DXF 형식이 아님 (${i + 1}번째 줄)`);
+      P.push({ c, v: lines[i + 1], li: i });
+    }
+    const doc = { lines, P, enc, header: {}, layers: [], blocks: {}, entities: [], sections: {} };
+    let sec = null;
+    for (let i = 0; i < P.length; i++) {
+      const p = P[i];
+      if (p.c === 0 && p.v.trim() === 'SECTION') { sec = P[i + 1].v.trim(); doc.sections[sec] = { start: i }; i++; continue; }
+      if (p.c === 0 && p.v.trim() === 'ENDSEC') { if (sec) doc.sections[sec].end = i; sec = null; continue; }
+      if (sec === 'HEADER' && p.c === 9) {
+        const key = p.v.trim(), vals = {};
+        let j = i + 1;
+        for (; j < P.length && P[j].c !== 9 && P[j].c !== 0; j++) vals[P[j].c] = P[j].v.trim();
+        doc.header[key] = { vals, idx: i };
+        i = j - 1;
+      }
+    }
+    // 레이어 표
+    const T = doc.sections.TABLES;
+    if (T) {
+      let inLayer = false;
+      for (let i = T.start; i < T.end; i++) {
+        const p = P[i];
+        if (p.c === 0 && p.v.trim() === 'TABLE') { inLayer = P[i + 1].c === 2 && P[i + 1].v.trim() === 'LAYER'; if (inLayer) doc.layerTable = { start: i }; continue; }
+        if (inLayer && p.c === 0 && p.v.trim() === 'ENDTAB') { doc.layerTable.end = i; inLayer = false; continue; }
+        if (inLayer && p.c === 0 && p.v.trim() === 'LAYER') {
+          let j = i + 1, name = null;
+          for (; j < P.length && P[j].c !== 0; j++) if (P[j].c === 2) name = unescapeText(P[j].v.trim());
+          doc.layers.push({ name, start: i, end: j });
+          i = j - 1;
+        }
+      }
+    }
+    // 블록: 이름 → 기준점·도형 범위
+    const B = doc.sections.BLOCKS;
+    if (B) {
+      let cur = null;
+      for (let i = B.start; i < B.end; i++) {
+        const p = P[i];
+        if (p.c !== 0) continue;
+        const t = p.v.trim();
+        if (t === 'BLOCK') {
+          const e = readEntity(P, i);
+          cur = { name: unescapeText(e.str(2) || ''), bx: e.num(10), by: e.num(20), ext: null };
+          i = e.end - 1;
+        } else if (t === 'ENDBLK') { if (cur) doc.blocks[cur.name] = cur; cur = null; }
+        else if (cur) { const e = readEntity(P, i); extend(cur, e); i = e.end - 1; }
+      }
+    }
+    const E = doc.sections.ENTITIES;
+    if (E) {
+      for (let i = E.start + 2; i < E.end; i++) {
+        if (P[i].c !== 0) continue;
+        const e = readEntity(P, i);
+        doc.entities.push(e);
+        i = e.end - 1;
+      }
+    }
+    return doc;
+  }
+  // 엔티티 하나: POLYLINE·속성 있는 INSERT는 SEQEND까지
+  function readEntity(P, i) {
+    const type = P[i].v.trim();
+    let j = i + 1;
+    while (j < P.length && P[j].c !== 0) j++;
+    const main = { start: i, end: j };
+    const verts = [];
+    let end = j;
+    const complex = type === 'POLYLINE' || (type === 'INSERT' && P.slice(i, j).some((p) => p.c === 66 && p.v.trim() === '1'));
+    if (complex) {
+      let k = j;
+      while (k < P.length && !(P[k].c === 0 && P[k].v.trim() === 'SEQEND')) {
+        if (P[k].c === 0 && P[k].v.trim() === 'VERTEX') {
+          let x = 0, y = 0, m = k + 1;
+          for (; m < P.length && P[m].c !== 0; m++) { if (P[m].c === 10) x = +P[m].v; if (P[m].c === 20) y = +P[m].v; }
+          verts.push([x, y]); k = m;
+        } else k++;
+      }
+      k++;
+      while (k < P.length && P[k].c !== 0) k++;
+      end = k;
+    }
+    const codes = P.slice(i + 1, j);
+    const first = (c) => { const p = codes.find((q) => q.c === c); return p ? p.v : null; };
+    const e = {
+      type, start: i, end, mainEnd: j, codes,
+      str: (c) => { const v = first(c); return v == null ? null : v.trim(); },
+      num: (c, d = 0) => { const v = first(c); return v == null ? d : +v; },
+      all: (c) => codes.filter((q) => q.c === c).map((q) => +q.v),
+    };
+    e.layer = unescapeText(e.str(8) || '0');
+    e.handle = e.str(5);
+    if (type === 'LWPOLYLINE') {
+      const xs = e.all(10), ys = e.all(20);
+      e.pts = xs.map((x, k) => [x, ys[k]]);
+      e.closed = (e.num(70) & 1) === 1;
+    } else if (type === 'POLYLINE') { e.pts = verts; e.closed = (e.num(70) & 1) === 1; }
+    return e;
+  }
+  function extend(b, e) {
+    const add = (x, y) => {
+      x -= b.bx; y -= b.by;
+      if (!b.ext) b.ext = [x, y, x, y];
+      else { b.ext[0] = Math.min(b.ext[0], x); b.ext[1] = Math.min(b.ext[1], y); b.ext[2] = Math.max(b.ext[2], x); b.ext[3] = Math.max(b.ext[3], y); }
+    };
+    if (e.type === 'CIRCLE' || e.type === 'ARC') { const r = e.num(40); add(e.num(10) - r, e.num(20) - r); add(e.num(10) + r, e.num(20) + r); }
+    else if (e.type === 'LINE') { add(e.num(10), e.num(20)); add(e.num(11), e.num(21)); }
+    else if (e.pts) e.pts.forEach(([x, y]) => add(x, y));
+  }
+
+  // ------------------------------------------------------------ 기하
+  const area = (pts) => Math.abs(pts.reduce((a, [x, y], i) => { const [x2, y2] = pts[(i + 1) % pts.length]; return a + x * y2 - x2 * y; }, 0)) / 2;
+  const perimeter = (pts) => pts.reduce((a, [x, y], i) => { const [x2, y2] = pts[(i + 1) % pts.length]; return a + Math.hypot(x2 - x, y2 - y); }, 0);
+  function inPoly([x, y], pts) {
+    let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, yi] = pts[i], [xj, yj] = pts[j];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  }
+  function segDist([px, py], [ax, ay], [bx, by]) {
+    const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+    const t = L ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L)) : 0;
+    return Math.hypot(px - ax - t * dx, py - ay - t * dy);
+  }
+  const edgeDist = (p, pts, closed = true) => {
+    let d = Infinity;
+    const n = closed ? pts.length : pts.length - 1;
+    for (let i = 0; i < n; i++) d = Math.min(d, segDist(p, pts[i], pts[(i + 1) % pts.length]));
+    return d;
+  };
+  // 띠 모양 다각형의 폭: 같은 넓이·둘레의 직사각형 짧은 변
+  const stripWidth = (pts) => {
+    if (pts.length === 4) {
+      const s = pts.map((p, i) => Math.hypot(pts[(i + 1) % 4][0] - p[0], pts[(i + 1) % 4][1] - p[1]));
+      return Math.min(...s);
+    }
+    const A = area(pts), Pm = perimeter(pts), q = Pm * Pm / 4 - 4 * A;
+    return q > 0 ? (Pm / 2 - Math.sqrt(q)) / 2 : Math.sqrt(A);
+  };
+  const r2 = (v) => Math.round(v * 100) / 100;
+  const r1 = (v) => Math.round(v * 10) / 10;
+
+  // 객체 바닥 모양: 둥근 것(r) 또는 회전 직사각형(w·d·rot)
+  function corners(o) {
+    const c = Math.cos((o.rot || 0) * Math.PI / 180), s = Math.sin((o.rot || 0) * Math.PI / 180);
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [o.x + (a * o.w / 2) * c - (b * o.d / 2) * s, o.y + (a * o.w / 2) * s + (b * o.d / 2) * c]);
+  }
+  const isRound = (o) => o.cat === 'tree' || o.cat === 'shrub' || (o.cat === 'obstacle' && !o.pts);
+  // 점과 객체 바닥 사이 거리 (안쪽이면 0)
+  function distTo(p, o) {
+    if (o.pts) return edgeDist(p, o.pts, false);
+    if (isRound(o)) return Math.max(0, Math.hypot(p[0] - o.x, p[1] - o.y) - (o.cat === 'obstacle' ? o.r : 0));
+    const cs = corners(o);
+    return inPoly(p, cs) ? 0 : edgeDist(p, cs);
+  }
+  function rectsOverlap(a, b) {
+    const A = corners(a), B = corners(b);
+    for (const poly of [A, B]) {
+      for (let i = 0; i < 4; i++) {
+        const [x1, y1] = poly[i], [x2, y2] = poly[(i + 1) % 4], nx = y2 - y1, ny = x1 - x2;
+        const pa = A.map(([x, y]) => x * nx + y * ny), pb = B.map(([x, y]) => x * nx + y * ny);
+        if (Math.max(...pa) <= Math.min(...pb) + 1e-6 || Math.max(...pb) <= Math.min(...pa) + 1e-6) return false;
+      }
+    }
+    return true;
+  }
+
+  // ------------------------------------------------------------ 모델
+  const UNIT = { 1: 0.0254, 2: 0.3048, 4: 0.001, 5: 0.01, 6: 1 };
+  function buildModel(doc, opts = {}) {
+    const units = +(doc.header.$INSUNITS ? doc.header.$INSUNITS.vals[70] : 0);
+    const layerNames = new Set(doc.layers.map((l) => l.name));
+    doc.entities.forEach((e) => layerNames.add(e.layer));
+    const map = { ...Object.fromEntries([...layerNames].map((n) => [n, classifyLayer(n)])), ...(opts.layerMap || {}) };
+    // 단위: 헤더, 없으면 크기로 추정 (100m 넘으면 mm)
+    let scale = UNIT[units];
+    if (!scale) {
+      let mx = 0;
+      doc.entities.forEach((e) => { if (e.pts) e.pts.forEach(([x, y]) => { mx = Math.max(mx, Math.abs(x), Math.abs(y)); }); else mx = Math.max(mx, Math.abs(e.num(10)), Math.abs(e.num(20))); });
+      scale = mx > 2000 ? 0.001 : 1;
+    }
+    const S = (v) => v * scale;
+    const model = { units: scale === 0.001 ? 'mm' : scale === 1 ? 'm' : `x${scale}`, scale, layerMap: map, areas: [], lines: [], objects: [], texts: [], layers: [] };
+    const counts = {};
+    const seq = { tree: 0, shrub: 0, facility: 0, obstacle: 0 };
+    doc.entities.forEach((e, ei) => {
+      const cls = map[e.layer] || 'other';
+      counts[e.layer] = (counts[e.layer] || 0) + 1;
+      if (e.pts && e.pts.length >= 2) {
+        const pts = e.pts.map(([x, y]) => [S(x), S(y)]);
+        if (e.closed && pts.length >= 3 && ['boundary', 'building', 'paving', 'planting', 'shrubmass', 'facility'].includes(cls)) model.areas.push({ cls, layer: e.layer, pts, ent: ei, area: area(pts) });
+        else if (cls === 'obstacle') model.objects.push(mk('utility', { x: pts[0][0], y: pts[0][1], pts, ent: ei, layer: e.layer }));
+        else if (cls !== 'text') model.lines.push({ cls, layer: e.layer, pts, closed: !!e.closed });
+        return;
+      }
+      if (e.type === 'LINE' && cls !== 'text') { model.lines.push({ cls, layer: e.layer, pts: [[S(e.num(10)), S(e.num(20))], [S(e.num(11)), S(e.num(21))]] }); return; }
+      if (e.type === 'TEXT' || e.type === 'MTEXT') {
+        const s = unescapeText(e.str(1) || '').replace(/\\P/g, ' ').replace(/\{\\[^;]*;|\}/g, '');
+        if (s) model.texts.push({ x: S(e.num(10)), y: S(e.num(20)), h: S(e.num(40, 1)), s, layer: e.layer });
+        return;
+      }
+      if (e.type === 'CIRCLE' && ['tree', 'shrubmass', 'obstacle', 'facility'].includes(cls)) {
+        const type = cls === 'tree' ? 'tree' : cls === 'shrubmass' ? 'shrub' : cls === 'obstacle' ? 'manhole' : 'facility';
+        const r = S(e.num(40));
+        model.objects.push(mk(type, { x: S(e.num(10)), y: S(e.num(20)), r, w: 2 * r, d: 2 * r, ent: ei, layer: e.layer }));
+        return;
+      }
+      if (e.type === 'INSERT') {
+        const name = unescapeText(e.str(2) || '');
+        const type = blockType(name, cls);
+        if (!type) return;
+        const b = doc.blocks[name], sx = Math.abs(e.num(41, 1)), sy = Math.abs(e.num(42, 1));
+        const ext = b && b.ext ? [S((b.ext[2] - b.ext[0]) * sx), S((b.ext[3] - b.ext[1]) * sy)] : null;
+        const o = mk(type, { x: S(e.num(10)), y: S(e.num(20)), rot: e.num(50), ent: ei, layer: e.layer, block: name });
+        if (ext && ext[0] > 0.05) {
+          if (isRound(o)) o.r = r2(Math.max(ext[0], ext[1]) / 2);
+          else { o.w = r2(ext[0]); o.d = r2(ext[1]); }
+        }
+        const sp = name.replace(/^(TREE|FURN|U|L|SHRUB)[-_]/i, '');
+        if (sp && sp !== name && o.cat !== 'obstacle') o.label = sp;
+        model.objects.push(o);
+      }
+    });
+    function mk(type, f) {
+      const t = TYPES[type];
+      const o = { id: '', type, cat: t.cat, label: t.label, r: t.r, w: t.w, d: t.d, h: t.h, rot: 0, evergreen: !!t.evergreen, origin: 'design', ...f };
+      seq[t.cat] += 1;
+      o.id = `${PREFIX[t.cat]}${String(seq[t.cat]).padStart(2, '0')}`;
+      if (isRound(o)) { o.w = 2 * o.r; o.d = 2 * o.r; }
+      return o;
+    }
+    model.layers = [...layerNames].sort().map((name) => ({ name, cls: map[name] || 'other', count: counts[name] || 0 }));
+    // 대지 경계: 경계 레이어 중 가장 큰 것, 없으면 전체 범위
+    const bnd = model.areas.filter((a) => a.cls === 'boundary').sort((a, b) => b.area - a.area)[0];
+    const all = [...model.areas.flatMap((a) => a.pts), ...model.objects.map((o) => [o.x, o.y]), ...model.lines.flatMap((l) => l.pts)];
+    const ext = all.length ? [Math.min(...all.map((p) => p[0])), Math.min(...all.map((p) => p[1])), Math.max(...all.map((p) => p[0])), Math.max(...all.map((p) => p[1]))] : [0, 0, 10, 10];
+    model.boundary = bnd ? bnd.pts : [[ext[0], ext[1]], [ext[2], ext[1]], [ext[2], ext[3]], [ext[0], ext[3]]];
+    model.boundaryGuessed = !bnd;
+    model.ext = ext;
+    model.objects.forEach((o) => { o.x0 = o.x; o.y0 = o.y; });
+    return model;
+  }
+
+  function load(input, opts = {}) {
+    const doc = readDoc(input);
+    if (opts.enc) doc.enc = opts.enc;
+    if (!doc.sections.ENTITIES) throw new Error('ENTITIES 구역이 없는 DXF');
+    return { doc, model: buildModel(doc, opts) };
+  }
+
+  // ------------------------------------------------------------ 현장 변경
+  // change: { n, op: 'move'|'add'|'delete', id, x, y, type, reason, by, at, approved }
+  function applyChanges(model, changes) {
+    const objs = model.objects.map((o) => ({ ...o, x: o.x0, y: o.y0, moved: false, deleted: false, rev: [] }));
+    const byId = new Map(objs.map((o) => [o.id, o]));
+    const seq = {};
+    objs.forEach((o) => { const n = +o.id.slice(1); seq[o.cat] = Math.max(seq[o.cat] || 0, n); });
+    for (const c of changes) {
+      if (c.op === 'add') {
+        const t = TYPES[c.type]; if (!t) continue;
+        seq[t.cat] = (seq[t.cat] || 0) + 1;
+        if (c.id) seq[t.cat] = Math.max(seq[t.cat], +c.id.slice(1) || 0);
+        let id = c.id || `${PREFIX[t.cat]}${String(seq[t.cat]).padStart(2, '0')}`;
+        while (!c.id && byId.has(id)) { seq[t.cat] += 1; id = `${PREFIX[t.cat]}${String(seq[t.cat]).padStart(2, '0')}`; }
+        c.id = id;
+        const o = { id, type: c.type, cat: t.cat, label: c.label || t.label, r: t.r, w: t.w, d: t.d, h: t.h, rot: 0, evergreen: !!t.evergreen, origin: 'field', x: c.x, y: c.y, x0: c.x, y0: c.y, moved: false, deleted: false, rev: [c.n] };
+        if (isRound(o)) { o.w = 2 * o.r; o.d = 2 * o.r; }
+        objs.push(o); byId.set(id, o);
+      } else {
+        const o = byId.get(c.id); if (!o) continue;
+        if (c.op === 'move') { o.x = c.x; o.y = c.y; o.moved = o.origin === 'design' ? Math.hypot(o.x - o.x0, o.y - o.y0) > 1e-6 : false; }
+        if (c.op === 'delete') o.deleted = true;
+        o.rev.push(c.n);
+      }
+    }
+    return { ...model, objects: objs };
+  }
+
+  // ------------------------------------------------------------ 충돌 탐지
+  function conflicts(m, guide = GUIDE) {
+    const live = m.objects.filter((o) => !o.deleted);
+    const out = [];
+    const field = (...os) => os.some((o) => o.origin === 'field' || o.moved);
+    const push = (sev, kind, a, b, msg) => out.push({ sev, kind, a: a.id, b: b ? b.id : null, msg, x: a.x, y: a.y, cause: field(a, ...(b ? [b] : [])) ? 'field' : 'design' });
+    const pav = m.areas.filter((a) => a.cls === 'paving');
+    const bld = m.areas.filter((a) => a.cls === 'building');
+    const trees = live.filter((o) => o.cat === 'tree');
+    const plants = live.filter((o) => o.cat === 'tree' || o.cat === 'shrub');
+    const facs = live.filter((o) => o.cat === 'facility');
+    const obst = live.filter((o) => o.cat === 'obstacle');
+    for (const o of live) {
+      if (o.cat === 'obstacle') continue;
+      const pts = isRound(o) ? [[o.x, o.y]] : corners(o);
+      if (pts.some((p) => !inPoly(p, m.boundary))) push('충돌', '대지 밖', o, null, `${o.id} ${o.label}: 대지 경계 밖`);
+      for (const b of bld) if (pts.some((p) => inPoly(p, b.pts))) { push('충돌', '건물 겹침', o, null, `${o.id} ${o.label}: 건물 안`); break; }
+    }
+    for (const t of plants) {
+      for (const a of pav) if (inPoly([t.x, t.y], a.pts)) {
+        const w = stripWidth(a.pts);
+        push('충돌', '포장 위 식재', t, null, `${t.id} ${t.label}: 포장 위에 식재${w < 4 ? ` · 보행폭 ${r1(w)}m 통로` : ''}`);
+        break;
+      }
+    }
+    for (const t of trees) {
+      for (const b of bld) {
+        if (inPoly([t.x, t.y], b.pts)) continue;
+        const d = edgeDist([t.x, t.y], b.pts);
+        if (d < guide.buildingClear.value) push('주의', '건물 이격', t, null, `${t.id} ${t.label}: 건물과 ${r1(d)}m (기준 ${guide.buildingClear.value}m)`);
+      }
+      for (const u of obst) {
+        const d = distTo([t.x, t.y], u);
+        if (d < guide.utilityClear.value) push('충돌', '매설물 이격', t, u, `${t.id} ${t.label}: ${u.id} ${u.label}${wa(u.label)} ${r1(d)}m (기준 ${guide.utilityClear.value}m)`);
+      }
+    }
+    for (let i = 0; i < trees.length; i++) for (let j = i + 1; j < trees.length; j++) {
+      const a = trees[i], b = trees[j], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (d < guide.treeSpacing.value) push(d < 0.3 ? '충돌' : '주의', '교목 간격', field(b) && !field(a) ? b : a, field(b) && !field(a) ? a : b, `${a.id}·${b.id}: 간격 ${r1(d)}m (기준 ${guide.treeSpacing.value}m)`);
+    }
+    for (const f of facs) {
+      for (const u of obst) {
+        const hit = u.pts ? u.pts.some((p) => inPoly(p, corners(f))) || distTo([f.x, f.y], u) < Math.min(f.w, f.d) / 2
+          : distTo([u.x, u.y], f) < u.r;
+        if (hit) push('충돌', '매설물 위 시설', f, u, `${f.id} ${f.label}: ${u.id} ${u.label} 위`);
+      }
+      for (const t of plants) if (distTo([t.x, t.y], f) < 0.2) push('충돌', '시설·식재 겹침', field(t) && !field(f) ? t : f, field(t) && !field(f) ? f : t, `${f.id} ${f.label}·${t.id} ${t.label}: 겹침`);
+      // 시설이 놓인 포장 중 가장 넓은 곳 기준 (광장 안이면 통로 폭 검사 안 함)
+      const ws = pav.filter((a) => inPoly([f.x, f.y], a.pts)).map((a) => stripWidth(a.pts));
+      if (ws.length) {
+        const w = Math.max(...ws), left = w - Math.min(f.w, f.d);
+        if (w < 4 && left < guide.walkWidth.value) push('충돌', '보행 유효폭', f, null, `${f.id} ${f.label}: 통로 남은 폭 ${r1(Math.max(0, left))}m (기준 ${guide.walkWidth.value}m)`);
+      }
+    }
+    for (let i = 0; i < facs.length; i++) for (let j = i + 1; j < facs.length; j++) {
+      const a = facs[i], b = facs[j];
+      if (rectsOverlap(a, b)) push('충돌', '시설 겹침', field(b) && !field(a) ? b : a, field(b) && !field(a) ? a : b, `${a.id} ${a.label}·${b.id} ${b.label}: 겹침`);
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------ 기준 검토
+  function checks(m, guide = GUIDE) {
+    const live = m.objects.filter((o) => !o.deleted);
+    const site = area(m.boundary);
+    const plantA = m.areas.filter((a) => a.cls === 'planting').reduce((s, a) => s + a.area, 0);
+    const shrubA = m.areas.filter((a) => a.cls === 'shrubmass').reduce((s, a) => s + a.area, 0);
+    const trees = live.filter((o) => o.cat === 'tree'), ever = trees.filter((o) => o.evergreen).length;
+    const shrubs = live.filter((o) => o.cat === 'shrub').length + Math.round(shrubA * guide.shrubDensity.value);
+    const needT = Math.ceil(plantA * guide.treePerM2.value - 1e-9), needS = Math.ceil(plantA * guide.shrubPerM2.value - 1e-9);
+    const pav = m.areas.filter((a) => a.cls === 'paving').map((a) => stripWidth(a.pts));
+    const minW = pav.length ? Math.min(...pav) : null;
+    const cf = conflicts(m, guide);
+    const cnt = (kind) => cf.filter((c) => c.kind === kind).length;
+    const row = (key, value, need, ok, detail) => ({ key, label: guide[key].label, value, need, ok, detail, basis: guide[key].basis, level: guide[key].level });
+    return {
+      site_m2: r1(site), planting_m2: r1(plantA), shrubmass_m2: r1(shrubA), trees: trees.length, evergreen: ever, shrubs,
+      items: [
+        row('landscapeRatio', `${r1(plantA / site * 100)}%`, `${guide.landscapeRatio.value * 100}% 이상`, plantA / site >= guide.landscapeRatio.value, `식재지 ${r1(plantA)}㎡ / 대지 ${r1(site)}㎡${m.boundaryGuessed ? ' (대지 경계 레이어 없음: 도면 범위로 계산)' : ''}`),
+        row('treePerM2', `${trees.length}주`, `${needT}주 이상`, trees.length >= needT, `식재지 ${r1(plantA)}㎡ × ${guide.treePerM2.value}주${trees.length < needT ? ` · ${needT - trees.length}주 부족` : ''}`),
+        row('shrubPerM2', `${shrubs}주`, `${needS}주 이상`, shrubs >= needS, `관목군 ${r1(shrubA)}㎡ × ${guide.shrubDensity.value}주/㎡ 추정 + 개별 관목${shrubs < needS ? ` · ${needS - shrubs}주 부족` : ''}`),
+        row('evergreenRatio', trees.length ? `${r1(ever / trees.length * 100)}%` : '—', `${guide.evergreenRatio.value * 100}% 이상`, !trees.length || ever / trees.length >= guide.evergreenRatio.value - 1e-9, `상록 ${ever}주 / 교목 ${trees.length}주`),
+        row('walkWidth', minW == null ? '—' : `최소 ${r1(minW)}m`, `${guide.walkWidth.value}m 이상`, (minW == null || minW >= guide.walkWidth.value) && !cnt('보행 유효폭'), `포장 ${pav.length}곳${cnt('보행 유효폭') ? ` · 시설로 좁아진 곳 ${cnt('보행 유효폭')}` : ''}`),
+        row('buildingClear', cnt('건물 이격') ? `${cnt('건물 이격')}건 미달` : '모두 충족', `${guide.buildingClear.value}m 이상`, !cnt('건물 이격'), '교목 줄기 중심과 건물 외곽선 거리'),
+        row('utilityClear', cnt('매설물 이격') ? `${cnt('매설물 이격')}건 미달` : '모두 충족', `${guide.utilityClear.value}m 이상`, !cnt('매설물 이격'), '교목 줄기 중심과 맨홀·매설관 거리'),
+        row('treeSpacing', cnt('교목 간격') ? `${cnt('교목 간격')}건 미달` : '모두 충족', `${guide.treeSpacing.value}m 이상`, !cnt('교목 간격'), '교목 줄기 중심 사이 거리'),
+      ],
+    };
+  }
+
+  // ------------------------------------------------------------ DXF 쓰기
+  function fmt(v) { return (Math.round(v * 1000) / 1000).toString(); }
+  function writer(doc) {
+    const modern = doc.entities.some((e) => e.codes.some((c) => c.c === 100)) || (doc.header.$ACADVER && doc.header.$ACADVER.vals[1] > 'AC1009');
+    let seed = 0;
+    if (modern) {
+      doc.P.forEach((p) => { if (p.c === 5 || p.c === 105) { const h = parseInt(p.v.trim(), 16); if (h > seed) seed = h; } });
+      if (doc.header.$HANDSEED) seed = Math.max(seed, parseInt(doc.header.$HANDSEED.vals[5], 16) || 0);
+    }
+    const owner = (doc.entities.find((e) => e.str(330)) || { str: () => null }).str(330);
+    const handle = () => (++seed).toString(16).toUpperCase();
+    const ent = (type, layer, sub, fields, color) => {
+      const L = ['0', type];
+      if (modern) { L.push('5', handle()); if (owner) L.push('330', owner); L.push('100', 'AcDbEntity'); }
+      L.push('8', layer);
+      if (color != null) L.push('62', String(color));
+      if (modern && sub) L.push('100', sub);
+      fields.forEach(([c, v]) => L.push(String(c), String(v)));
+      if (modern && type === 'TEXT') L.push('100', 'AcDbText');
+      return L;
+    };
+    return {
+      modern, owner,
+      line: (layer, a, b, color) => ent('LINE', layer, 'AcDbLine', [[10, fmt(a[0])], [20, fmt(a[1])], [30, 0], [11, fmt(b[0])], [21, fmt(b[1])], [31, 0]], color),
+      circle: (layer, c, r, color) => ent('CIRCLE', layer, 'AcDbCircle', [[10, fmt(c[0])], [20, fmt(c[1])], [30, 0], [40, fmt(r)]], color),
+      text: (layer, p, h, s, color) => ent('TEXT', layer, 'AcDbText', [[10, fmt(p[0])], [20, fmt(p[1])], [30, 0], [40, fmt(h)], [1, s]], color),
+      insert: (layer, name, p) => ent('INSERT', layer, 'AcDbBlockReference', [[2, name], [10, fmt(p[0])], [20, fmt(p[1])], [30, 0]]),
+      layer: (name, color) => {
+        if (doc.layers.some((l) => l.name === name)) return [];
+        const base = doc.layers.find((l) => l.name === '0') || doc.layers[0];
+        if (modern && base) {
+          // 기존 레이어 레코드를 복사해 이름·색·핸들만 바꿈 (플롯 스타일 등 필수 코드 유지)
+          const L = [];
+          for (let i = base.start; i < base.end; i++) {
+            const p = doc.P[i];
+            if (p.c === 5) L.push('5', handle());
+            else if (p.c === 2) L.push('2', name);
+            else if (p.c === 62) L.push('62', String(color));
+            else L.push(String(p.c), p.v.trim());
+          }
+          return L;
+        }
+        return ['0', 'LAYER', '2', name, '70', '0', '62', String(color), '6', 'CONTINUOUS'];
+      },
+      seed: () => seed,
+    };
+  }
+
+  // 원본 줄 배열에서 엔티티 단위로 고쳐 쓴 새 DXF 문자열
+  function exportDxf(doc, model, changes, opts = {}) {
+    const mode = opts.mode || 'revised';   // 'revised' 수정 도면 | 'asbuilt' 준공도면
+    const cur = applyChanges(model, changes);
+    const W = writer(doc), inv = 1 / model.scale, U = (v) => v * inv;
+    const byEnt = new Map(cur.objects.filter((o) => o.ent != null).map((o) => [o.ent, o]));
+    const REV = 'REV-현장변경', OBS = '현장-장애물', ABL = '준공-표기';
+    const out = [];
+    const emit = (pairs) => { for (let k = 0; k < pairs.length; k += 2) out.push(pairs[k].length < 3 ? pairs[k].padStart(3, ' ') : pairs[k], pairs[k + 1]); };
+    const L = doc.lines;
+    const E = doc.sections.ENTITIES;
+    const lt = doc.layerTable;
+    const added = cur.objects.filter((o) => o.origin === 'field' && !o.deleted);
+    const blockFor = (type) => { const o = model.objects.find((q) => q.type === type && q.block); return o ? o.block : null; };
+    const date = opts.date || new Date().toISOString().slice(0, 10);
+    const ext = model.ext, tx = U(ext[2] + 3), th = U(0.6);
+    let i = 0;
+    const P = doc.P;
+    // 헤더 핸들 시드 갱신은 마지막에
+    let seedLine = null;
+    if (W.modern && doc.header.$HANDSEED) seedLine = P[doc.header.$HANDSEED.idx + 1].li + 1;
+    const copy = (from, to) => { for (let k = from; k < to; k++) out.push(L[k]); };
+    // 1) 엔티티 앞까지: 레이어 표에 새 레이어 추가
+    const firstEnt = P[E.start + 2] ? P[E.start + 2].li : P[E.end].li;
+    if (lt) {
+      copy(0, P[lt.end].li);
+      if (mode === 'revised') emit(W.layer(REV, 1));
+      if (cur.objects.some((o) => o.cat === 'obstacle' && o.origin === 'field')) emit(W.layer(OBS, 6));
+      if (mode === 'asbuilt') emit(W.layer(ABL, 5));
+      i = P[lt.end].li;
+    }
+    copy(i, firstEnt);
+    // 2) 엔티티: 이동은 좌표만, 삭제는 빼고, 나머지는 그대로
+    doc.entities.forEach((e, ei) => {
+      const o = byEnt.get(ei);
+      const a = P[e.start].li, b = e.end < P.length ? P[e.end].li : L.length;
+      if (o && o.deleted) return;
+      if (o && (o.x !== o.x0 || o.y !== o.y0)) {
+        const seg = L.slice(a, b);
+        const mainLen = P[e.mainEnd] ? P[e.mainEnd].li - a : seg.length;
+        let dx = false, dy = false;
+        for (let k = 2; k < mainLen; k += 2) {
+          const c = parseInt(seg[k], 10);
+          if (c === 10 && !dx) { seg[k + 1] = fmt(U(o.x)); dx = true; }
+          else if (c === 20 && !dy) { seg[k + 1] = fmt(U(o.y)); dy = true; }
+        }
+        out.push(...seg);
+      } else copy(a, b);
+    });
+    // 3) 현장 추가 객체
+    for (const o of added) {
+      const layer = o.cat === 'obstacle' ? OBS : (model.objects.find((q) => q.type === o.type) || model.objects.find((q) => q.cat === o.cat) || { layer: REV }).layer;
+      const blk = o.cat !== 'obstacle' && blockFor(o.type);
+      if (blk) emit(W.insert(layer, blk, [U(o.x), U(o.y)]));
+      else emit(W.circle(layer, [U(o.x), U(o.y)], U(o.r || Math.max(o.w, o.d) / 2), o.cat === 'obstacle' ? 6 : null));
+      if (o.cat === 'obstacle') emit(W.text(layer, [U(o.x + (o.r || 0.5) + 0.2), U(o.y)], U(0.35), `${o.id} ${o.label} (현장 확인 ${date})`));
+    }
+    // 4) 수정 도면: 변경 표시와 변경 내역 / 준공도면: 표제와 수량표
+    if (mode === 'revised') {
+      for (const o of cur.objects) {
+        if (!o.rev.length) continue;
+        const tag = o.rev.map((n) => `R${n}`).join(',');
+        const rr = Math.max(o.r || Math.max(o.w, o.d) / 2, 0.6) + 0.4;
+        if (o.deleted) {
+          emit(W.line(REV, [U(o.x - rr), U(o.y - rr)], [U(o.x + rr), U(o.y + rr)], 1));
+          emit(W.line(REV, [U(o.x - rr), U(o.y + rr)], [U(o.x + rr), U(o.y - rr)], 1));
+        } else {
+          if (o.x !== o.x0 || o.y !== o.y0) emit(W.line(REV, [U(o.x0), U(o.y0)], [U(o.x), U(o.y)], 1));
+          emit(W.circle(REV, [U(o.x), U(o.y)], U(rr), 1));
+        }
+        emit(W.text(REV, [U(o.x + rr * 0.75), U(o.y + rr * 0.75)], U(0.45), tag, 1));
+      }
+      const rows = changeRows(model, changes);
+      emit(W.text(REV, [tx, U(ext[3])], U(0.8), `현장 변경 내역 (${date} · ${rows.length}건)`, 1));
+      rows.forEach((r, k) => emit(W.text(REV, [tx, U(ext[3] - 1.4 - k * 0.9)], th, r.line, 1)));
+    } else {
+      const ck = checks(cur);
+      const tally = {};
+      cur.objects.filter((o) => !o.deleted && o.cat !== 'obstacle').forEach((o) => { const k = o.cat === 'tree' ? `${o.label}` : o.label; tally[k] = (tally[k] || 0) + 1; });
+      emit(W.text(ABL, [tx, U(ext[3])], U(0.8), `준공도면 · ${date} · 현장 변경 ${changes.length}건 반영`, 5));
+      const rows = [`교목 ${ck.trees}주 (상록 ${ck.evergreen}주)`, `관목 ${ck.shrubs}주 (관목군 추정 포함)`, `식재지 ${ck.planting_m2}㎡ / 대지 ${ck.site_m2}㎡`,
+        ...Object.entries(tally).map(([k, v]) => `${k} ${v}`), ...cur.objects.filter((o) => o.cat === 'obstacle' && o.origin === 'field').map((o) => `현장 확인 장애물 ${o.id} ${o.label}`)];
+      rows.forEach((s, k) => emit(W.text(ABL, [tx, U(ext[3] - 1.4 - k * 0.9)], th, s, 5)));
+    }
+    // 5) ENDSEC부터 끝까지
+    copy(P[E.end].li, L.length);
+    // 핸들 시드
+    if (seedLine != null) out[seedLine] = (W.seed() + 1).toString(16).toUpperCase();  // 헤더는 그대로 복사돼 줄 번호가 같음
+    return out.join('\r\n') + '\r\n';
+  }
+
+  function changeRows(model, changes) {
+    const cur = applyChanges(model, changes);
+    const byId = new Map(cur.objects.map((o) => [o.id, o]));
+    const o0 = new Map(model.objects.map((o) => [o.id, o]));
+    return changes.map((c) => {
+      const o = byId.get(c.id) || {};
+      const base = o0.get(c.id);
+      let what;
+      if (c.op === 'add') what = `${o.label} 추가 (${r2(c.x)}, ${r2(c.y)})`;
+      else if (c.op === 'delete') what = `${o.label} 삭제`;
+      else {
+        const from = base ? [base.x0, base.y0] : [c.fx, c.fy];
+        what = `${o.label} 이동 ${r2(Math.hypot(c.x - from[0], c.y - from[1]))}m`;
+      }
+      const line = [`R${c.n} ${c.id} ${what}`, c.reason, c.by, c.approved ? '승인' : '검토중'].filter(Boolean).join(' · ');
+      return { n: c.n, id: c.id, op: c.op, what, reason: c.reason || '', by: c.by || '', at: c.at || '', approved: !!c.approved, line };
+    });
+  }
+
+  // 받침 있으면 '과', 없으면 '와'
+  function wa(w) { const c = String(w).charCodeAt(String(w).length - 1); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? '과' : '와'; }
+  // 충돌 없는 가장 가까운 자리 (0.5m 격자, 최대 5m)
+  function nearestClear(m, id, guide = GUIDE) {
+    const o = m.objects.find((q) => q.id === id); if (!o) return null;
+    let best = null;
+    for (let dx = -5; dx <= 5; dx += 0.5) for (let dy = -5; dy <= 5; dy += 0.5) {
+      const d = Math.hypot(dx, dy); if (!d || (best && d >= best.d)) continue;
+      if (!inPoly([o.x + dx, o.y + dy], m.boundary)) continue;
+      if (moveCheck(m, id, o.x + dx, o.y + dy, guide).length) continue;
+      best = { x: r1(o.x + dx), y: r1(o.y + dy), d: r1(d) };
+    }
+    return best;
+  }
+  // ------------------------------------------------------------ 놓기 전 확인과 빈 자리 찾기
+  function newObj(m, type, x, y) {
+    const t = TYPES[type];
+    const o = { id: '_NEW', type, cat: t.cat, label: t.label, r: t.r, w: t.w, d: t.d, h: t.h, rot: 0, evergreen: !!t.evergreen, origin: 'field', x, y, x0: x, y0: y, moved: false, deleted: false, rev: [] };
+    if (isRound(o)) { o.w = 2 * o.r; o.d = 2 * o.r; }
+    return o;
+  }
+  // 이 자리에 놓으면 생기는 충돌 (원래 있던 충돌은 빼고)
+  function placeCheck(m, type, x, y, guide = GUIDE) {
+    const o = newObj(m, type, x, y);
+    const mm = { ...m, objects: [...m.objects, o] };
+    return conflicts(mm, guide).filter((c) => c.a === '_NEW' || c.b === '_NEW').map((c) => ({ ...c, msg: c.msg.replace(/_NEW /g, '') }));
+  }
+  function moveCheck(m, id, x, y, guide = GUIDE) {
+    const mm = { ...m, objects: m.objects.map((o) => (o.id === id ? { ...o, x, y, moved: true } : o)) };
+    return conflicts(mm, guide).filter((c) => c.a === id || c.b === id);
+  }
+  // 빈 자리: zone 'planting' 식재지 안 | 'lawn' 포장·식재지 밖 잔디 | 'any'. near: {x, y, min, max}로 거리 제한
+  function findSpots(m, type, n, opts = {}, guide = GUIDE) {
+    const zone = opts.zone || (TYPES[type].cat === 'facility' ? 'lawn' : 'planting');
+    const plant = m.areas.filter((a) => a.cls === 'planting'), pav = m.areas.filter((a) => a.cls === 'paving' || a.cls === 'shrubmass' || a.cls === 'building');
+    const [x0, y0, x1, y1] = m.ext, step = opts.step || 0.5;
+    const out = [];
+    let cur = m;
+    for (let k = 0; k < n; k++) {
+      let best = null;
+      for (let x = x0 + 0.5; x <= x1 - 0.5; x += step) for (let y = y0 + 0.5; y <= y1 - 0.5; y += step) {
+        const p = [x, y];
+        if (!inPoly(p, m.boundary)) continue;
+        if (zone === 'planting' && !plant.some((a) => inPoly(p, a.pts))) continue;
+        if (zone === 'lawn' && (pav.some((a) => inPoly(p, a.pts)) || plant.some((a) => inPoly(p, a.pts)))) continue;
+        if (opts.near) { const d = Math.hypot(x - opts.near.x, y - opts.near.y); if (d < (opts.near.min || 0) || d > opts.near.max) continue; }
+        if (opts.nearBuilding != null) { const b = m.areas.filter((a) => a.cls === 'building'); const d = Math.min(...b.map((a) => edgeDist(p, a.pts))); if (!(d <= opts.nearBuilding)) continue; }
+        const pavD = zone === 'lawn' ? Math.min(...m.areas.filter((a) => a.cls === 'paving').map((a) => edgeDist(p, a.pts))) : 0;
+        if (zone === 'lawn' && pavD > (opts.pathGap || 1.5)) continue;   // 시설은 보행로 옆
+        // 이웃과 알맞은 간격(pref)에 가까운 곳, 같으면 기준점에 가까운 곳
+        let dmin = Infinity;
+        for (const o of cur.objects) if (!o.deleted && o.cat !== 'obstacle') dmin = Math.min(dmin, Math.hypot(o.x - x, o.y - y) - (o.r || Math.max(o.w, o.d) / 2));
+        const pref = TYPES[type].cat === 'tree' ? 2.6 : TYPES[type].cat === 'shrub' ? 0.6 : 2.5;
+        if (dmin < (TYPES[type].cat === 'tree' ? 0.3 : pref * 0.5)) continue;
+        const ref = opts.near || { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+        const score = -Math.abs(Math.min(dmin, 8) - pref) * 10 - Math.hypot(x - ref.x, y - ref.y) * 0.05;
+        if (best && score <= best.score) continue;
+        if (placeCheck(cur, type, x, y, guide).length) continue;
+        best = { x: r1(x), y: r1(y), score };
+      }
+      if (!best) break;
+      out.push({ x: best.x, y: best.y });
+      const o = newObj(cur, type, best.x, best.y); o.id = `_S${k}`;
+      cur = { ...cur, objects: [...cur.objects, o] };
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------ 거주자 옵션 → 추천
+  const PROFILE = {
+    region: { label: '거주 지역', one: true, opts: [['urban', '도심'], ['suburb', '교외'], ['coast', '해안'], ['hill', '산자락']] },
+    floor: { label: '주로 보는 층', one: true, opts: [['low', '저층 1~3층'], ['mid', '중층 4~10층'], ['high', '고층 11층 이상']] },
+    near: { label: '인근 시설', opts: [['school', '초등학교'], ['park', '공원'], ['shops', '상가'], ['station', '지하철역'], ['river', '하천']] },
+    life: { label: '생활 방식', opts: [['pet', '반려동물'], ['kids', '어린이'], ['senior', '고령자'], ['walk', '운동·산책'], ['quiet', '조용한 휴식']] },
+  };
+  function advise(m, prof = {}, guide = GUIDE) {
+    const ck = checks(m, guide), it = Object.fromEntries(ck.items.map((i) => [i.key, i]));
+    const has = (k, v) => (Array.isArray(prof[k]) ? prof[k].includes(v) : prof[k] === v);
+    const live = m.objects.filter((o) => !o.deleted);
+    const out = [];
+    const addAct = (type, spots, reason) => (spots.length ? { kind: 'add', type, spots, reason } : null);
+    const plantA = ck.planting_m2;
+    const needT = Math.ceil(plantA * guide.treePerM2.value - 1e-9) - ck.trees;
+    if (needT > 0) {
+      const evShort = (ck.evergreen) / (ck.trees + needT) < guide.evergreenRatio.value;
+      const type = evShort ? 'conifer' : 'tree';
+      out.push({ key: 'trees', tag: '기준', title: `교목 ${needT}주 부족 → 식재지 빈 자리에 ${TYPES[type].label} ${needT}주`, why: `식재지 ${plantA}㎡ × ${guide.treePerM2.value}주 = ${ck.trees + needT}주 필요, 현재 ${ck.trees}주`, act: addAct(type, findSpots(m, type, needT, {}, guide), '기준: 교목 수량') });
+    }
+    if (has('floor', 'low')) {
+      const sp = findSpots(m, 'conifer', 2, { zone: 'planting', nearBuilding: 12 }, guide);
+      out.push({ key: 'low', tag: '저층', title: '1~3층 창 앞 시선 차단: 건물 가까운 식재지에 상록교목 2주', why: '저층 세대는 사생활 보호와 겨울철에도 유지되는 차폐가 중요', act: addAct('conifer', sp, '옵션: 저층 시선 차단'), view: 2 });
+    }
+    if (has('floor', 'mid')) out.push({ key: 'mid', tag: '중층', title: '7층 높이에서 보이는 모습 확인', why: '중층은 수관 윗면과 포장 패턴이 함께 보임', view: 7 });
+    if (has('floor', 'high')) out.push({ key: 'high', tag: '고층', title: '15층 높이에서 내려다본 수관·포장 패턴 확인', why: '고층 세대는 위에서 보는 녹지 비율과 수관 연결이 중요', view: 15 });
+    if (has('region', 'coast')) out.push({ key: 'coast', tag: '해안', title: '내염성 수종 권장: 해송·사철나무·돈나무', why: '바닷바람의 염분 피해. 상록교목 표기 수종 검토' });
+    if (has('region', 'urban')) out.push({ key: 'urban', tag: '도심', title: '미세먼지 저감·차음 수종 권장: 느티나무·이팝나무·측백 생울타리', why: '도로 소음과 미세먼지 노출' });
+    if (has('region', 'hill')) out.push({ key: 'hill', tag: '산자락', title: '주변 산림과 이어지는 향토수종 권장: 산딸나무·때죽나무', why: '주변 경관 연속성, 관리 부담 감소' });
+    if (has('region', 'suburb')) out.push({ key: 'suburb', tag: '교외', title: '잔디 마당과 시야 열린 배치 유지', why: '개방감 선호. 관목 높이 1m 이하 권장' });
+    if (has('near', 'school')) {
+      const w = it.walkWidth.value;
+      out.push({ key: 'school', tag: '초등학교', title: `통학 동선 보행폭 2m 이상 · 현재 ${w}`, why: '등하교 시간 보행 집중. 교차 지점 관목 0.6m 이하로 시야 확보' });
+    }
+    if (has('near', 'park')) out.push({ key: 'park', tag: '공원', title: '공원 쪽 출입구에 그늘 교목으로 연결 동선', why: '단지 밖 녹지와 이어지는 산책 동선' });
+    if (has('near', 'shops')) {
+      const sp = findSpots(m, 'conifer', 2, { zone: 'planting' }, guide);
+      out.push({ key: 'shops', tag: '상가', title: '상가 쪽 소음·시선 차폐용 상록교목 2주', why: '상가 이용객 시선과 소음 차단', act: addAct('conifer', sp, '옵션: 상가 차폐') });
+    }
+    if (has('near', 'station')) out.push({ key: 'station', tag: '지하철역', title: '역 방향 출입구 근처 자전거 보관대 공간 검토', why: '역 이용 동선. 보행폭을 줄이지 않는 위치' });
+    if (has('near', 'river')) out.push({ key: 'river', tag: '하천', title: '빗물 침투 녹지(빗물정원) 검토', why: '하천 방향 우수 유출 저감' });
+    const play = live.find((o) => o.type === 'play');
+    if (has('life', 'kids') && play) {
+      const sp = findSpots(m, 'tree', 2, { zone: 'any', near: { x: play.x, y: play.y, min: 3.5, max: 9 } }, guide);
+      out.push({ key: 'kids', tag: '어린이', title: '놀이터 주변 그늘 교목 2주', why: '여름철 놀이시설 표면 온도 저감, 보호자 대기 그늘', act: addAct('tree', sp, '옵션: 놀이터 그늘') });
+    }
+    if (has('life', 'senior')) {
+      const benches = live.filter((o) => o.type === 'bench').length;
+      const walkLen = m.areas.filter((a) => a.cls === 'paving').reduce((s, a) => s + perimeter(a.pts) / 2, 0);
+      const need = Math.max(0, Math.ceil(walkLen / 30) - benches);
+      const sp = need ? findSpots(m, 'bench', Math.min(need, 3), { zone: 'lawn' }, guide) : [];
+      out.push({ key: 'senior', tag: '고령자', title: need ? `쉬어 갈 벤치 ${Math.min(need, 3)}개 추가 (보행로 약 ${Math.round(walkLen)}m, 30m마다 1개 기준)` : `벤치 ${benches}개 · 보행로 약 ${Math.round(walkLen)}m로 30m마다 1개 충족`, why: '고령자 보행 중 휴식 간격', act: addAct('bench', sp, '옵션: 고령자 휴식') });
+    }
+    if (has('life', 'pet')) out.push({ key: 'pet', tag: '반려동물', title: '놀이터와 떨어진 잔디 동선에 배변봉투함·음수대', why: '어린이 시설과 동선 분리, 잔디 훼손 관리' });
+    if (has('life', 'walk')) {
+      const walkLen = m.areas.filter((a) => a.cls === 'paving').reduce((s, a) => s + perimeter(a.pts) / 2, 0);
+      const sp = findSpots(m, 'fitness', 1, { zone: 'lawn' }, guide);
+      out.push({ key: 'walk', tag: '운동·산책', title: `산책 동선 약 ${Math.round(walkLen)}m · 운동기구 1곳 추가`, why: '짧은 순환 동선에 운동 거점', act: addAct('fitness', sp, '옵션: 운동 거점') });
+    }
+    if (has('life', 'quiet')) {
+      const sh = live.find((o) => o.type === 'shelter');
+      const sp = sh ? findSpots(m, 'shrub', 3, { zone: 'any', near: { x: sh.x, y: sh.y, min: 2.2, max: 4.5 } }, guide) : [];
+      out.push({ key: 'quiet', tag: '조용한 휴식', title: sh ? `${sh.id} 파고라 둘레 관목 3주로 아늑하게` : '휴게 공간 둘레 관목 차폐', why: '통행 동선과 휴게 공간 분리', act: addAct('shrub', sp, '옵션: 휴게 차폐') });
+    }
+    return out;
+  }
+
+  return { GUIDE, TYPES, KINDS, UI_CATS, PROFILE, advise, placeCheck, moveCheck, findSpots, nearestClear, LAYER_CLASSES, classifyLayer, blockType, decode, encode, readDoc, buildModel, load, applyChanges, conflicts, checks, exportDxf, changeRows, geom: { area, inPoly, stripWidth, corners, distTo, isRound } };
+});

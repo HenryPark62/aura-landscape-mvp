@@ -148,6 +148,8 @@
     if (hits(nc, DOOR)) return { ok: false, reason: '출입구 막힘 → 이동 불가, 기존 안 유지.' };
     const others = shelters.filter((s) => s.id !== body.target_id);
     for (const o of others) if (hits(rectCells(o), ncs)) return { ok: false, reason: `${o.id} 쉼터와 겹침 → 이동 불가, 기존 안 유지.` };
+    const extras = (L.extras || []).map((e) => ({ ...e }));
+    for (const e of extras) if (hits(rectCells(e), ncs)) return { ok: false, reason: `${e.id} ${e.label || '시설'}와 겹침 → 이동 불가, 기존 안 유지.` };
 
     const before = cellMap(shelters, tiles);
     const removed = tiles.filter((t) => hits(rectCells(t), ncs));
@@ -155,6 +157,7 @@
     const occupied = new Set([...FIXED, ...nc]);
     for (const o of others) rectCells(o).forEach((c) => occupied.add(c));
     for (const t of kept) rectCells(t).forEach((c) => occupied.add(c));
+    for (const e of extras) rectCells(e).forEach((c) => occupied.add(c));
     const replaced = [];
     for (const r of removed) {
       let bestSpot = null;
@@ -178,6 +181,11 @@
       .filter((c) => before.get(c) !== after.get(c))
       .map((c) => c.split(',').map(Number)).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     const layout = { site_id: L.site_id ?? null, shelters: newShelters, tiles: newTiles, ...metrics(newShelters, newTiles) };
+    for (const k of ['kind', 'kind_label', 'extra_counts', 'built_m2']) if (k in L) layout[k] = L[k];
+    if ('extras' in L) {
+      layout.extras = extras;
+      layout.trees_total = newTiles.length + extras.filter((e) => e.type === 'tree' || e.type === 'conifer').length;
+    }
     const delta = layout.planting_m2 - L.planting_m2;
     const note = delta < 0 ? `겹친 식재 구역 ${removed.length - replaced.length}개 재배치 자리 없음 → 식재 ${-delta}㎡ 감소.`
       : removed.length ? `겹친 식재 구역 ${removed.length}개 근처로 재배치 → 식재 면적 유지.` : '겹치는 식재 구역 없음 → 식재 면적 유지.';
@@ -429,7 +437,7 @@
 
   function handle(path, body) {
     const p = path.replace(/^\/+/, '');
-    if (p === 'api/status') return { llm: { model: null, disabled_reason: '웹 체험판: 규칙 해석' }, site: D.site, statuses: D.statuses, static: true };
+    if (p === 'api/status') return { llm: { model: null, disabled_reason: '웹 체험판: 규칙 해석' }, site: D.site, statuses: D.statuses, catalog: D.catalog, static: true };
     if (p === 'api/parse') return parse(body);
     if (p === 'api/solve') return compare(body);
     if (p === 'api/edit/move') return move(body);
@@ -438,7 +446,7 @@
     if (p === 'api/digest') return digest(body);
     if (p === 'api/layout/check') {
       const SB = typeof module !== 'undefined' && module.exports ? require('./sandbox.js') : root.AuraSandbox;
-      return SB.check(D.site, D.frontier, body);
+      return SB.check(D.site, D.frontier, body, D.catalog);
     }
     throw new Error(`${path} 없음`);
   }
