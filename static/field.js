@@ -12,12 +12,14 @@
   const today = () => new Date().toISOString().slice(0, 10);
   const stamp = () => new Date().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-  const ROLES = [['site', '시공사'], ['lh', '조경 담당'], ['design', '설계사']];
-  const ROLE_FULL = { site: '시공사 현장', lh: '현대건설 조경 담당', design: '설계사' };
+  // 주요 사용자: 입주자(리모델링 조합) · 시공사 조경 담당
+  const ROLES = [['resident', '입주자·조합'], ['lh', '시공사 조경 담당']];
+  const ROLE_FULL = { resident: '입주자(리모델링 조합)', lh: '시공사 조경 담당' };
   const STEPS = [[1, '도면 올리기'], [2, '3D에서 보고 고치기'], [3, '도면 받기']];
   const blankProfile = () => ({ kind: 'apt', region: null, floor: null, near: [], life: [] });
-  const S = Object.assign({ step: 1, role: 'site', name: null, text: null, enc: null, layerMap: {}, changes: [], profile: blankProfile(), tab: 'option', ui: 'tree', tool: null, sel: null, moving: false, plot: 'revised' }, load());
+  const S = Object.assign({ step: 1, role: 'lh', name: null, text: null, enc: null, layerMap: {}, changes: [], profile: blankProfile(), tab: 'option', ui: 'tree', tool: null, sel: null, moving: false, plot: 'revised' }, load());
   function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } }
+  if (!ROLE_FULL[S.role]) S.role = 'lh';   // 예전 역할(시공사·설계사) 저장값
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { try { localStorage.setItem(KEY, JSON.stringify({ ...S, text: null })); } catch {} } }
 
   // 도면 상태
@@ -321,7 +323,7 @@
             <div class="f-dl-row"><button class="btn" data-dl="csv">변경 내역 CSV</button><button class="btn" data-dl="md">검토 보고서</button><button class="btn" data-act="print">인쇄</button></div>
             <p class="small muted">원본 DXF는 그대로 두고 바뀐 객체만 고침. 수정 도면에는 REV-현장변경 레이어로 변경 표시·내역을 추가함</p>
           </div>
-          <h2 class="f-h2">변경 내역 ${lh ? '' : '<small class="muted">승인은 조경 담당만</small>'}</h2>
+          <h2 class="f-h2">변경 내역 ${lh ? '' : '<small class="muted">입주자 요청은 시공사 조경 담당이 승인</small>'}</h2>
           ${rows.length ? `<table class="f-table"><thead><tr><th>번호</th><th>내용</th><th>작성</th><th>승인</th></tr></thead><tbody>
             ${rows.map((r, i) => `<tr><td>R${r.n}</td><td>${esc(r.id)} ${esc(r.what)}${r.reason ? `<br><span class="small muted">${esc(r.reason)}</span>` : ''}</td><td class="small">${esc(r.by)}<br><span class="muted">${esc(r.at)}</span></td>
               <td><label class="f-ap"><input type="checkbox" data-approve="${i}" ${r.approved ? 'checked' : ''} ${lh ? '' : 'disabled'}> ${r.approved ? '승인' : '검토중'}</label></td></tr>`).join('')}

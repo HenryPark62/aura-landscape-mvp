@@ -3,7 +3,8 @@
   const { planSVG, frontierSVG, esc, describeSpot } = window.AuraPlot;
   const $app = document.getElementById('app');
   const KEY = 'aura-mvp-v1';
-  const ROLES = { resident: '입주민', office: '관리사무소', pro: '설계·시공' };
+  // 주요 사용자: 입주자(리모델링 조합) · 시공사 조경 담당
+  const ROLES = { resident: '입주자·조합', pro: '시공사 조경 담당' };
   const STEPS = [
     { n: 1, label: '요청 듣기' },
     { n: 2, label: '배치 비교' },
@@ -26,6 +27,7 @@
   });
 
   let S = (() => { try { return { ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return fresh(); } })();
+  if (!ROLES[S.role]) S.role = 'pro';   // 예전 역할(관리사무소) 저장값
   const SRC = { claude: '자동 정리(Claude)', rules: '자동 정리(규칙)', user: '직접 입력' };
   const VOTES = [
     { k: 'A', label: 'A안 선호' }, { k: 'B', label: 'B안 선호' },
@@ -580,7 +582,7 @@
             <label for="voteComment" class="field">${S.poll ? '이 기기에서 투표' : '한 줄 의견'} <span class="small muted">${S.poll ? '의견은 선택' : '선택'}</span></label>
             <input id="voteComment" autocomplete="off" maxlength="80" placeholder="예: 그늘이 더 중요해요">
             <div class="vote-btns">${VOTES.map((o) => `<button type="button" class="btn ${S.poll && S.pollData && S.pollData.mine === o.k ? 'primary' : ''}" data-action="vote" data-k="${o.k}">${o.label}</button>`).join('')}</div>
-            <p class="small muted" style="margin:0">${S.poll ? '한 기기에 한 표, 다시 누르면 바뀜' : `${ROLES[S.role]} 이름으로 기록${S.role === 'resident' ? '' : ' (입주민 의견 대리 입력)'}`}</p>
+            <p class="small muted" style="margin:0">${S.poll ? '한 기기에 한 표, 다시 누르면 바뀜' : `${ROLES[S.role]} 이름으로 기록${S.role === 'resident' ? '' : ' (입주자 의견 대리 입력)'}`}</p>
           </form>`}
         </div>
         <div id="voteTable">${voteTableHTML(R)}</div>
@@ -701,20 +703,20 @@
   function renderReview(opts = {}) {
     const C = S.chosen, Rv = S.review, r = S.req || blankReq();
     if (!Rv.items) { $app.innerHTML = '<p class="muted">점검표 불러오는 중…</p>'; ensureReview(); return; }
-    const canStatus = S.role !== 'resident', canJudge = S.role === 'pro';
+    const canStatus = S.role === 'pro', canJudge = S.role === 'pro';
     const ready = Rv.items.filter((i) => i.status === STATUSES[2]).length;
     const judged = Rv.items.filter((i) => i.judgement.trim()).length;
     const items = Rv.items.map((it, idx) => {
       const st = STATUSES.indexOf(it.status);
       return `<article class="card flat item st-${st}">
         <h3>${esc(it.title)}</h3>
-        <select data-input="status" data-i="${idx}" aria-label="${esc(it.title)} 자료 상태" ${canStatus ? '' : 'disabled title="관리사무소·설계·시공 담당만 변경"'}>
+        <select data-input="status" data-i="${idx}" aria-label="${esc(it.title)} 자료 상태" ${canStatus ? '' : 'disabled title="시공사 조경 담당만 변경"'}>
           ${STATUSES.map((s) => `<option ${s === it.status ? 'selected' : ''}>${esc(s)}</option>`).join('')}
         </select>
         <dl><dt>필요 자료</dt><dd>${esc(it.docs)}</dd><dt>확인 내용</dt><dd>${esc(it.check)}</dd><dt>담당</dt><dd>${esc(it.owner)}</dd></dl>
         ${it.notes.map((n) => `<div class="note">${esc(n)}</div>`).join('')}
         <div class="judge">
-          <label for="j${idx}">담당자 판단${canJudge ? '' : ' · 설계·시공 담당 기록'}</label>
+          <label for="j${idx}">담당자 판단${canJudge ? '' : ' · 시공사 조경 담당 기록'}</label>
           <textarea id="j${idx}" data-input="judge" data-i="${idx}" ${canJudge ? '' : 'disabled'} placeholder="${canJudge ? '예: 기초 위치에 매설관 없음 확인, 방수층 보호 상세 필요' : '아직 기록 없음'}">${esc(it.judgement)}</textarea>
         </div>
       </article>`;
@@ -739,7 +741,7 @@
         <div class="card flat" style="display:flex;flex-direction:column;gap:10px">
           <div class="tally"><span>자료 확보 <b>${ready}</b> / ${Rv.items.length}</span><span>담당자 판단 <b>${judged}</b> / ${Rv.items.length}</span></div>
           <div class="progress" aria-hidden="true"><div style="width:${(judged / Rv.items.length) * 100}%"></div></div>
-          <p class="small muted" style="margin:0">보는 사람 <b style="color:var(--ink)">${ROLES[S.role]}</b> · 입주민 열람, 관리사무소 자료 상태 변경, 설계·시공 담당 판단 기록</p>
+          <p class="small muted" style="margin:0">보는 사람 <b style="color:var(--ink)">${ROLES[S.role]}</b> · 입주자(리모델링 조합) 열람·선호 선택, 시공사 조경 담당 자료 상태·판단·승인 기록</p>
         </div>
         ${items}
       </section>
@@ -777,7 +779,7 @@
           </ul>
         </div>
         <button class="btn primary big" data-action="approve" ${S.role === 'pro' && judged === Rv.items.length && !Rv.approved ? '' : 'disabled'}>${Rv.approved ? '시공 승인 기록됨' : '시공 승인 기록'}</button>
-        ${S.role === 'pro' ? (judged < Rv.items.length ? `<p class="small muted" style="margin:-6px 0 0;text-align:center">모든 항목에 판단을 적어야 기록 가능 (${judged}/${Rv.items.length})</p>` : '') : '<p class="small muted" style="margin:-6px 0 0;text-align:center">시공 승인은 설계·시공 담당만 기록</p>'}
+        ${S.role === 'pro' ? (judged < Rv.items.length ? `<p class="small muted" style="margin:-6px 0 0;text-align:center">모든 항목에 판단을 적어야 기록 가능 (${judged}/${Rv.items.length})</p>` : '') : '<p class="small muted" style="margin:-6px 0 0;text-align:center">시공 승인은 시공사 조경 담당만 기록</p>'}
         <div class="no-print exports">
           <button class="btn" data-action="download-md">보고서 MD</button>
           <button class="btn" data-action="download-json">데이터 JSON</button>

@@ -124,15 +124,15 @@ try {
   })()`);
 
   const out = { roles: {} };
-  for (const k of ['resident', 'office', 'pro']) { await js(`__t.role('${k}')`); out.roles[k] = await js('__t.snap()'); }
+  for (const k of ['resident', 'pro']) { await js(`__t.role('${k}')`); out.roles[k] = await js('__t.snap()'); }
 
-  // 관리사무소: 자료 상태 변경 기록
-  await js(`__t.role('office')`);
+  // 시공사 조경 담당: 자료 상태 변경 기록
+  await js(`__t.role('pro')`);
   await js(`__t.change('[data-input="status"]', 3, '자료 요청 중')`);
   out.afterStatus = await js('__t.snap()');
   out.statusLogWho = await js(`[...document.querySelectorAll('.log li')].map((li) => li.textContent).find((t) => t.includes('자료 상태'))`);
 
-  // 설계·시공: 판단을 하나씩 적으며 승인 버튼 상태 확인
+  // 시공사 조경 담당: 판단을 하나씩 적으며 승인 버튼 상태 확인
   await js(`__t.role('pro')`);
   out.approveByJudged = [];
   const n = out.roles.pro.items;
@@ -142,7 +142,7 @@ try {
   }
   await js(`document.querySelector('[data-action="approve"]').click()`);
   out.afterApprove = await js('__t.snap()');
-  // 승인 후 입주민으로 바꾸면 다시 잠김
+  // 승인 후 입주자로 바꾸면 다시 잠김
   await js(`__t.role('resident')`);
   out.residentAfter = await js('__t.snap()');
 
