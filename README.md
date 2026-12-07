@@ -22,16 +22,23 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 · 팀 AURA
 
 </div>
 
-![배치 비교 화면](docs/screens/02-compare.png)
-
 <table>
 <tr>
-<td align="center" width="25%"><img src="docs/screens/m-listen.png" width="200" alt="휴대폰 요청 화면"><br><sub>요청 적기</sub></td>
-<td align="center" width="25%"><img src="docs/screens/m-compare.png" width="200" alt="휴대폰 비교 화면"><br><sub>배치 비교</sub></td>
-<td align="center" width="25%"><img src="docs/screens/m-3d.png" width="200" alt="휴대폰 3D 화면"><br><sub>3D 보기</sub></td>
-<td align="center" width="25%"><img src="docs/screens/m-vote.png" width="200" alt="휴대폰 투표 화면"><br><sub>휴대폰 투표</sub></td>
+<td align="center" width="25%"><img src="docs/screens/m-listen.png" width="200" alt="휴대폰 요청 화면"><br><sub>① 말로 요청</sub></td>
+<td align="center" width="25%"><img src="docs/screens/m-table.png" width="200" alt="휴대폰 수치표"><br><sub>② 두 안 비교</sub></td>
+<td align="center" width="25%"><img src="docs/screens/m-vote.png" width="200" alt="휴대폰 투표 화면"><br><sub>③ 주민 투표</sub></td>
+<td align="center" width="25%"><img src="docs/screens/m-3d.png" width="200" alt="휴대폰 3D 화면"><br><sub>④ 3D로 확인</sub></td>
 </tr>
 </table>
+
+<p align="center"><b>휴대폰 웹앱으로 설계함.</b> 주소를 열고 홈 화면에 추가하면 앱처럼 열림 (PC 화면도 지원)</p>
+
+<details>
+<summary>PC 화면</summary>
+
+![PC 배치 비교 화면](docs/screens/02-compare.png)
+
+</details>
 
 ## 목차
 
@@ -53,13 +60,29 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 · 팀 AURA
 | […/#tour](https://henrypark62.github.io/aura-landscape-mvp/#tour) | 시연 영상용. 요청부터 시공 승인까지 자막과 함께 자동 진행 (약 57초, 시연용 투표 3건 전송) |
 | [aura-same-space.onrender.com](https://aura-same-space.onrender.com) | 서버판. 키를 넣으면 Claude가 문장을 정리함. 15분 이상 접속이 없으면 첫 접속에 30~50초 대기 |
 
-**휴대폰에 설치**: 주소를 연 뒤 iPhone은 Safari 공유 → 홈 화면에 추가, Android는 Chrome 메뉴 → 홈 화면에 추가. 주소창 없이 열리고, 한 번 연 뒤에는 오프라인에서도 열림.
+**휴대폰에 설치**
+- iPhone: Safari로 주소 열기 → 공유 → 홈 화면에 추가
+- Android: Chrome으로 주소 열기 → 메뉴 → 홈 화면에 추가
+- 주소창 없이 앱처럼 열리고, 한 번 연 뒤에는 오프라인에서도 열림
 
 ## 화면별 기능
 
 ### 1. 요청 듣기
 
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/screens/m-start.png" width="240" alt="첫 화면"><br><sub>첫 화면 · 예시 문장</sub></td>
+<td align="center" width="33%"><img src="docs/screens/m-listen.png" width="240" alt="요청 정리"><br><sub>요청 → 조건 정리</sub></td>
+<td align="center" width="33%"><img src="docs/screens/m-conditions.png" width="240" alt="정리된 조건"><br><sub>필수·선호 직접 수정</sub></td>
+</tr>
+</table>
+
+<details>
+<summary>PC 화면</summary>
+
 ![요청 듣기](docs/screens/01-listen.png)
+
+</details>
 
 - 평소 말로 적은 요청을 **쉼터 수**와 **식재 면적**으로 정리
 - 조건마다 **필수 / 선호** 구분과 원문 근거 문구 표시
@@ -72,6 +95,21 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 · 팀 AURA
 
 ### 2. 배치 비교
 
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/screens/m-compare.png" width="240" alt="비교 첫 화면"><br><sub>충족 불가 안내 · 쉬운 설명</sub></td>
+<td align="center" width="33%"><img src="docs/screens/m-table.png" width="240" alt="수치표"><br><sub>요청 / A안 / B안 수치표</sub></td>
+<td align="center" width="33%"><img src="docs/screens/m-plan.png" width="240" alt="배치 도면"><br><sub>축척 막대·방위표가 있는 도면</sub></td>
+</tr>
+</table>
+
+<details>
+<summary>PC 화면</summary>
+
+![배치 비교](docs/screens/02-compare.png)
+
+</details>
+
 - 조건을 동시에 만족할 수 없으면 제목에 그 결과를 바로 적음. 예: "쉼터 2곳과 식재 136㎡는 동시 충족 불가"
 - **요청 / A안 / B안 수치표**: 그늘 쉼터, 식재 면적, 벤치, 교목, 산책로 침범, 필수 조건. 요청보다 모자란 값은 빨간색 (A안 식재 132㎡, B안 쉼터 1곳)
 - 휴대폰에서도 표에 두 안이 나란히 있어 도면 전환 없이 수치 비교
@@ -83,7 +121,19 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 · 팀 AURA
 
 **주민 선호 집계 · 휴대폰 투표**
 
-<img src="docs/screens/03-votes.png" width="720" alt="휴대폰 투표방과 집계">
+<table>
+<tr>
+<td align="center" width="50%"><img src="docs/screens/m-vote.png" width="260" alt="휴대폰 투표 화면"><br><sub>QR로 연 투표 화면</sub></td>
+<td align="center" width="50%"><img src="docs/screens/m-votes.png" width="260" alt="집계와 의견 정리"><br><sub>집계 · 사전 설문 비교 · 의견 정리</sub></td>
+</tr>
+</table>
+
+<details>
+<summary>PC 화면</summary>
+
+![투표방 QR과 집계](docs/screens/03-votes.png)
+
+</details>
 
 - **휴대폰 투표 열기** → 투표방(6자리)과 QR 표시. 주민이 각자 휴대폰으로 찍으면 투표 화면이 열림
 - 휴대폰 투표 화면: A·B 도면과 수치, 4개 선택지, 한 줄 의견. 한 기기에 한 표, 다시 누르면 바뀜
@@ -98,7 +148,18 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 · 팀 AURA
 
 **선택한 안 수정**
 
+<table>
+<tr>
+<td align="center" width="100%"><img src="docs/screens/m-edit.png" width="260" alt="쉼터 이동"><br><sub>S02 1m 이동 미리보기</sub></td>
+</tr>
+</table>
+
+<details>
+<summary>PC 화면</summary>
+
 ![쉼터 이동](docs/screens/04-edit.png)
+
+</details>
 
 - 쉼터를 눌러 화살표로 1m씩 이동
 - 바뀌는 칸(빨간 테두리)과 식재 변화를 먼저 보여 준 뒤 적용
@@ -108,9 +169,21 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 · 팀 AURA
 
 ### 3D 보기
 
+<table>
+<tr>
+<td align="center" width="50%"><img src="docs/screens/m-3d.png" width="260" alt="3D 비스듬히"><br><sub>비스듬히</sub></td>
+<td align="center" width="50%"><img src="docs/screens/m-3d-eye.png" width="260" alt="3D 눈높이"><br><sub>눈높이 1.6m</sub></td>
+</tr>
+</table>
+
+<details>
+<summary>PC 화면</summary>
+
 | 비스듬히 | 눈높이 |
 |---|---|
 | ![3D 비스듬히](docs/screens/05-3d.png) | ![3D 눈높이](docs/screens/06-3d-eye.png) |
+
+</details>
 
 - 안 카드, 수정 패널, 검토 요약의 "3D" 버튼
 - 계산된 배치를 실제 치수로 세운 모형
@@ -123,7 +196,20 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 · 팀 AURA
 
 ### 3. 시공 전 검토
 
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/screens/m-review.png" width="240" alt="점검표"><br><sub>점검 5항목 · 담당자 판단</sub></td>
+<td align="center" width="33%"><img src="docs/screens/m-summary.png" width="240" alt="검토 요약"><br><sub>검토 요약 · 3D</sub></td>
+<td align="center" width="33%"><img src="docs/screens/m-digest.png" width="240" alt="의견 정리와 수량"><br><sub>주민 의견 정리 · 수량 요약</sub></td>
+</tr>
+</table>
+
+<details>
+<summary>PC 화면</summary>
+
 ![시공 전 검토](docs/screens/07-review.png)
+
+</details>
 
 - 점검 5항목: 보행과 출입, 배수와 관수, 식재 기반, 지하 구조와 쉼터 기초, 공용부 변경
 - 1단계에서 넘어온 요청(조명, 반려동물 등)은 항목으로 추가
