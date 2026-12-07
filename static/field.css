@@ -49,7 +49,8 @@ body.field main{max-width:1400px}
 .f-chip.bad{border-color:var(--warn);color:var(--warn);background:var(--tint-warn)}
 .f-chip.mid{border-color:var(--sun);color:var(--sun-text);background:var(--tint-sun)}
 .f-views{position:absolute;left:10px;bottom:46px;display:flex;flex-wrap:wrap;gap:4px;z-index:2}
-.f-stage .f-views{bottom:auto;top:52px}
+.f-canvas-wrap{position:relative}
+.f-stage .f-views{bottom:auto;top:10px}
 .f-views button{min-height:34px;padding:0 10px;border:1px solid var(--hair-strong);border-radius:6px;background:rgba(255,255,255,.94);font-size:13px}
 .f-views button[aria-pressed=true]{background:var(--accent);border-color:var(--accent-line);color:var(--on-accent);font-weight:700}
 .f-hint{margin:8px 0 0;font-size:14px;color:var(--muted);min-height:22px}
@@ -137,3 +138,8 @@ body.field main{max-width:1400px}
   .f-out{grid-template-columns:1fr}
 }
 .f-fix{margin-top:8px;width:100%}
+/* 단지 종류: 3D 바로 위, 누르면 바로 바뀜 */
+.f-kindbar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--hair-strong);border-radius:8px;overflow:hidden;margin-bottom:8px;background:#fff}
+.f-kindbar button{min-height:44px;border:0;border-left:1px solid var(--hair-strong);background:#fff;font-size:15px;font-weight:600;color:var(--muted)}
+.f-kindbar button:first-child{border-left:0}
+.f-kindbar button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);font-weight:800}

@@ -25,7 +25,8 @@ function label(text, edge = '#4a5a4e') {
   return sp;
 }
 
-export function mount(el, { model, conflicts = [], selected = null, onPick = null, onHover = null }) {
+export function mount(el, opts0) {
+  const { model, conflicts = [], selected = null, onPick = null, onHover = null } = opts0;
   const [ex0, ey0, ex1, ey1] = model.ext;
   const cx = (ex0 + ex1) / 2, cy = (ey0 + ey1) / 2, SW = ex1 - ex0, SH = ey1 - ey0, R = Math.max(SW, SH);
   const P = (x, y) => [x - cx, cy - y];
@@ -71,20 +72,70 @@ export function mount(el, { model, conflicts = [], selected = null, onPick = nul
   }
   for (const a of model.areas.filter((q) => q.cls === 'shrubmass')) slab(a.pts, C.hedge, 0.03, 0.9);
   const buildings = model.areas.filter((a) => a.cls === 'building');
-  const BH = 45;   // 건물 15층 (층고 3m)
-  for (const a of buildings) {
-    const m = slab(a.pts, C.building, 0, BH);
-    m.material = new THREE.MeshStandardMaterial({ color: C.building, roughness: 0.95, transparent: true, opacity: 0.9 });
-    // 층 띠 (3m)
-    for (let y = 3; y < BH; y += 3) {
+  // 단지 종류에 따라 건물 모양이 바뀜: 아파트 15층 / 상가 2층(유리 1층, 차양) / 주택 2층(박공지붕, 울타리)
+  const KIND = { apt: { floors: 15, fh: 3 }, mall: { floors: 2, fh: 4 }, villa: { floors: 2, fh: 3 } };
+  let kind = KIND[opts0.kind] ? opts0.kind : 'apt';
+  const ctx = new THREE.Group(); scene.add(ctx);
+  let ctxGeoms = [], ctxMats = [];
+  const bbox = (pts) => { const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
+  function buildContext() {
+    ctxGeoms.forEach((g) => g.dispose()); ctxMats.forEach((m) => m.dispose());
+    ctx.traverse((o) => { if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } });
+    ctx.clear(); ctxGeoms = []; ctxMats = [];
+    const pb = parent, gb = gl; parent = ctx; gl = ctxGeoms;
+    const K = KIND[kind], H = K.floors * K.fh;
+    const own = (m) => { ctxMats.push(m); return m; };
+    const lines = (a, y, color) => {
       const g = new THREE.EdgesGeometry(new THREE.ShapeGeometry(new THREE.Shape(a.pts.map(([x, yy]) => { const [X, Z] = P(x, yy); return new THREE.Vector2(X, -Z); }))));
-      g.rotateX(-Math.PI / 2); geoms.push(g);
-      const ln = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: C.buildingEdge })); ln.position.y = y; scene.add(ln);
+      g.rotateX(-Math.PI / 2); ctxGeoms.push(g);
+      const ln = new THREE.LineSegments(g, own(new THREE.LineBasicMaterial({ color }))); ln.position.y = y; ctx.add(ln);
+    };
+    buildings.forEach((a, i) => {
+      const b = bbox(a.pts), [X, Z] = P((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), w = b.x1 - b.x0, d = b.y1 - b.y0;
+      if (kind === 'apt') {
+        const m = slab(a.pts, C.building, 0, H);
+        m.material = own(new THREE.MeshStandardMaterial({ color: C.building, roughness: 0.95, transparent: true, opacity: 0.9 }));
+        for (let y = K.fh; y < H; y += K.fh) lines(a, y, C.buildingEdge);
+      } else if (kind === 'mall') {
+        const m = slab(a.pts, 0xf3ead8, 0, H);
+        m.material = own(new THREE.MeshStandardMaterial({ color: 0xf3ead8, roughness: 0.9 }));
+        box(w + 0.08, 3.2, d + 0.08, 0x8fc3d8, X, 1.8, Z, false).material = own(new THREE.MeshStandardMaterial({ color: 0x8fc3d8, roughness: 0.2, metalness: 0.1 }));
+        lines(a, K.fh, 0xc9b89a);
+        // 남쪽 차양 (줄무늬)
+        const n = Math.max(2, Math.round(w / 2.4));
+        for (let k = 0; k < n; k++) box(w / n - 0.05, 0.1, 1.4, k % 2 ? 0xf2f0ea : 0xe58e5a, X - w / 2 + (k + 0.5) * (w / n), 3.7, Z + d / 2 + 0.7, true);
+        box(w * 0.5, 0.9, 0.12, 0x2f6b3d, X, H + 0.6, Z + d / 2 - 0.2);
+      } else {
+        // 주택: 2층 벽 + 박공지붕 + 창
+        const m = slab(a.pts, 0xfaf6ee, 0, H);
+        m.material = own(new THREE.MeshStandardMaterial({ color: 0xfaf6ee, roughness: 0.95 }));
+        lines(a, K.fh, 0xd9d0bf);
+        const long = w >= d, base = long ? d : w, len = long ? w : d, rh = Math.min(3.2, base * 0.45);
+        const tri = new THREE.Shape([new THREE.Vector2(-base / 2 - 0.4, 0), new THREE.Vector2(base / 2 + 0.4, 0), new THREE.Vector2(0, rh)]);
+        const rg = new THREE.ExtrudeGeometry(tri, { depth: len + 0.6, bevelEnabled: false }); rg.translate(0, 0, -(len + 0.6) / 2);
+        const roof = add(rg, 0x9a5a3c, X, H, Z, false); if (long) roof.rotation.y = Math.PI / 2;
+        for (let k = 1; k < Math.floor((long ? w : d) / 3); k++) {
+          const off = -((long ? w : d) / 2) + k * 3;
+          for (const y of [1.6, 4.6]) box(long ? 1.2 : 0.06, 1.2, long ? 0.06 : 1.2, 0x9cc7d6, X + (long ? off : (w / 2 + 0.02)), y, Z + (long ? d / 2 + 0.02 : off), false);
+        }
+      }
+      // 이름표: 아파트는 도면 문자, 그 밖은 단지 종류 이름
+      const tops = kind === 'apt' ? model.texts.filter((q) => ptIn([q.x, q.y], a.pts)) : [{ s: kind === 'mall' ? `상가 ${String.fromCharCode(65 + i)}동` : (i ? '별채' : '주택'), x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }];
+      for (const t of tops) { const sp = label(t.s); const [tx, tz] = P(t.x, t.y); sp.position.set(tx, H + (kind === 'villa' ? 4.6 : 1.8), tz); sp.scale.multiplyScalar(kind === 'apt' ? 2.2 : 1.6); ctx.add(sp); }
+    });
+    // 주택 정원: 대지 경계 낮은 나무 울타리
+    if (kind === 'villa') {
+      const pts = model.boundary;
+      for (let i = 0; i < pts.length; i++) {
+        const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % pts.length];
+        const [AX, AZ] = P(ax, ay), [BX, BZ] = P(bx, by), L = Math.hypot(BX - AX, BZ - AZ), ang = Math.atan2(BZ - AZ, BX - AX);
+        for (const y of [0.45, 0.95]) { const r = box(L, 0.08, 0.06, 0xb08a5c, (AX + BX) / 2, y, (AZ + BZ) / 2, false); r.rotation.y = -ang; }
+        for (let k = 0; k <= Math.floor(L / 2); k++) { const f = k / Math.max(1, Math.floor(L / 2)); box(0.1, 1.1, 0.1, 0x8c6238, AX + (BX - AX) * f, 0.55, AZ + (BZ - AZ) * f, false); }
+      }
     }
+    parent = pb; gl = gb;
   }
-  for (const t of model.texts.filter((q) => buildings.some((b) => ptIn([q.x, q.y], b.pts)))) {
-    const s = label(t.s); const [X, Z] = P(t.x, t.y); s.position.set(X, BH + 1.5, Z); s.scale.multiplyScalar(2.2); scene.add(s);
-  }
+  buildContext();
   function ptIn([x, y], pts) { let ins = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) ins = !ins; } return ins; }
 
   // ---------- 바뀌는 것: 객체, 표시
@@ -226,14 +277,14 @@ export function mount(el, { model, conflicts = [], selected = null, onPick = nul
     top: () => ({ pos: [0, fit(SW + 2, SH + 2) + 1, 0.01], target: [0, 0, 0] }),
     eye: () => ({ pos: [0, 1.6, SH / 2 + 2], target: [0, 1.4, 0] }),
     floor: (n = 3) => {
-      const y = Math.max(1.6, n * 3 - 1.4), front = frontAt();
+      const K = KIND[kind], y = Math.max(1.6, Math.min(n, K.floors) * K.fh - 1.4), front = frontAt();
       if (!front) return { pos: [0, y, -SH / 2], target: [0, 0, SH / 4] };
       return { pos: [front[0], y, front[1] + 0.5], target: [front[0] * 0.3, 0, front[1] + Math.min(SH * 0.7, 18 + y * 0.3)] };
     },
   };
-  let anim = null, last = 'oblique';
+  let anim = null, last = 'oblique', lastArg = null;
   function setView(name, arg, instant) {
-    if (!views[name]) return; last = name;
+    if (!views[name]) return; last = name; lastArg = arg;
     const v = views[name](arg);
     const to = { p: new THREE.Vector3(...v.pos), t: new THREE.Vector3(...v.target) };
     if (instant) { camera.position.copy(to.p); controls.target.copy(to.t); controls.update(); return; }
@@ -286,12 +337,13 @@ export function mount(el, { model, conflicts = [], selected = null, onPick = nul
   return {
     update(m, opts = {}) { curModel = m; draw(m, opts.conflicts || [], opts.selected || null); },
     setView, focus, setGhost,
+    setKind(k) { if (!KIND[k] || k === kind) return; kind = k; buildContext(); if (last === 'floor') setView('floor', lastArg); },
     view: () => last,
     snapshot: () => renderer.domElement.toDataURL('image/png'),
     dispose() {
       cv.removeEventListener('pointerdown', onDown); cv.removeEventListener('pointerup', onUp); cv.removeEventListener('pointermove', onMove);
       renderer.setAnimationLoop(null); ro.disconnect(); controls.dispose();
-      dynGeoms.forEach((g) => g.dispose()); geoms.forEach((g) => g.dispose());
+      dynGeoms.forEach((g) => g.dispose()); geoms.forEach((g) => g.dispose()); ctxGeoms.forEach((g) => g.dispose()); ctxMats.forEach((m) => m.dispose());
       scene.traverse((o) => { if (o.material && o.material.map) o.material.map.dispose(); });
       mats.forEach((mm) => mm.dispose()); renderer.dispose(); renderer.domElement.remove();
     },

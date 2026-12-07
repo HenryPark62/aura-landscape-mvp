@@ -751,6 +751,12 @@
   const PROFILE = {
     region: { label: '거주 지역', one: true, opts: [['urban', '도심'], ['suburb', '교외'], ['coast', '해안'], ['hill', '산자락']] },
     floor: { label: '주로 보는 층', one: true, opts: [['low', '저층 1~3층'], ['mid', '중층 4~10층'], ['high', '고층 11층 이상']] },
+    // 단지 종류별 층 선택지와 시점 층수
+    floorBy: {
+      apt: { label: '주로 보는 층', opts: [['low', '저층 1~3층', 2], ['mid', '중층 4~10층', 7], ['high', '고층 11층 이상', 15]] },
+      mall: { label: '보는 위치', opts: [['low', '1층 매장 앞', 1], ['mid', '2층 테라스', 2]] },
+      villa: { label: '보는 위치', opts: [['low', '1층 거실', 1], ['mid', '2층 창', 2]] },
+    },
     near: { label: '인근 시설', opts: [['school', '초등학교'], ['park', '공원'], ['shops', '상가'], ['station', '지하철역'], ['river', '하천']] },
     life: { label: '생활 방식', opts: [['pet', '반려동물'], ['kids', '어린이'], ['senior', '고령자'], ['walk', '운동·산책'], ['quiet', '조용한 휴식']] },
   };
@@ -767,12 +773,28 @@
       const type = evShort ? 'conifer' : 'tree';
       out.push({ key: 'trees', tag: '기준', title: `교목 ${needT}주 부족 → 식재지 빈 자리에 ${TYPES[type].label} ${needT}주`, why: `식재지 ${plantA}㎡ × ${guide.treePerM2.value}주 = ${ck.trees + needT}주 필요, 현재 ${ck.trees}주`, act: addAct(type, findSpots(m, type, needT, {}, guide), '기준: 교목 수량') });
     }
-    if (has('floor', 'low')) {
-      const sp = findSpots(m, 'conifer', 2, { zone: 'planting', nearBuilding: 12 }, guide);
-      out.push({ key: 'low', tag: '저층', title: '1~3층 창 앞 시선 차단: 건물 가까운 식재지에 상록교목 2주', why: '저층 세대는 사생활 보호와 겨울철에도 유지되는 차폐가 중요', act: addAct('conifer', sp, '옵션: 저층 시선 차단'), view: 2 });
+    const kind = prof.kind || 'apt';
+    const fl = (PROFILE.floorBy[kind] || PROFILE.floorBy.apt).opts.find((o) => o[0] === prof.floor);
+    const bld = m.areas.filter((a) => a.cls === 'building');
+    const nearB = (o, d) => bld.some((a) => (inPoly([o.x, o.y], a.pts) ? 0 : edgeDist([o.x, o.y], a.pts)) <= d);
+    if (kind === 'apt') {
+      if (has('floor', 'low')) {
+        const sp = findSpots(m, 'conifer', 2, { zone: 'planting', nearBuilding: 12 }, guide);
+        out.push({ key: 'low', tag: '저층', title: '1~3층 창 앞 시선 차단: 건물 가까운 식재지에 상록교목 2주', why: '저층 세대는 사생활 보호와 겨울철에도 유지되는 차폐가 중요', act: addAct('conifer', sp, '옵션: 저층 시선 차단'), view: 2 });
+      }
+      if (has('floor', 'mid')) out.push({ key: 'mid', tag: '중층', title: '7층 높이에서 보이는 모습 확인', why: '중층은 수관 윗면과 포장 패턴이 함께 보임', view: 7 });
+      if (has('floor', 'high')) out.push({ key: 'high', tag: '고층', title: '15층 높이에서 내려다본 수관·포장 패턴 확인', why: '고층 세대는 위에서 보는 녹지 비율과 수관 연결이 중요', view: 15 });
+    } else if (kind === 'mall') {
+      const front = live.filter((o) => o.cat === 'tree' && nearB(o, 3)).length;
+      out.push({ key: 'mall', tag: '상가 단지', title: front ? `매장 전면 3m 안 교목 ${front}주: 간판·진열창 가림 검토` : '매장 전면 3m 안 교목 없음: 간판·진열창 시야 확보', why: '매장 앞은 시야와 보행 공간이 우선. 그늘은 차양·파고라로 보완' });
+      const sp = findSpots(m, 'bench', 2, { zone: 'lawn' }, guide);
+      out.push({ key: 'mall-rest', tag: '상가 단지', title: '이용객 대기용 벤치 2개', why: '매장 이용객과 보행 동선이 겹치지 않는 잔디 쪽', act: addAct('bench', sp, '옵션: 상가 이용객 휴식') });
+      if (fl) out.push({ key: 'mall-view', tag: fl[1], title: `${fl[1]}에서 보이는 모습 확인`, why: '매장 쪽에서 본 조경 시야', view: fl[2] });
+    } else {
+      const sp = findSpots(m, 'shrub', 4, { zone: 'planting', nearBuilding: 6 }, guide);
+      out.push({ key: 'villa', tag: '주택 정원', title: '집 앞 식재지에 관목 4주로 낮은 생울타리', why: '대지 경계 울타리 안쪽으로 사생활 보호, 높이 1m 안팎으로 시야는 열어 둠', act: addAct('shrub', sp, '옵션: 주택 정원 생울타리') });
+      if (fl) out.push({ key: 'villa-view', tag: fl[1], title: `${fl[1]}에서 정원 보기`, why: '거실·창에서 보이는 정원 구성 확인', view: fl[2] });
     }
-    if (has('floor', 'mid')) out.push({ key: 'mid', tag: '중층', title: '7층 높이에서 보이는 모습 확인', why: '중층은 수관 윗면과 포장 패턴이 함께 보임', view: 7 });
-    if (has('floor', 'high')) out.push({ key: 'high', tag: '고층', title: '15층 높이에서 내려다본 수관·포장 패턴 확인', why: '고층 세대는 위에서 보는 녹지 비율과 수관 연결이 중요', view: 15 });
     if (has('region', 'coast')) out.push({ key: 'coast', tag: '해안', title: '내염성 수종 권장: 해송·사철나무·돈나무', why: '바닷바람의 염분 피해. 상록교목 표기 수종 검토' });
     if (has('region', 'urban')) out.push({ key: 'urban', tag: '도심', title: '미세먼지 저감·차음 수종 권장: 느티나무·이팝나무·측백 생울타리', why: '도로 소음과 미세먼지 노출' });
     if (has('region', 'hill')) out.push({ key: 'hill', tag: '산자락', title: '주변 산림과 이어지는 향토수종 권장: 산딸나무·때죽나무', why: '주변 경관 연속성, 관리 부담 감소' });

@@ -125,21 +125,27 @@
   }
 
   // ------------------------------------------------------------ 2. 3D에서 보고 고치기
-  const floorOf = () => ({ low: 2, mid: 7, high: 15 }[S.profile.floor] || 7);
+  const floorSet = () => C.PROFILE.floorBy[S.profile.kind] || C.PROFILE.floorBy.apt;
+  const floorOf = () => { const f = floorSet().opts, o = f.find((q) => q[0] === S.profile.floor) || f[Math.min(1, f.length - 1)]; return o[2]; };
   function step2() {
     if (!document.getElementById('stage')) {
       $app.innerHTML = `<div class="f-work">
         <section class="f-stage">
+          <div class="f-kindbar" id="kindbar" role="group" aria-label="단지 종류"></div>
           <div class="f-status" id="status"></div>
-          <div class="f-canvas" id="stage"><p class="viewer-msg">3D 불러오는 중…</p></div>
-          <div class="f-views" id="views"></div>
+          <div class="f-canvas-wrap"><div class="f-canvas" id="stage"><p class="viewer-msg">3D 불러오는 중…</p></div>
+          <div class="f-views" id="views"></div></div>
           <p class="f-hint" id="hint"></p>
         </section>
         <aside class="f-side" id="side"></aside>
       </div>`;
       loadViewer();
     }
-    renderStatus(); renderViews(); renderSide();
+    renderKind(); renderStatus(); renderViews(); renderSide();
+  }
+  function renderKind() {
+    const el = document.getElementById('kindbar'); if (!el) return;
+    el.innerHTML = C.KINDS.map((k) => `<button data-prof="kind" data-v="${k.key}" aria-pressed="${S.profile.kind === k.key}">${k.label}</button>`).join('');
   }
   async function loadViewer() {
     const box = document.getElementById('stage');
@@ -147,7 +153,7 @@
       view3d = view3d || await import('./site3d.js');
       if (S.step !== 2 || !document.getElementById('stage')) return;
       box.innerHTML = '';
-      viewer = view3d.mount(box, { model: CUR, conflicts: CONF, selected: S.sel, onPick, onHover });
+      viewer = view3d.mount(box, { model: CUR, conflicts: CONF, selected: S.sel, onPick, onHover, kind: S.profile.kind });
     } catch (e) { box.innerHTML = '<p class="viewer-msg">이 기기에서는 3D를 열 수 없음. 인터넷 연결을 확인해 주세요.</p>'; }
   }
   function refresh(opts = {}) {
@@ -165,7 +171,7 @@
   function renderViews() {
     const el = document.getElementById('views'); if (!el) return;
     const cur = viewer ? viewer.view() : 'oblique';
-    el.innerHTML = [['oblique', '비스듬히'], ['top', '위에서'], ['eye', '사람 눈높이'], ['floor', `${floorOf()}층 창에서`]].map(([k, t]) => `<button data-view="${k}" aria-pressed="${cur === k}">${t}</button>`).join('');
+    el.innerHTML = [['oblique', '비스듬히'], ['top', '위에서'], ['eye', '사람 눈높이'], ['floor', `${floorOf()}층${S.profile.kind === 'apt' ? ' 창' : ''}에서`]].map(([k, t]) => `<button data-view="${k}" aria-pressed="${cur === k}">${t}</button>`).join('');
   }
   function renderSide(opts = {}) {
     const el = document.getElementById('side'); if (!el) return;
@@ -184,9 +190,8 @@
       return `<button data-prof="${key}" data-v="${k}" aria-pressed="${on}">${t}</button>`;
     }).join('')}</div>`;
     const adv = advice();
-    return `<div class="f-group"><h3>단지 종류</h3>${seg('kind', C.KINDS.map((k) => [k.key, k.label]), true)}</div>
-      <div class="f-group"><h3>${PR.region.label}</h3>${seg('region', PR.region.opts, true)}</div>
-      <div class="f-group"><h3>${PR.floor.label}</h3>${seg('floor', PR.floor.opts, true)}</div>
+    return `<div class="f-group"><h3>${PR.region.label}</h3>${seg('region', PR.region.opts, true)}</div>
+      <div class="f-group"><h3>${floorSet().label}</h3>${seg('floor', floorSet().opts, true)}</div>
       <div class="f-group"><h3>${PR.near.label} <small>여러 개</small></h3>${seg('near', PR.near.opts)}</div>
       <div class="f-group"><h3>${PR.life.label} <small>여러 개</small></h3>${seg('life', PR.life.opts)}</div>
       <div class="f-group"><h3>추천 ${adv.length}건</h3>
@@ -375,7 +380,14 @@
       const P = S.profile, k = d.prof, v = d.v;
       if (C.PROFILE[k] && !C.PROFILE[k].one) P[k] = P[k].includes(v) ? P[k].filter((x) => x !== v) : [...P[k], v];
       else P[k] = P[k] === v && k !== 'kind' ? null : v;
-      ADV = null; renderSide(); renderViews(); save();
+      if (k === 'kind') {
+        if (!floorSet().opts.some((o) => o[0] === P.floor)) P.floor = null;   // 상가·주택에는 고층이 없음
+        if (S.tool && !C.TYPES[S.tool].kinds.includes(v)) S.tool = null;
+        if (viewer) viewer.setKind(v);
+        const kl = C.KINDS.find((q) => q.key === v).label;
+        setTimeout(() => flash(`${kl}: 건물 모양·추가 목록·추천이 바뀜`), 0);
+      }
+      ADV = null; renderKind(); renderSide(); renderViews(); save();
       if (k === 'floor' && P.floor && viewer) { viewer.setView('floor', floorOf()); setTimeout(renderViews, 0); }
       return;
     }
