@@ -471,3 +471,5 @@ svg.plot.pinnable{cursor:crosshair;touch-action:manipulation}
   .build-msg{order:-1}
   .build-load{justify-content:flex-start}
 }
+.brand-icon{align-self:center;border-radius:7px;display:block}
+.top .f-alt{color:var(--accent-text,#2f6b2a);font-weight:700;font-size:14px;text-decoration:none;white-space:nowrap}

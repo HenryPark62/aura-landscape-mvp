@@ -1,11 +1,19 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#8ACF84"/>
-  <rect x="128" y="128" width="256" height="256" rx="18" fill="#FFFFFF"/>
-  <rect x="236" y="128" width="40" height="256" fill="#E4E8E2"/>
-  <rect x="150" y="150" width="64" height="64" rx="10" fill="#5AA660"/>
-  <rect x="150" y="226" width="64" height="64" rx="10" fill="#5AA660"/>
-  <rect x="150" y="302" width="64" height="60" rx="10" fill="#5AA660"/>
-  <rect x="298" y="150" width="64" height="64" rx="10" fill="#5AA660"/>
-  <rect x="298" y="226" width="64" height="64" rx="10" fill="#5AA660"/>
-  <rect x="292" y="296" width="76" height="72" rx="10" fill="#C98F55"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" rx="232" fill="#E4F0C8"/>
+  <rect x="154" y="194" width="716" height="676" rx="152" fill="#FCFBF6" stroke="#3F6B22" stroke-width="50"/>
+  <path d="M442 219 C408 330 470 520 482 700 C488 780 474 828 462 845 L580 845 C592 790 600 720 592 640 C578 520 520 380 562 219 Z" fill="#EADFC8"/>
+  <g stroke="#3F6B22" stroke-width="30">
+    <circle cx="307" cy="378" r="87" fill="#8CC456"/>
+    <circle cx="717" cy="378" r="87" fill="#8CC456"/>
+    <circle cx="307" cy="635" r="87" fill="#8CC456"/>
+  </g>
+  <g fill="#B5DC85"><circle cx="281" cy="352" r="26"/><circle cx="691" cy="352" r="26"/><circle cx="281" cy="609" r="26"/></g>
+  <rect x="645" y="604" width="143" height="143" rx="40" fill="#B47C48" stroke="#3F6B22" stroke-width="30"/>
+  <g fill="#E2B98C"><rect x="676" y="648" width="82" height="20" rx="10"/><rect x="676" y="688" width="82" height="20" rx="10"/></g>
+  <path d="M767 228 C760 180 774 140 814 114" fill="none" stroke="#3F6B22" stroke-width="30" stroke-linecap="round"/>
+  <path d="M767 226 C761 182 774 143 812 117" fill="none" stroke="#A8D45F" stroke-width="10" stroke-linecap="round"/>
+  <g fill="#A8D45F" stroke="#3F6B22" stroke-width="16" stroke-linejoin="round">
+    <path d="M692 54 C742 38 800 58 809 126 C752 136 702 108 692 54 Z"/>
+    <path d="M818 122 C842 62 900 42 952 70 C926 122 870 142 818 122 Z"/>
+  </g>
 </svg>
