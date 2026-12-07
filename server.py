@@ -29,6 +29,7 @@ from aura.edit import MoveRequest, move_shelter
 from aura.layout import default_site
 from aura.poll import CloseIn, PollClosed, PollCreate, VoteIn, store as poll_store
 from aura.review import STATUSES, build_items
+from aura.sandbox import CheckRequest, check as sandbox_check
 
 ROOT = Path(__file__).resolve().parent
 app = FastAPI(title="AURA 같은공간 MVP")
@@ -150,6 +151,11 @@ def solve(req: SolveRequest):
 @app.post("/api/edit/move")
 def edit_move(req: MoveRequest):
     return move_shelter(default_site(), req)
+
+
+@app.post("/api/layout/check")
+def layout_check(req: CheckRequest):
+    return sandbox_check(default_site(), req)
 
 
 @app.post("/api/review")

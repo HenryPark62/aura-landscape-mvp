@@ -24,7 +24,7 @@ function label(text) {
   return sp;
 }
 
-export function mount(el, { layout, site, selectedId = null, changed = [] }) {
+export function mount(el, { layout, site, selectedId = null, changed = [], build = false, onHover = null, onTap = null }) {
   const W = site.width, H = site.height;
   const P = (x, y) => [x - W / 2, y - H / 2];  // 도면 (x, y) → 장면 (X, Z)
 
@@ -51,10 +51,11 @@ export function mount(el, { layout, site, selectedId = null, changed = [] }) {
   const mats = new Map();
   const mat = (color) => { if (!mats.has(color)) mats.set(color, new THREE.MeshStandardMaterial({ color, roughness: 0.9 })); return mats.get(color); };
   const geoms = [];
+  let parent = scene, gl = geoms;  // 배치가 바뀌는 부분은 dyn 그룹에 따로 모아 다시 그림
   const box = (w, h, d, color, x, y, z, shadow = true) => {
-    const g = new THREE.BoxGeometry(w, h, d); geoms.push(g);
+    const g = new THREE.BoxGeometry(w, h, d); gl.push(g);
     const m = new THREE.Mesh(g, mat(color)); m.position.set(x, y, z);
-    m.castShadow = shadow; m.receiveShadow = true; scene.add(m); return m;
+    m.castShadow = shadow; m.receiveShadow = true; parent.add(m); return m;
   };
 
   // 바닥과 대상지
@@ -73,18 +74,38 @@ export function mount(el, { layout, site, selectedId = null, changed = [] }) {
     box(e.w, 0.05, 1, COLOR.entrance, X, 0.03, Z, false);
   }
 
+  if (build) {  // 1m 격자
+    const pts = [];
+    for (let x = 0; x <= W; x++) pts.push(x - W / 2, 0.075, -H / 2, x - W / 2, 0.075, H / 2);
+    for (let y = 0; y <= H; y++) pts.push(-W / 2, 0.075, y - H / 2, W / 2, 0.075, y - H / 2);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); geoms.push(g);
+    const gridMat = new THREE.LineBasicMaterial({ color: 0xb9c7b5 });
+    scene.add(new THREE.LineSegments(g, gridMat)); mats.set('grid', gridMat);
+  }
+
   // 식재 구역과 교목
   const trunkG = new THREE.CylinderGeometry(0.075, 0.09, 2.2, 10); geoms.push(trunkG);
   const leafG = new THREE.IcosahedronGeometry(1, 2); geoms.push(leafG);
+  const dyn = new THREE.Group(); scene.add(dyn);
+  let dynGeoms = [];
+  function drawLayout(layout, selectedId, changed) {
+  dynGeoms.forEach((g) => g.dispose());
+  dyn.traverse((o) => { if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } if (o.isLineSegments) o.material.dispose(); });
+  dyn.clear(); dynGeoms = []; parent = dyn; gl = dynGeoms;
   for (const t of layout.tiles) {
     const [X, Z] = P(t.x + t.w / 2, t.y + t.h / 2);
     box(t.w - 0.2, 0.28, t.h - 0.2, COLOR.planter, X, 0.2, Z);
     box(t.w - 0.36, 0.02, t.h - 0.36, COLOR.soil, X, 0.35, Z, false);
     const r = hash(t.x, t.y);
-    const trunk = new THREE.Mesh(trunkG, mat(COLOR.trunk)); trunk.position.set(X, 0.35 + 1.1, Z); trunk.castShadow = true; scene.add(trunk);
     const leaf = new THREE.Mesh(leafG, mat(COLOR.leaf[Math.floor(r * 3)]));
+    if (build) {  // 칸이 가리지 않게 낮은 수관만
+      const s = 0.55 + r * 0.1;
+      leaf.scale.set(s, s * 0.7, s); leaf.position.set(X, 0.75, Z); leaf.castShadow = true; dyn.add(leaf);
+      continue;
+    }
+    const trunk = new THREE.Mesh(trunkG, mat(COLOR.trunk)); trunk.position.set(X, 0.35 + 1.1, Z); trunk.castShadow = true; dyn.add(trunk);
     const s = 0.9 + r * 0.2;
-    leaf.scale.set(s, s * 1.05, s); leaf.position.set(X, 3.0 + r * 0.1, Z); leaf.castShadow = true; scene.add(leaf);
+    leaf.scale.set(s, s * 1.05, s); leaf.position.set(X, 3.0 + r * 0.1, Z); leaf.castShadow = true; dyn.add(leaf);
   }
 
   // 쉼터 (퍼걸러), 벤치, 번호
@@ -102,13 +123,27 @@ export function mount(el, { layout, site, selectedId = null, changed = [] }) {
       box(1.8, 0.08, 0.45, COLOR.bench, X, 0.48, bz);
       box(0.08, 0.4, 0.4, COLOR.post, X - 0.8, 0.26, bz); box(0.08, 0.4, 0.4, COLOR.post, X + 0.8, 0.26, bz);
     }
-    const tag = label(sh.id); tag.position.set(X, 3.4, Z); scene.add(tag);
+    const tag = label(sh.id); tag.position.set(X, 3.4, Z); dyn.add(tag);
   }
   for (const c of changed) {
     const [X, Z] = P(c.x + 0.5, c.y + 0.5);
-    const g = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.96, 0.02, 0.96)); geoms.push(g);
+    const g = new THREE.EdgesGeometry(new THREE.BoxGeometry(0.96, 0.02, 0.96)); dynGeoms.push(g);
     const line = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: COLOR.changed }));
-    line.position.set(X, 0.4, Z); scene.add(line);
+    line.position.set(X, 0.4, Z); dyn.add(line);
+  }
+  parent = scene; gl = geoms;
+  }
+  drawLayout(layout, selectedId, changed);
+
+  // 직접 배치: 놓을 자리 미리보기 (초록 = 놓을 수 있음, 빨강 = 안 됨)
+  const ghostMat = new THREE.MeshBasicMaterial({ color: 0x4f9f55, transparent: true, opacity: 0.45, depthWrite: false });
+  const ghostG = new THREE.BoxGeometry(1, 1, 1); geoms.push(ghostG);
+  const ghost = new THREE.Mesh(ghostG, ghostMat); ghost.visible = false; ghost.renderOrder = 5; scene.add(ghost);
+  function setGhost(g) {
+    if (!g) { ghost.visible = false; return; }
+    const r = g.rect, [X, Z] = P(r.x + r.w / 2, r.y + r.h / 2), hgt = g.kind === 'shelter' ? 2.6 : 0.5;
+    ghost.scale.set(r.w - 0.06, hgt, r.h - 0.06); ghost.position.set(X, hgt / 2 + 0.05, Z);
+    ghostMat.color.set(g.ok ? 0x4f9f55 : 0xc14828); ghost.visible = true;
   }
 
   const controls = new OrbitControls(camera, renderer.domElement);
@@ -128,6 +163,10 @@ export function mount(el, { layout, site, selectedId = null, changed = [] }) {
       return { pos: dir.normalize().multiplyScalar(d).toArray(), target: [0, 0.5, 0] };
     },
     top: () => ({ pos: [0, Math.max(24, fit(W + 2, H + 2) + 1), 0.01], target: [0, 0, 0] }),
+    build: () => {
+      const dir = new THREE.Vector3(0, 16, 9), d = Math.max(12, fit(W + 1.5, H + 3) * (camera.aspect < 1 ? 1.12 : 1.0));
+      return { pos: dir.normalize().multiplyScalar(d).toArray(), target: [0, 0, 0.6] };
+    },
     eye: () => ({ pos: [south.x + south.w / 2 - W / 2, 1.6, H / 2 + (camera.aspect < 1 ? 7 : 2)], target: [south.x + south.w / 2 - W / 2, 1.6, -H / 2] }),
   };
   let anim = null;
@@ -147,7 +186,35 @@ export function mount(el, { layout, site, selectedId = null, changed = [] }) {
     camera.aspect = w / h; camera.updateProjectionMatrix();
   }
   resize();
-  setView('oblique', true);
+  setView(build ? 'build' : 'oblique', true);
+
+  // 누른 위치 → 부지 좌표 (m). 끌기(회전)와 누르기를 움직인 거리로 구분
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.1);
+  const pick = (ev) => {
+    const b = renderer.domElement.getBoundingClientRect();
+    ndc.set(((ev.clientX - b.left) / b.width) * 2 - 1, -((ev.clientY - b.top) / b.height) * 2 + 1);
+    ray.setFromCamera(ndc, camera);
+    const hit = new THREE.Vector3();
+    if (!ray.ray.intersectPlane(floor, hit)) return null;
+    const x = hit.x + W / 2, y = hit.z + H / 2;
+    return x < 0 || y < 0 || x > W || y > H ? null : { x, y };
+  };
+  let down = null;
+  const cv = renderer.domElement;
+  const onDown = (ev) => { down = { x: ev.clientX, y: ev.clientY, t: performance.now() }; };
+  const onUp = (ev) => {
+    if (!down) return;
+    const moved = Math.hypot(ev.clientX - down.x, ev.clientY - down.y), dt = performance.now() - down.t;
+    down = null;
+    if (moved < 8 && dt < 600 && onTap) onTap(pick(ev));
+  };
+  const onMove = (ev) => { if (ev.pointerType === 'mouse' && !ev.buttons && onHover) onHover(pick(ev)); };
+  const onLeave = () => { if (onHover) onHover(null); };
+  if (build) {
+    cv.addEventListener('pointerdown', onDown); cv.addEventListener('pointerup', onUp);
+    cv.addEventListener('pointermove', onMove); cv.addEventListener('pointerleave', onLeave);
+    cv.style.cursor = 'crosshair';
+  }
   const ro = new ResizeObserver(resize); ro.observe(el);
 
   renderer.setAnimationLoop((now) => {
@@ -163,7 +230,12 @@ export function mount(el, { layout, site, selectedId = null, changed = [] }) {
 
   return {
     setView,
+    update(layout, opts = {}) { drawLayout(layout, opts.selectedId || null, opts.changed || []); },
+    setGhost,
     dispose() {
+      cv.removeEventListener('pointerdown', onDown); cv.removeEventListener('pointerup', onUp);
+      cv.removeEventListener('pointermove', onMove); cv.removeEventListener('pointerleave', onLeave);
+      drawLayout({ tiles: [], shelters: [] }, null, []);
       renderer.setAnimationLoop(null); ro.disconnect(); controls.dispose();
       scene.traverse((o) => { if (o.material && o.material.map) o.material.map.dispose(); });
       geoms.forEach((g) => g.dispose()); mats.forEach((m) => m.dispose());

@@ -255,7 +255,7 @@ nav.tabbar{display:none}
   .page-title h1{font-size:24px}
   .plans,.below{grid-template-columns:minmax(0,1fr)}
   .ab-toggle{display:inline-flex}
-  .plans[data-show=A] .plan[data-key=B],.plans[data-show=B] .plan[data-key=A]{display:none}
+  .plans[data-show=A] .plan:not([data-key=A]),.plans[data-show=B] .plan:not([data-key=B]),.plans[data-show=C] .plan:not([data-key=C]){display:none}
   .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
   .metric:nth-child(3){padding-left:0;border-left:0}
   .metric:nth-child(n+3){border-top:1px solid var(--hair)}
@@ -422,4 +422,31 @@ svg.plot.pinnable{cursor:crosshair;touch-action:manipulation}
   .tab-compare{font-size:14px}
   .tab-compare th,.tab-compare td{padding:8px 8px 8px 0}
   .tab-compare td b{font-size:15px}
+}
+
+/* 직접 배치 (C안) */
+.build-entry{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px 20px;margin-top:20px}
+.build-entry h2{font-size:17px}
+.build-entry p{margin:4px 0 0}
+.build-stats{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 22px;padding:10px 16px;border-bottom:1px solid var(--hair);font-variant-numeric:tabular-nums}
+.bstat{display:flex;align-items:baseline;gap:6px}
+.bstat .k{font-size:13px;color:var(--muted)}
+.bstat b{font-size:19px}
+.bstat .goal{font-size:12px;color:var(--muted)}
+.build-stats .short{color:var(--warn)}
+.build-stats .good{color:var(--accent-text);font-weight:600}
+.bline{flex-basis:100%;font-size:13px;color:var(--muted)}
+.build-foot{display:grid;grid-template-columns:auto auto 1fr auto;align-items:center}
+.build-load{display:flex;gap:6px}
+.build-msg{margin:0;font-size:14px;color:var(--muted)}
+.build-msg.warn{color:var(--warn);font-weight:600}
+.seg.tools button{min-height:40px;padding:0 14px;font-size:14px}
+@media (max-width:720px){
+  .build-stats{gap:4px 14px;padding:8px 12px}
+  .bstat b{font-size:16px}
+  .bstat .goal{display:none}
+  .build-foot{grid-template-columns:1fr auto;gap:8px}
+  .build-foot .tools{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,1fr)}
+  .build-msg{grid-column:1/-1;order:-1}
+  .build-foot .btn.primary{grid-column:1/-1}
 }

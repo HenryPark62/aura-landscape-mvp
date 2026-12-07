@@ -27,7 +27,7 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 · 팀 AURA
 <td align="center" width="25%"><img src="docs/screens/m-listen.png" width="200" alt="휴대폰 요청 화면"><br><sub>① 말로 요청</sub></td>
 <td align="center" width="25%"><img src="docs/screens/m-table.png" width="200" alt="휴대폰 수치표"><br><sub>② 두 안 비교</sub></td>
 <td align="center" width="25%"><img src="docs/screens/m-vote.png" width="200" alt="휴대폰 투표 화면"><br><sub>③ 주민 투표</sub></td>
-<td align="center" width="25%"><img src="docs/screens/m-3d.png" width="200" alt="휴대폰 3D 화면"><br><sub>④ 3D로 확인</sub></td>
+<td align="center" width="25%"><img src="docs/screens/m-build.png" width="200" alt="휴대폰 직접 배치 화면"><br><sub>④ 3D에서 직접 배치</sub></td>
 </tr>
 </table>
 
@@ -166,6 +166,31 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 · 팀 AURA
 - 나머지 쉼터와 산책로는 그대로 두고, 겹친 식재 구역만 다시 배치
 - 산책로를 침범하는 이동은 거절
 - 적용할 때마다 v1 → v2로 버전 기록
+
+### 직접 배치 (C안)
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/screens/m-build.png" width="240" alt="직접 배치 화면"><br><sub>3D 부지에 쉼터·식재 놓기</sub></td>
+<td align="center" width="33%"><img src="docs/screens/m-build-warn.png" width="240" alt="규칙 위반 안내"><br><sub>놓을 수 없는 자리는 이유 표시</sub></td>
+<td align="center" width="33%"><img src="docs/screens/m-build-table.png" width="240" alt="C안 수치표"><br><sub>C안으로 비교에 추가</sub></td>
+</tr>
+</table>
+
+<details>
+<summary>PC 화면</summary>
+
+![직접 배치](docs/screens/08-build.png)
+
+</details>
+
+- 비교 화면의 **직접 배치** → 3D 부지에서 A안 배치로 시작 (A안·B안 불러오기, 비우기 가능)
+- 도구: 쉼터 3×3 / 식재 2×2 / 빼기. 휴대폰은 칸을 누르면 놓임, PC는 마우스를 올리면 놓일 자리가 초록·빨강으로 미리 보임
+- 위쪽 수치 막대가 놓을 때마다 바로 바뀜: 쉼터, 식재 면적, 벤치, 교목, 요청 대비 부족분, 같은 쉼터 수에서 엔진이 찾은 최대 식재와의 차이
+- 규칙은 배치 엔진과 같음: 산책로·출입구·부지 밖·겹침 금지, 쉼터는 산책로에 붙어야 함
+- **이 배치로 정하기** → 서버 엔진이 다시 검사한 뒤 C안으로 수치표와 안 카드에 추가. 이후 쉼터 이동, 시공 전 검토, 보고서는 A·B안과 같은 흐름
+- 필수 조건이 줄어드는 배치는 기존처럼 변경 동의를 거쳐야 선택 가능
+- 직접 배치 화면에서는 칸이 가리지 않도록 나무를 낮게 그리고 1m 격자를 표시
 
 ### 3D 보기
 
@@ -371,6 +396,7 @@ node tools\record_tour.mjs https://henrypark62.github.io/aura-landscape-mvp/ fra
 | `aura/review.py` | 시공 전 점검 5항목 + 넘어온 요청 연결 |
 | `aura/poll.py` | 휴대폰 투표방 저장 (파일 / GitHub Gist) |
 | `data/site.json` | 16m × 12m 가상 부지, 폭 2m 중앙 산책로, 출입구 2곳 |
+| `aura/sandbox.py` · `static/sandbox.js` | 직접 배치 검사와 수치 (같은 규칙, 결과 비교 테스트) |
 | `aura/assist.py` | 배치안 쉬운 설명, 주민 의견 정리 (Claude / 규칙) |
 | `server.py` | FastAPI 서버, Claude 호출 상한, 투표방 API |
 | `static/app.js` · `style.css` | 화면 (빌드 없음, 서체 Pretendard) |

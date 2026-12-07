@@ -436,6 +436,10 @@
     if (p === 'api/review') return review(body);
     if (p === 'api/explain') return explain(body);
     if (p === 'api/digest') return digest(body);
+    if (p === 'api/layout/check') {
+      const SB = typeof module !== 'undefined' && module.exports ? require('./sandbox.js') : root.AuraSandbox;
+      return SB.check(D.site, D.frontier, body);
+    }
     throw new Error(`${path} 없음`);
   }
 

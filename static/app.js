@@ -357,7 +357,7 @@
 
   // ------------------------------------------------------------ 2. 배치 비교
   function tabHTML(R) {
-    const ps = R.plans.slice(0, 2), req = S.req || blankReq();
+    const ps = R.plans.slice(0, 3), req = S.req || blankReq();
     const short = (p, item) => (p.diffs || []).find((d) => d.item === item && d.diff < 0);
     const goal = (c, u) => (c && c.value != null ? `${c.value}${u} <span class="pri">${priOf(c)}</span>` : '—');
     const row = (label, reqCell, cell) => `<tr><th scope="row">${label}</th><td class="req">${reqCell}</td>${ps.map((p) => `<td>${cell(p)}</td>`).join('')}</tr>`;
@@ -393,10 +393,13 @@
       const chosen = S.chosen && S.chosen.key === p.key;
       const status = p.requires_consent ? '<span class="status warn">필수 조건 변경 필요</span>'
         : p.recommended ? `<span class="status good">${p.meets_all ? '조건 모두 충족' : '필수 조건 유지'}</span>`
-        : p.kind === 'compare' ? '<span class="status gray">비교용</span>' : '';
+        : p.kind === 'compare' ? '<span class="status gray">비교용</span>'
+        : p.kind === 'custom' ? '<span class="status gray">직접 배치</span>' : '';
       return `<article class="card plan ${chosen ? 'chosen' : ''}" data-key="${p.key}">
         <div class="plan-head"><span class="key">${p.key}</span><h3>${esc(p.title)}</h3>${status}</div>
         ${S.explain && S.explain.plans[p.key] ? `<p class="plan-note">${esc(S.explain.plans[p.key])}</p>` : ''}
+        ${p.kind === 'custom' && p.engine_best_m2 != null ? `<p class="plan-note">주민이 직접 놓은 배치. 쉼터 ${p.layout.shelter_count}곳 기준 계산 최대 ${p.engine_best_m2}㎡${p.gap_m2 ? ` 대비 ${p.gap_m2}㎡` : '와 같음'}</p>` : ''}
+        ${p.kind === 'custom' ? '<button class="link-btn" data-action="build-open">다시 배치하기</button>' : ''}
         ${planSVG(p.layout, SITE, { label: `${p.key}안 배치도`, pins: pinsFor(p.key) })}
         ${p.diffs.length ? p.diffs.map((d) => `<div class="diff">${esc(diffText(d))}</div>`).join('') : '<div class="diff ok">요청 조건 충족</div>'}
         ${p.requires_consent ? `<div class="consent-note">${esc(p.consent_reason)}. 선택하려면 변경 동의 필요.</div>` : ''}
@@ -424,6 +427,10 @@
       <span><i class="sw" style="background:var(--walk)"></i>산책로 (고정)</span>
       <span><i class="sw" style="background:var(--sun)"></i>출입구</span>
     </div>
+    <section class="card build-entry">
+      <div><h2>직접 배치해 보기</h2><p class="small muted">3D 부지에 쉼터와 식재 구역을 놓으면 수치가 바로 바뀜. 정한 배치는 C안으로 비교에 추가</p></div>
+      <button class="btn" data-action="build-open">${icon.cube}직접 배치</button>
+    </section>
     ${R.plans.length > 1 ? renderVotes(R) : ''}
     <details class="more">
       <summary>계산 근거 보기 (쉼터 수별 최대 식재 면적, 수목 규격)</summary>
@@ -871,6 +878,95 @@
     renderModal();
   }
 
+  // ------------------------------------------------------------ 직접 배치 (C안)
+  const TOOLS = [['shelter', '쉼터 3×3'], ['tile', '식재 2×2'], ['erase', '빼기']];
+  function openBuild() {
+    const R = S.result, base = (R.plans.find((p) => p.key === 'C') || (S.chosen && S.chosen.key !== 'C' && S.chosen) || R.plans[0]).layout;
+    modal = { kind: 'build', tool: 'tile', msg: '', ...fromLayout(base) };
+    renderModal();
+  }
+  const fromLayout = (L) => ({ shelters: L.shelters.map((r) => ({ x: r.x, y: r.y })), tiles: L.tiles.map((r) => ({ x: r.x, y: r.y })) });
+  const buildBody = (m) => ({ shelters: m.shelters, tiles: m.tiles,
+    request: { shelters: { value: S.req.shelters.value, priority: priOf(S.req.shelters) }, planting_m2: { value: S.req.planting_m2.value, priority: priOf(S.req.planting_m2) } } });
+  // 수치 막대용 계산은 브라우저에서 바로 (정할 때는 서버 엔진이 다시 검사)
+  const buildFrontier = () => (S.result && !(S.result.spread && S.result.spread.on) ? S.result.frontier : null);
+  function buildStatsHTML(m) {
+    const c = window.AuraSandbox.check(SITE, buildFrontier(), buildBody(m)), L = c.plan.layout, req = S.req;
+    const short = (item) => c.plan.diffs.find((d) => d.item === item && d.diff < 0);
+    const goal = (t, u) => (t.value != null ? `<span class="goal">요청 ${t.value}${u}·${priOf(t)}</span>` : '');
+    const gap = c.engine_best_m2 == null ? '' : c.gap_m2 === 0 ? `<span class="good">쉼터 ${L.shelter_count}곳 기준 계산 최대와 같음</span>`
+      : `쉼터 ${L.shelter_count}곳 기준 계산 최대 ${c.engine_best_m2}㎡ · <b class="short">${c.gap_m2}㎡</b>`;
+    return `<div class="bstat"><span class="k">그늘 쉼터</span><b class="${short('쉼터') ? 'short' : ''}">${L.shelter_count}곳</b>${goal(req.shelters, '곳')}</div>
+      <div class="bstat"><span class="k">식재 면적</span><b class="${short('식재') ? 'short' : ''}">${L.planting_m2}㎡</b>${goal(req.planting_m2, '㎡')}</div>
+      <div class="bstat"><span class="k">벤치</span><b>${L.bench_count}개</b></div>
+      <div class="bstat"><span class="k">교목</span><b>${L.tile_count}주</b></div>
+      <div class="bline">${gap}${c.problems.length ? ` · <b class="short">규칙 위반 ${c.problems.length}건</b>` : ''}</div>`;
+  }
+  function buildLayout(m) { return window.AuraSandbox.check(SITE, null, buildBody(m)).plan.layout; }
+  function buildRefresh() {
+    const m = modal; if (!m || m.kind !== 'build') return;
+    const st = document.getElementById('buildStats'); if (st) st.innerHTML = buildStatsHTML(m);
+    const msg = document.getElementById('buildMsg'); if (msg) { msg.textContent = m.msg || TIP[m.tool]; msg.classList.toggle('warn', !!m.bad); }
+    if (viewer) viewer.update(buildLayout(m));
+  }
+  const TIP = { shelter: '산책로에 붙은 칸을 누르면 쉼터(3m×3m, 벤치 2개)를 놓음', tile: '빈 칸을 누르면 식재 구역(2m×2m, 교목 1주)을 놓음', erase: '쉼터나 식재 구역을 누르면 뺌' };
+  function buildSpot(m, pt) {
+    if (!pt || m.tool === 'erase') return null;
+    const w = m.tool === 'shelter' ? SITE.shelter.w : SITE.planting.w, h = m.tool === 'shelter' ? SITE.shelter.h : SITE.planting.h;
+    const x = Math.round(pt.x - w / 2), y = Math.round(pt.y - h / 2);
+    return { kind: m.tool, ...window.AuraSandbox.canPlace(SITE, m, m.tool, x, y) };
+  }
+  function buildTap(pt) {
+    const m = modal; if (!m || m.kind !== 'build') return;
+    if (!pt) { m.msg = '부지 밖을 누름'; m.bad = true; buildRefresh(); return; }
+    const hit = window.AuraSandbox.itemAt(SITE, m, Math.floor(pt.x), Math.floor(pt.y));
+    if (m.tool === 'erase') {
+      if (hit) { m[hit.kind === 'shelter' ? 'shelters' : 'tiles'].splice(hit.i, 1); m.msg = hit.kind === 'shelter' ? '쉼터를 뺌' : '식재 구역을 뺌'; m.bad = false; }
+    } else if (hit) { m.msg = '이미 놓인 자리. 빼려면 "빼기"를 고름'; m.bad = true; }
+    else {
+      const g = buildSpot(m, pt);
+      if (g.ok) { (g.kind === 'shelter' ? m.shelters : m.tiles).push({ x: g.rect.x, y: g.rect.y }); m.msg = ''; m.bad = false; }
+      else { m.msg = g.reason; m.bad = true; }
+    }
+    if (viewer) viewer.setGhost(null);
+    buildRefresh();
+  }
+  function renderBuild(root) {
+    const m = modal;
+    root.innerHTML = `<div class="modal viewer-modal" role="dialog" aria-modal="true" aria-labelledby="bt"><div class="viewer build">
+      <div class="viewer-head"><div><h2 id="bt">직접 배치</h2><p class="small muted">수치는 놓을 때마다 바로 계산 · 규칙은 배치 엔진과 같음</p></div>
+        <button class="btn sm" data-action="modal-close">닫기</button></div>
+      <div class="build-stats" id="buildStats">${buildStatsHTML(m)}</div>
+      <div class="viewer-canvas" id="v3d"><p class="viewer-msg">3D 부지 불러오는 중…</p></div>
+      <div class="viewer-foot build-foot">
+        <span class="seg tools" role="group" aria-label="놓을 것">${TOOLS.map(([k, t]) => `<button data-action="build-tool" data-tool="${k}" aria-pressed="${m.tool === k}">${t}</button>`).join('')}</span>
+        <span class="build-load"><button class="btn sm" data-action="build-load" data-key="A">A안</button><button class="btn sm" data-action="build-load" data-key="B">B안</button><button class="btn sm" data-action="build-clear">비우기</button></span>
+        <p class="build-msg" id="buildMsg">${esc(TIP[m.tool])}</p>
+        <button class="btn primary" data-action="build-done">이 배치로 정하기</button>
+      </div>
+    </div></div>`;
+    const box = root.querySelector('#v3d');
+    load3D().then((mod) => {
+      if (modal !== m) return;
+      box.innerHTML = '';
+      viewer = mod.mount(box, { layout: buildLayout(m), site: SITE, build: true,
+        onHover: (pt) => { if (viewer && modal === m) viewer.setGhost(buildSpot(m, pt)); },
+        onTap: buildTap });
+    }).catch(() => { box.innerHTML = '<p class="viewer-msg">이 기기에서는 3D를 열 수 없어요. 인터넷 연결을 확인해 주세요.</p>'; });
+  }
+  async function buildDone() {
+    const m = modal;
+    let res;
+    try { res = await api('/api/layout/check', buildBody(m)); } catch { m.msg = '계산 서버에 연결하지 못했어요.'; m.bad = true; buildRefresh(); return; }
+    if (!res.ok) { m.msg = `규칙 위반: ${res.problems.slice(0, 2).join(' / ')}${res.problems.length > 2 ? ` 외 ${res.problems.length - 2}건` : ''}`; m.bad = true; buildRefresh(); return; }
+    const R = S.result, plan = { ...res.plan, engine_best_m2: res.engine_best_m2, gap_m2: res.gap_m2 };
+    R.plans = [...R.plans.filter((p) => p.key !== 'C'), plan];
+    if (S.chosen && S.chosen.key === 'C') { S.chosen = null; S.edit = { selected: null, preview: null, error: null }; }
+    S.abShow = 'C';
+    modal = null; renderModal(); save();
+    choose('C');
+  }
+
   function renderModal() {
     const root = document.getElementById('modalRoot');
     if (viewer) { viewer.dispose(); viewer = null; }
@@ -896,6 +992,7 @@
       root.querySelector('button')?.focus();
       return;
     }
+    if (modal.kind === 'build') { renderBuild(root); return; }
     if (modal.kind === 'alert') {
       root.innerHTML = `<div class="modal" role="dialog" aria-modal="true"><div class="card"><p>${esc(modal.text)}</p><div class="row"><button class="btn primary" data-action="modal-close">확인</button></div></div></div>`;
     } else {
@@ -968,6 +1065,13 @@
       case 'consent-ok': { const p = S.result.plans.find((x) => x.key === modal.key); modal = null; renderModal(); setChosen(p, true); break; }
       case 'modal-close': modal = null; renderModal(); break;
       case 'view3d': open3D(el.dataset.src, el.dataset.key); break;
+      case 'build-open': openBuild(); break;
+      case 'build-tool': modal.tool = el.dataset.tool; modal.msg = ''; modal.bad = false;
+        el.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === el)));
+        if (viewer) viewer.setGhost(null); buildRefresh(); break;
+      case 'build-load': { const p = S.result.plans.find((x) => x.key === el.dataset.key); if (p) Object.assign(modal, fromLayout(p.layout), { msg: `${p.key}안 배치를 불러옴`, bad: false }); buildRefresh(); break; }
+      case 'build-clear': Object.assign(modal, { shelters: [], tiles: [], msg: '모두 비움', bad: false }); buildRefresh(); break;
+      case 'build-done': buildDone(); break;
       case 'view': {
         if (viewer) viewer.setView(el.dataset.view);
         el.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === el)));

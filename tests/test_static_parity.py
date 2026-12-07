@@ -109,3 +109,28 @@ def test_assist_rules_match():
     js = run_js([{"path": "/api/digest", "body": {"comments": c}} for c in sets])
     for c, got in zip(sets, js):
         assert got["themes"] == assist.digest_rules(c)
+
+
+def test_sandbox_matches():
+    import random
+    from aura.sandbox import CheckRequest, check
+    site = default_site()
+    rnd = random.Random(7)
+    bodies = []
+    for i in range(150):
+        bodies.append({
+            "shelters": [{"x": rnd.randint(-1, 14), "y": rnd.randint(-1, 10)} for _ in range(rnd.randint(0, 4))],
+            "tiles": [{"x": rnd.randint(-1, 15), "y": rnd.randint(-1, 11)} for _ in range(rnd.randint(0, 20))],
+            "request": {"shelters": {"value": rnd.choice([None, 1, 2, 3]), "priority": rnd.choice(["필수", "선호"])},
+                        "planting_m2": {"value": rnd.choice([None, 120, 136]), "priority": rnd.choice(["필수", "선호"])}},
+        })
+    # 엔진 최적안 그대로 넣으면 문제 없음
+    for n in range(0, 4):
+        L = site.best_layout(n)
+        bodies.append({"shelters": [{"x": s["x"], "y": s["y"]} for s in L["shelters"]],
+                       "tiles": [{"x": t["x"], "y": t["y"]} for t in L["tiles"]]})
+    js = run_js([{"path": "/api/layout/check", "body": b} for b in bodies])
+    for b, got in zip(bodies, js):
+        assert got == norm(check(site, CheckRequest.model_validate(b))), b
+    for got in js[-4:]:
+        assert got["ok"] and got["gap_m2"] == 0
