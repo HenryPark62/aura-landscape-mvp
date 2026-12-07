@@ -31,11 +31,13 @@ class PollPlan(BaseModel):
     key: Literal["A", "B"]
     title: str = Field(max_length=80)
     layout: dict
+    note: str = Field(default="", max_length=200)  # 쉬운 설명 한 줄
 
 
 class PollCreate(BaseModel):
     headline: str = Field(default="", max_length=120)
     request: str = Field(default="", max_length=300)
+    summary: str = Field(default="", max_length=300)
     plans: list[PollPlan] = Field(min_length=1, max_length=2)
 
 
@@ -137,8 +139,8 @@ class PollStore:
                 pid = "".join(secrets.choice(ALPHABET) for _ in range(6))
             self.polls[pid] = {
                 "id": pid, "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                "headline": req.headline, "request": req.request,
-                "plans": [{"key": p.key, "title": p.title, "layout": _slim_layout(p.layout)} for p in req.plans],
+                "headline": req.headline, "request": req.request, "summary": req.summary,
+                "plans": [{"key": p.key, "title": p.title, "layout": _slim_layout(p.layout), "note": p.note} for p in req.plans],
                 "votes": {},
                 "admin": secrets.token_urlsafe(18),
                 "closed": None,
@@ -196,6 +198,7 @@ class PollStore:
                     for i, v in enumerate(votes) if v["comment"]][-20:]
         me = p["votes"].get(voter, {}) if voter else {}
         return {"id": pid, "created": p["created"], "headline": p["headline"], "request": p["request"],
+                "summary": p.get("summary", ""),
                 "plans": p["plans"], "counts": counts, "n": len(votes), "comments": comments,
                 "pins": pins[-100:], "mine": me.get("k"), "mine_pin": me.get("pin"), "closed": p.get("closed")}
 

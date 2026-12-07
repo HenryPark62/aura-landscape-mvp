@@ -149,15 +149,12 @@
     $app.innerHTML = `
     <div class="page-title intro">
       <div><h1>어떤 조경 공간을 원하세요?</h1>
-        <p class="muted">요청을 쉼터 수와 식재 면적으로 정리하고, 16m × 12m 부지에 들어가는 배치안을 계산해요.</p>
-        <ol class="guide" aria-label="진행 순서"><li class="now"><b>1</b>원하는 점을 말로 적기</li><li><b>2</b>계산된 배치안 비교·선택</li><li><b>3</b>시공 전 확인할 것 정리</li></ol></div>
+        <dl class="site-facts"><div><dt>대상지</dt><dd>단지 내 공터 ${SITE.width}m × ${SITE.height}m</dd></div><div><dt>고정</dt><dd>가운데 산책로, 남·북 출입구</dd></div><div><dt>쉼터 후보</dt><dd>${SITE.candidates || 20}곳</dd></div></dl></div>
     </div>
     <div class="listen">
+      <div class="listen-main">
       <section class="chat" aria-label="요청 대화">
-        <div class="chat-head">
-          <h2>요청 적기</h2>
-          <p>직접 적거나 예시를 눌러 시작하세요.</p>
-        </div>
+        <div class="chat-head"><h2>요청</h2></div>
         <div class="chat-body">
           ${S.messages.length ? '' : `<div class="examples"><span class="label">예시로 시작하기</span>${EXAMPLES.map((t) => `<button data-action="example" data-text="${esc(t)}">${esc(t)}</button>`).join('')}</div>
           <div class="examples"><span class="label">설문에서 많이 나온 요청</span>${SURVEY_EXAMPLES.map((t) => `<button data-action="example" data-text="${esc(t)}">${esc(t)}</button>`).join('')}</div>`}
@@ -172,11 +169,13 @@
           <button class="round send" type="submit" aria-label="보내기" ${busy ? 'disabled' : ''}>${icon.send}</button>
         </form>
       </section>
+      <figure class="site-sheet">${planSVG({ tiles: [], shelters: [] }, SITE, { label: '대상지 도면' })}<figcaption>대상지 도면 · 가운데 산책로와 남·북 출입구는 위치 고정, 나머지 칸에 쉼터와 식재 구역을 배치</figcaption></figure>
+      </div>
 
       <aside class="notes" aria-label="정리된 조건">
         <div class="card">
           <div class="notes-head"><h2>정리된 조건</h2>${mode}</div>
-          <p class="help"><b>필수</b> 꼭 지켜야 함 · <b>선호</b> 되면 좋음 · 값은 직접 고칠 수 있음</p>
+          <p class="help">필수는 반드시 지킴, 선호는 가능하면 지킴</p>
           <div class="cond">
             <div class="cond-top"><span class="cond-label">그늘 쉼터${srcText('shelters')}</span>${priSeg('shelters', sv)}</div>
             <div class="cond-top">
@@ -240,7 +239,7 @@
     return out;
   }
 
-  function invalidate() { S.votes = []; S.poll = null; S.pollData = null; pollQR = ''; S.result = null; S.chosen = null; S.edit = { selected: null, preview: null, error: null }; S.review = { items: null, log: [], approved: null }; }
+  function invalidate() { S.explain = null; S.digest = null; S.votes = []; S.poll = null; S.pollData = null; pollQR = ''; S.result = null; S.chosen = null; S.edit = { selected: null, preview: null, error: null }; S.review = { items: null, log: [], approved: null }; }
 
   async function send(text) {
     text = (text || '').trim();
@@ -306,19 +305,74 @@
       const srcOf = (f) => SRC[S.src[f]] || '—';
       logConfirm(`조건 확인 후 배치 계산: ${condText(r)} (쉼터 ${srcOf('shelters')}, 식재 ${S.plantingOpen && r.planting_m2.value == null ? '기준 없음' : srcOf('planting_m2')})`);
       S.edit = { selected: null, preview: null, error: null };
+      S.explain = null; S.digest = null;
+      loadExplain();
     } catch (e) {
       alertBox('계산 서버에 연결하지 못했어요. 서버가 켜져 있는지 확인해 주세요.');
     } finally { busy = false; render(); window.scrollTo(0, 0); }
   }
 
-  // ------------------------------------------------------------ 2. 배치 비교
-  function metricsHTML(l) {
-    return `<div class="metrics">
-      <div class="metric"><div class="k">그늘 쉼터</div><div class="n">${l.shelter_count}<small>곳</small></div></div>
-      <div class="metric"><div class="k">벤치</div><div class="n">${l.bench_count}<small>개</small></div></div>
-      <div class="metric"><div class="k">식재 면적</div><div class="n">${l.planting_m2}<small>㎡</small></div></div>
-      <div class="metric"><div class="k">산책로 침범</div><div class="n">${l.walkway_intrusions + l.entrance_intrusions}<small>건</small></div></div>
+  // 쉬운 설명: 서버판은 Claude(수치는 엔진 값만 허용), 웹 체험판·키 없음은 규칙 문장
+  async function loadExplain() {
+    const R = S.result;
+    if (!R) return;
+    try {
+      const d = await api('/api/explain', { result: R, request: { shelters: S.req.shelters, planting_m2: S.req.planting_m2 } });
+      if (S.result !== R) return;
+      S.explain = d; save();
+      if (S.step === 2) render();
+    } catch { /* 설명 없이 진행 */ }
+  }
+  // 의견 정리: 의견이 바뀌었을 때만 다시 부름
+  let digestBusy = '';
+  function digestInput() {
+    return voteComments().filter((v) => v.comment).map((v) => {
+      const q = v.pin ? pollPins().find((x) => x.n === v.pin) : null;
+      return { k: v.k, comment: v.comment, ...(v.pin ? { pin: v.pin } : {}), ...(q ? { spot: `${q.plan}안 ${spotText(q)}` } : {}) };
+    });
+  }
+  async function ensureDigest() {
+    const input = digestInput();
+    const key = JSON.stringify(input);
+    if (!input.length) { if (S.digest) { S.digest = null; save(); } return; }
+    if ((S.digest && S.digest.key === key) || digestBusy === key) return;
+    digestBusy = key;
+    try {
+      const d = await api('/api/digest', { comments: input });
+      if (JSON.stringify(digestInput()) !== key) return;
+      S.digest = { ...d, key }; save();
+      const box = document.getElementById('digestBox');
+      if (box) box.outerHTML = digestHTML();
+      else if (S.step !== 1) render();
+    } catch { /* 정리 없이 진행 */ } finally { digestBusy = ''; }
+  }
+  function digestHTML() {
+    const D = S.digest;
+    if (!D || !D.themes.length) return '<div id="digestBox"></div>';
+    return `<div id="digestBox" class="digest">
+      <b>의견 정리</b><span class="small muted"> · 의견 ${D.n}건</span>
+      <ul>${D.themes.map((t) => `<li><span class="d-title">${esc(t.title)}</span><span class="d-n">${t.count}건</span>${t.pins.map((n) => `<span class="pin-no">${n}</span>`).join('')}<span class="d-q">“${esc(t.quotes[0])}”</span></li>`).join('')}</ul>
     </div>`;
+  }
+
+  // ------------------------------------------------------------ 2. 배치 비교
+  function tabHTML(R) {
+    const ps = R.plans.slice(0, 2), req = S.req || blankReq();
+    const short = (p, item) => (p.diffs || []).find((d) => d.item === item && d.diff < 0);
+    const goal = (c, u) => (c && c.value != null ? `${c.value}${u} <span class="pri">${priOf(c)}</span>` : '—');
+    const row = (label, reqCell, cell) => `<tr><th scope="row">${label}</th><td class="req">${reqCell}</td>${ps.map((p) => `<td>${cell(p)}</td>`).join('')}</tr>`;
+    const num = (v, u, bad) => `<b class="${bad ? 'short' : ''}">${v}</b>${u}`;
+    return `<table class="tab-compare">
+      <thead><tr><th></th><th class="req">요청</th>${ps.map((p) => `<th>${p.key}안</th>`).join('')}</tr></thead>
+      <tbody>
+        ${row('그늘 쉼터', goal(req.shelters, '곳'), (p) => num(p.layout.shelter_count, '곳', short(p, '쉼터')))}
+        ${row('식재 면적', goal(req.planting_m2, '㎡'), (p) => num(p.layout.planting_m2, '㎡', short(p, '식재')))}
+        ${row('벤치', '—', (p) => num(p.layout.bench_count, '개'))}
+        ${row('교목', '—', (p) => num((p.layout.tiles || []).length, '주'))}
+        ${row('산책로 침범', '0건', (p) => num(p.layout.walkway_intrusions + p.layout.entrance_intrusions, '건', p.layout.walkway_intrusions + p.layout.entrance_intrusions > 0))}
+        ${row('필수 조건', '유지', (p) => (p.requires_consent ? '<span class="short">변경 · 동의 필요</span>' : '유지'))}
+      </tbody>
+    </table>`;
   }
   const diffText = (d) => `${d.item} 목표 ${d.goal}${d.unit} → ${d.result}${d.unit} (${d.diff > 0 ? '+' : ''}${d.diff}${d.unit})`;
 
@@ -342,8 +396,8 @@
         : p.kind === 'compare' ? '<span class="status gray">비교용</span>' : '';
       return `<article class="card plan ${chosen ? 'chosen' : ''}" data-key="${p.key}">
         <div class="plan-head"><span class="key">${p.key}</span><h3>${esc(p.title)}</h3>${status}</div>
+        ${S.explain && S.explain.plans[p.key] ? `<p class="plan-note">${esc(S.explain.plans[p.key])}</p>` : ''}
         ${planSVG(p.layout, SITE, { label: `${p.key}안 배치도`, pins: pinsFor(p.key) })}
-        ${metricsHTML(p.layout)}
         ${p.diffs.length ? p.diffs.map((d) => `<div class="diff">${esc(diffText(d))}</div>`).join('') : '<div class="diff ok">요청 조건 충족</div>'}
         ${p.requires_consent ? `<div class="consent-note">${esc(p.consent_reason)}. 선택하려면 변경 동의 필요.</div>` : ''}
         <div class="plan-actions">
@@ -356,12 +410,13 @@
 
     $app.innerHTML = `
     <div class="page-title ${tone}">
-      <div><h1>${esc(R.headline)}</h1><p>${esc(R.detail)}</p><p class="small muted">요청: ${esc(condText(S.req))}</p>
-        <p class="next-hint">${S.chosen ? `<span><b>${S.chosen.key}안 선택됨.</b> 아래에서 쉼터 위치를 다듬고 시공 전 검토로 넘어가요.</span>` : `<span><b>다음 할 일</b> ${R.plans.length > 1 ? '두 안의 도면과 수치를 보고 하나를 골라 주세요.' : '배치안을 확인하고 선택해 주세요.'}</span>`}</p></div>
+      <div><h1>${esc(R.headline)}</h1><p>${esc(R.detail)}</p>${S.explain ? `<p class="plain">${esc(S.explain.summary)}</p>` : ''}<p class="small muted">요청: ${esc(condText(S.req))}</p>
+        <p class="next-hint">${S.chosen ? `${S.chosen.key}안 선택됨 · 아래에서 쉼터 위치 조정 후 시공 전 검토로` : (R.plans.length > 1 ? '두 안 중 하나를 고르면 쉼터 위치를 조정할 수 있음' : '배치안을 확인하고 선택')}</p></div>
       <button class="btn" data-action="go" data-step="1">조건 수정</button>
     </div>
     ${spreadHTML(R)}
-    ${R.plans.length > 1 ? `<div class="ab-toggle seg" role="group" aria-label="안 전환">${R.plans.map((p) => `<button data-action="ab" data-key="${p.key}" aria-pressed="${S.abShow === p.key}">${p.key}안</button>`).join('')}</div>` : ''}
+    ${tabHTML(R)}
+    ${R.plans.length > 1 ? `<div class="ab-toggle seg" role="group" aria-label="안 전환">${R.plans.map((p) => `<button data-action="ab" data-key="${p.key}" aria-pressed="${S.abShow === p.key}">${p.key}안 도면</button>`).join('')}</div>` : ''}
     <div class="plans" data-show="${S.abShow}">${plans}</div>
     <div class="legend inline">
       <span><i class="sw" style="background:var(--shelter)"></i>그늘 쉼터 3m×3m, 벤치 2개</span>
@@ -447,8 +502,11 @@
       </table>
       ${sv ? '<p class="small muted" style="margin:8px 0 0">사전 설문: 같은 가상 부지의 A·B 도면을 보여 주고 받은 응답</p>' : ''}
       ${pollPins().length ? `<div class="pin-list"><b>위치 의견 ${pollPins().length}건</b>${pollPins().slice(-5).reverse().map((q) => `<span><span class="pin-no">${q.n}</span>${q.plan}안 ${esc(spotText(q))}</span>`).join('')}</div>` : ''}
-      ${comments.length ? `<ul class="vote-comments">${comments.map((v) => `<li>${pinNote(v)}<span class="muted">${esc(VOTES.find((o) => o.k === v.k).label)}</span> ${esc(v.comment)}</li>`).join('')}</ul>` : ''}`;
+      ${comments.length ? `<ul class="vote-comments">${comments.map((v) => `<li>${pinNote(v)}<span class="muted">${esc(VOTES.find((o) => o.k === v.k).label)}</span> ${esc(v.comment)}</li>`).join('')}</ul>` : ''}
+      ${showDigest() ? digestHTML() : ''}`;
   }
+  // 진행 중인 투표방은 의견이 계속 바뀌므로 마감 뒤에 정리
+  const showDigest = () => !S.poll || pollClosed();
   async function openPoll() {
     const R = S.result;
     if (!R || pollBusy) return;
@@ -456,7 +514,8 @@
     try {
       const d = await pollApi('api/polls', {
         headline: R.headline, request: (S.messages.find((m) => m.who === 'me') || {}).text || '',
-        plans: R.plans.slice(0, 2).map((p) => ({ key: p.key, title: p.title, layout: p.layout })),
+        summary: (S.explain && S.explain.summary) || '',
+        plans: R.plans.slice(0, 2).map((p) => ({ key: p.key, title: p.title, layout: p.layout, note: (S.explain && S.explain.plans[p.key]) || '' })),
       });
       S.poll = { id: d.id, url: new URL(`static/vote.html?p=${d.id}`, document.baseURI).href, admin: d.admin };
       S.pollData = d; pollQR = '';
@@ -686,6 +745,7 @@
             <dt>원래 요청</dt><dd>${original.map((t) => `“${esc(t)}”`).join('<br>') || '직접 입력'}</dd>
           </dl>
         </div>
+        ${S.digest && S.digest.themes.length ? `<div class="card flat"><h2>주민 의견 정리</h2>${digestHTML()}</div>` : ''}
         <div class="card flat">
           <h2>수량 요약</h2>
           <table class="qty-table"><tbody>
@@ -752,6 +812,8 @@
       pRow('산책로 침범', (p) => `${p.layout.walkway_intrusions + p.layout.entrance_intrusions}건`),
       pRow('목표와 차이', (p) => (p.diffs.length ? p.diffs.map(diffText).join(' / ') : '없음')),
       pRow('필수 조건 변경', (p) => p.consent_reason || '없음'), '',
+      ...(S.explain ? [`쉽게 말하면: ${S.explain.summary}`, ...plans.filter((p) => S.explain.plans[p.key]).map((p) => `- ${p.key}안: ${S.explain.plans[p.key]}`),
+        `(설명 문장: ${S.explain.source === 'claude' ? 'Claude 작성, 수치는 엔진 계산값만 허용' : '규칙 문장'})`, ''] : []),
       ...(R && R.spread ? [`- 쉼터 위치: ${R.spread.on ? `산책로 양쪽에 나눔 (한쪽 배치 대비 식재 −${R.spread.loss_m2}㎡)` : `제한 없음 (양쪽에 나누면 식재 −${R.spread.loss_m2}㎡)`}`, ''] : []),
       `- 선택: ${C.key}안 v${C.version} · 쉼터 ${L.shelter_count}곳 · 벤치 ${L.bench_count}개 · 식재 ${L.planting_m2}㎡`,
       `- 필수 조건 변경 동의: ${C.consentReason || '해당 없음'}`,
@@ -765,6 +827,9 @@
       `| 구분 | ${voteLabel()} (${n}명) |${sv ? ` 사전 설문 (${SURVEY.n}명) |` : ''}`, `|---|---|${sv ? '---|' : ''}`,
       ...VOTES.map((o) => `| ${o.label} | ${c[o.k]} (${pct(c[o.k], n)}) |${sv ? ` ${SURVEY[o.k]} (${pct(SURVEY[o.k], SURVEY.n)}) |` : ''}`), '',
       ...(voteComments().length ? ['의견', ...voteComments().map((v) => `- ${v.pin ? `[위치 ${v.pin}] ` : ''}${VOTES.find((o) => o.k === v.k).label}: ${v.comment}`), ''] : []),
+      ...(S.digest && S.digest.themes.length ? ['### 의견 정리', '| 주제 | 의견 수 | 위치 번호 | 대표 의견 |', '|---|---|---|---|',
+        ...S.digest.themes.map((t) => `| ${cell(t.title)} | ${t.count} | ${t.pins.join(', ') || '—'} | ${cell(t.quotes.join(' / '))} |`),
+        `(묶음: ${S.digest.source === 'claude' ? 'Claude 분류, 의견 수·대표 의견은 원문에서 셈' : '규칙 분류'})`, ''] : []),
       ...(pollPins().length ? ['### 위치 의견', '| 번호 | 도면 | 위치 | 좌표 (m) | 선택 | 의견 |', '|---|---|---|---|---|---|',
         ...pollPins().map((q) => `| ${q.n} | ${q.plan}안 | ${spotText(q)} | ${q.x}, ${q.y} | ${VOTES.find((o) => o.k === q.k).label} | ${cell(q.comment || '—')} |`), ''] : []),
       ...(S.poll ? [`휴대폰 투표방 ${S.poll.id} (한 기기 한 표) · ${polling() && S.pollData.created ? `${S.pollData.created.replace('T', ' ').slice(0, 16)} 시작` : ''}${pollClosed() ? ` · ${S.pollData.closed.replace('T', ' ').slice(0, 16)} 마감` : ' · 진행 중'}`, ''] : []),
@@ -860,6 +925,7 @@
     if (S.step === 1) renderListen();
     else if (S.step === 2) renderCompare();
     else renderReview();
+    if (S.step >= 2 && S.result && showDigest()) ensureDigest();
     if (keep) {
       const el = document.getElementById(keep.id);
       if (el && !el.disabled) {
@@ -920,7 +986,7 @@
       case 'to-review': S.step = 3; render(); window.scrollTo(0, 0); break;
       case 'approve': S.review.approved = { who: ROLES[S.role], at: now() }; S.review.log.push({ what: '시공 승인 기록', who: ROLES[S.role], at: now() }); render(); break;
       case 'download-md': download(`같은공간_납품보고서_${S.chosen.key}-v${S.chosen.version}.md`, summaryMarkdown(), 'text/markdown'); break;
-      case 'download-json': download(`같은공간_계획안_${S.chosen.key}-v${S.chosen.version}.json`, JSON.stringify({ site: SITE.id, request: S.req, messages: S.messages.filter((m) => m.who === 'me').map((m) => m.text), chosen: S.chosen, reason: S.reason, votes: polling() ? { poll: S.poll.id, created: S.pollData.created, closed: S.pollData.closed, counts: S.pollData.counts, n: S.pollData.n, comments: S.pollData.comments, pins: pollPins() } : S.votes, quantities: quantities(S.chosen.layout).map(([item, qty, basis]) => ({ item, qty, basis })), confirm_log: S.confirmLog, review: S.review }, null, 2), 'application/json'); break;
+      case 'download-json': download(`같은공간_계획안_${S.chosen.key}-v${S.chosen.version}.json`, JSON.stringify({ site: SITE.id, request: S.req, messages: S.messages.filter((m) => m.who === 'me').map((m) => m.text), chosen: S.chosen, reason: S.reason, votes: polling() ? { poll: S.poll.id, created: S.pollData.created, closed: S.pollData.closed, counts: S.pollData.counts, n: S.pollData.n, comments: S.pollData.comments, pins: pollPins() } : S.votes, explain: S.explain || null, digest: S.digest ? { ...S.digest, key: undefined } : null, quantities: quantities(S.chosen.layout).map(([item, qty, basis]) => ({ item, qty, basis })), confirm_log: S.confirmLog, review: S.review }, null, 2), 'application/json'); break;
       case 'print': window.print(); break;
       case 'mic': toggleMic(); break;
       case 'vote': {

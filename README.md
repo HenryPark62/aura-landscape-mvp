@@ -155,6 +155,10 @@ flowchart LR
 ```
 
 - **수치는 배치 엔진만 계산함.** 언어 모델은 문장을 조건표로 옮기는 일만 하고, 결과는 원문 근거와 대조함
+- Claude가 맡는 일 3가지 (`aura/requirements.py`, `aura/assist.py`). 키가 없거나 호출이 실패하면 같은 형식의 규칙 결과로 바뀜
+  - 요청 정리: 입주민 문장 → 쉼터 수·식재 면적·필수/선호·원문 근거
+  - 쉬운 설명: 비교 결과를 입주민용 문장으로. 엔진 결과에 없는 숫자가 나오면 버리고 규칙 문장 사용
+  - 의견 정리: 투표 한 줄 의견을 주제별로 묶음. Claude는 묶음만 정하고, 의견 수·대표 의견은 원문에서 셈
 - 배치 엔진: 산책로 옆 쉼터 후보 20곳 전수 조합 + 2m × 2m 식재 구역 최대 배치 (행 단위 동적 계획법)
 - 웹 체험판은 서버가 없음
   - 쉼터 수별 최적 배치는 미리 계산(`tools/build_static.py` → `static/engine-data.json`)
@@ -168,7 +172,7 @@ flowchart LR
 | 구분 | 웹 체험판 (GitHub Pages) | 서버판 (Render) |
 |---|---|---|
 | 계산 | 브라우저 | Python 서버 |
-| 문장 정리 | 규칙 해석 | Claude (키 있을 때) / 규칙 해석 |
+| 요청 정리·쉬운 설명·의견 정리 | 규칙 | Claude (키 있을 때) / 규칙 |
 | 첫 접속 | 바로 열림 | 잠들어 있으면 30~50초 |
 | 배포 | `main` push → Actions | `main` push → Render 자동 |
 
@@ -276,6 +280,7 @@ node tools\record_tour.mjs https://henrypark62.github.io/aura-landscape-mvp/ fra
 | `aura/review.py` | 시공 전 점검 5항목 + 넘어온 요청 연결 |
 | `aura/poll.py` | 휴대폰 투표방 저장 (파일 / GitHub Gist) |
 | `data/site.json` | 16m × 12m 가상 부지, 폭 2m 중앙 산책로, 출입구 2곳 |
+| `aura/assist.py` | 배치안 쉬운 설명, 주민 의견 정리 (Claude / 규칙) |
 | `server.py` | FastAPI 서버, Claude 호출 상한, 투표방 API |
 | `static/app.js` · `style.css` | 화면 (빌드 없음, 서체 Pretendard) |
 | `static/view3d.js` | 3D 보기 (Three.js) |

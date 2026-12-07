@@ -55,6 +55,15 @@
       s += `</g>`;
     }
     s += `<text x="${X(0)}" y="${vh - 8}" font-size="12" style="fill:var(--muted)">${W}m × ${H}m · 격자 1m</text>`;
+    // 축척 막대(0·2·4m)와 방위표: 조경 도면 표기
+    const sx = X(W) - 4 * C, sy = vh - 14;
+    s += `<g class="scalebar" style="fill:var(--ink);stroke:var(--ink)">`;
+    s += `<rect x="${sx}" y="${sy}" width="${2 * C}" height="4" stroke-width="1"/><rect x="${sx + 2 * C}" y="${sy}" width="${2 * C}" height="4" style="fill:#fff" stroke-width="1"/>`;
+    for (const [i, t] of [[0, '0'], [2, '2'], [4, '4m']]) s += `<text x="${sx + i * C}" y="${sy - 3}" text-anchor="${i === 4 ? 'end' : 'middle'}" font-size="10" stroke="none" style="fill:var(--muted)">${t}</text>`;
+    s += `</g>`;
+    const nx = X(W) - 8, ny = 6;
+    s += `<g class="north" aria-hidden="true"><path d="M${nx} ${ny} L${nx + 6} ${ny + 16} L${nx} ${ny + 12} L${nx - 6} ${ny + 16} Z" style="fill:var(--ink)"/>`;
+    s += `<text x="${nx - 12}" y="${ny + 14}" text-anchor="end" font-size="11" font-weight="700" style="fill:var(--ink)">N</text></g>`;
     s += `</svg>`;
     return s;
   }

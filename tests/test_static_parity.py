@@ -92,3 +92,20 @@ def test_review_matches():
               {"text": "겨울철", "category": "유지관리"}, {"text": "?", "category": "기타"}, {"text": "그늘", "category": "그늘"}]
     got = run_js([{"path": "/api/review", "body": {"other_requests": others}}])[0]
     assert got["items"] == norm(build_items(others))
+
+
+def test_assist_rules_match():
+    from aura import assist
+    from tests.test_assist import COMMENTS
+    site = default_site()
+    reqs = [{"shelters": {"value": s, "priority": sp}, "planting_m2": {"value": pl, "priority": "선호"}}
+            for s in (None, 0, 1, 2, 3) for sp in ("필수", "선호") for pl in (None, 132, 136, 148)]
+    results = [compare(site, SolveRequest.model_validate(r)) for r in reqs]
+    js = run_js([{"path": "/api/explain", "body": {"result": norm(r)}} for r in results])
+    for r, got in zip(results, js):
+        want = assist.explain_rules(r)
+        assert got["summary"] == want["summary"] and got["plans"] == want["plans"]
+    sets = [COMMENTS, COMMENTS[:2], [], [{"k": "none", "comment": "반려견 산책할 곳"}, {"k": "B", "comment": "어르신 쉴 곳"}]]
+    js = run_js([{"path": "/api/digest", "body": {"comments": c}} for c in sets])
+    for c, got in zip(sets, js):
+        assert got["themes"] == assist.digest_rules(c)

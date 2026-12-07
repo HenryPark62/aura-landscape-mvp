@@ -22,6 +22,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from aura import assist
 from aura import requirements as rq
 from aura.compare import SolveRequest, compare
 from aura.edit import MoveRequest, move_shelter
@@ -48,6 +49,17 @@ class FollowUpRequest(BaseModel):
 
 class ReviewRequest(BaseModel):
     other_requests: list[dict] = []
+
+
+class ExplainRequest(BaseModel):
+    result: dict
+    request: Optional[dict] = None
+    use_llm: bool = True
+
+
+class DigestRequest(BaseModel):
+    comments: list[dict] = []
+    use_llm: bool = True
 
 
 @app.get("/api/status")
@@ -77,9 +89,46 @@ def _llm_allowed(ip: str) -> bool:
     return True
 
 
+def _ip(request: Request) -> str:
+    return request.headers.get("x-forwarded-for", request.client.host if request.client else "-").split(",")[0].strip()
+
+
+# 같은 입력은 다시 호출하지 않음 (시연 때 같은 예시를 여러 번 돌려도 호출 1번)
+_cache: dict[str, dict] = {}
+
+
+def _cached(kind: str, key_obj, make):
+    import hashlib
+    import json as _json
+    key = kind + hashlib.sha256(_json.dumps(key_obj, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    if key in _cache:
+        return _cache[key]
+    out = make()
+    if out.get("source") == "claude":
+        if len(_cache) > 500:
+            _cache.clear()
+        _cache[key] = out
+    return out
+
+
+@app.post("/api/explain")
+def explain(req: ExplainRequest, request: Request):
+    result = {**req.result, "request": req.request or {}}
+    facts = assist._facts(result)
+    return _cached("explain", facts, lambda: assist.explain(
+        result, use_llm=req.use_llm and not rq.llm_status()["disabled_reason"] and _llm_allowed(_ip(request))))
+
+
+@app.post("/api/digest")
+def digest(req: DigestRequest, request: Request):
+    comments = req.comments[: assist.MAX_COMMENTS]
+    return _cached("digest", comments, lambda: assist.digest(
+        comments, use_llm=req.use_llm and not rq.llm_status()["disabled_reason"] and _llm_allowed(_ip(request))))
+
+
 @app.post("/api/parse")
 def parse(req: ParseRequest, request: Request):
-    ip = request.headers.get("x-forwarded-for", request.client.host if request.client else "-").split(",")[0].strip()
+    ip = _ip(request)
     use_llm = req.use_llm and not rq.llm_status()["disabled_reason"] and _llm_allowed(ip)
     out = rq.interpret(req.text.strip()[:2000], req.previous, use_llm=use_llm)
     if req.use_llm and not use_llm and out.get("source") != "claude" and not out.get("note"):

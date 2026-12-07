@@ -369,6 +369,64 @@
     return { items: [...items, ...extra], statuses: D.statuses };
   }
 
+  // ---------------------------------------------------------------- 쉬운 설명·의견 정리 (aura/assist.py 규칙판과 같음)
+  function facts(result) {
+    return (result.plans || []).slice(0, 2).map((p) => {
+      const L = p.layout;
+      return {
+        key: p.key, shelters: L.shelter_count, benches: L.bench_count, planting_m2: L.planting_m2,
+        shortfalls: (p.diffs || []).filter((d) => d.diff < 0).map((d) => ({ item: d.item, short_by: Math.abs(d.diff), unit: d.unit })),
+        must_change: p.consent_reason || '',
+        left: (L.sides || {}).left, right: (L.sides || {}).right,
+      };
+    });
+  }
+  function explain(body) {
+    const ps = facts(body.result || {});
+    const plans = {};
+    for (const p of ps) {
+      const parts = [`그늘 쉼터 ${p.shelters}곳·벤치 ${p.benches}개, 나무·화단 ${p.planting_m2}㎡`];
+      for (const s of p.shortfalls) parts.push(`${s.item === '쉼터' ? '쉼터' : '나무·화단'}가 요청보다 ${s.short_by}${s.unit} 적음`);
+      if (!p.shortfalls.length) parts.push('요청 조건을 모두 지킴');
+      if (p.shelters >= 2 && (p.left === 0 || p.right === 0)) parts.push('쉼터가 산책로 한쪽에 모임');
+      if (p.must_change) parts.push('필수 조건이 바뀌어 주민 동의가 필요함');
+      plans[p.key] = parts.join('. ');
+    }
+    let summary;
+    if (ps.length === 2) {
+      const [a, b] = ps;
+      if (a.shelters !== b.shelters && a.planting_m2 !== b.planting_m2) {
+        const [shade, green] = a.shelters > b.shelters ? [a, b] : [b, a];
+        summary = `${shade.key}안은 그늘 쉼터를, ${green.key}안은 나무·화단을 더 확보함. 둘 중 무엇을 우선할지 고르는 문제`;
+      } else summary = `${a.key}안과 ${b.key}안의 차이는 도면과 수치로 비교`;
+    } else summary = '요청 조건으로 계산한 배치안 1개';
+    return { summary, plans, source: 'rules', note: '웹 체험판: 규칙 문장' };
+  }
+  const DIGEST_RULES = [['쉼터|그늘|햇빛|햇볕|앉|벤치|쉬', '그늘·쉼터'], ['나무|화단|식재|녹지|숲|꽃|초록|잔디', '나무·화단']]
+    .concat(OTHER_RULES.filter(([, c]) => c !== '그늘' && c !== '기타'));
+  function digest(body) {
+    const items = [];
+    (body.comments || []).slice(0, 200).forEach((c, i) => {
+      const t = String(c.comment || '').split(/\s+/).filter(Boolean).join(' ').slice(0, 80);
+      if (t) items.push({ id: i + 1, k: c.k || '', comment: t, pin: c.pin || null });
+    });
+    if (!items.length) return { themes: [], n: 0, source: 'rules', note: '' };
+    const groups = new Map();
+    for (const c of items) {
+      const hit = DIGEST_RULES.find(([pat]) => new RegExp(pat).test(c.comment));
+      const cat = hit ? hit[1] : '기타 의견';
+      if (!groups.has(cat)) groups.set(cat, []);
+      groups.get(cat).push(c);
+    }
+    const themes = [...groups.entries()].map(([title, cs]) => {
+      const votes = {};
+      for (const k of ['A', 'B', 'more', 'none']) { const n = cs.filter((c) => c.k === k).length; if (n) votes[k] = n; }
+      return { title, count: cs.length, votes, pins: cs.filter((c) => c.pin).map((c) => c.pin), quotes: cs.slice(0, 3).map((c) => c.comment), ids: cs.map((c) => c.id) };
+    });
+    themes.sort((x, y) => y.count - x.count);
+    return { themes, n: items.length, source: 'rules', note: '웹 체험판: 규칙 분류' };
+  }
+
   function handle(path, body) {
     const p = path.replace(/^\/+/, '');
     if (p === 'api/status') return { llm: { model: null, disabled_reason: '웹 체험판: 규칙 해석' }, site: D.site, statuses: D.statuses, static: true };
@@ -376,6 +434,8 @@
     if (p === 'api/solve') return compare(body);
     if (p === 'api/edit/move') return move(body);
     if (p === 'api/review') return review(body);
+    if (p === 'api/explain') return explain(body);
+    if (p === 'api/digest') return digest(body);
     throw new Error(`${path} 없음`);
   }
 

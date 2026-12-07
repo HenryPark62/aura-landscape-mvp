@@ -45,11 +45,13 @@
       <div class="page-title"><div>
         <h1>${esc(P.headline || '배치안 투표')}</h1>
         <p>두 안의 도면과 수치를 보고 마음에 드는 쪽을 골라 주세요. 한 기기에 한 표, 다시 누르면 바뀜.</p>
+        ${P.summary ? `<p class="plain">${esc(P.summary)}</p>` : ''}
         ${P.request ? `<p class="small muted">요청: “${esc(P.request)}”</p>` : ''}
       </div></div>
       ${P.plans.length > 1 ? `<div class="seg vote-ab" role="group" aria-label="안 전환">${P.plans.map((p) => `<button data-show="${p.key}" aria-pressed="${p.key === plan.key}">${p.key}안</button>`).join('')}</div>` : ''}
       <article class="card plan">
         <div class="plan-head"><span class="key">${plan.key}</span><h3>${esc(plan.title)}</h3></div>
+        ${plan.note ? `<p class="plan-note">${esc(plan.note)}</p>` : ''}
         ${window.AuraPlot.planSVG(L, P.site, { label: `${plan.key}안 배치도${closed ? '' : '. 누르면 의견 위치 표시'}`, pins, pinnable: !closed })}
         ${closed ? '' : `<p class="pin-hint small">${myPin
           ? `<b>의견 위치${pin === undefined ? ' (저장됨)' : ''}</b> ${myPin.plan}안 · ${esc(window.AuraPlot.describeSpot((P.plans.find((q) => q.key === myPin.plan) || plan).layout, P.site, myPin.x, myPin.y))} <button type="button" class="link-btn" data-pin-clear>지우기</button>`
