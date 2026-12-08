@@ -223,29 +223,39 @@ def multistem(seed, H=5.0, W=4.5, stems=5, lean=0.28, r0=0.065, flat=None, card=
     return T.done()
 
 
-def tallpine(seed, H=11.0, W=5.2, clear=0.6, lean=0.07, n=10, card=(0.9, 1.3)):
-    """키 큰 소나무 (군식 적송): 휘며 비스듬히 오른 긴 줄기, 아래 60%는 가지 없이 맨 줄기, 꼭대기에 납작한 잎 덩어리 층.
-    정문 뒤 소나무 묶음(사진) 같은 대형 이식목. 수관 가지는 거의 수평으로 뻗고 끝에 위로 들린 잎 다발"""
+def tallpine(seed, H=11.0, W=5.2, clear=0.55, lean=0.07, n=8):
+    """키 큰 소나무 (군식 적송): 휘며 비스듬히 오른 긴 줄기, 아래 절반은 가지 없이 맨 줄기.
+    수관은 층층이 뜬 납작한 잎 판(구름 모양): 거의 수평인 가지 끝마다 넓고 얇은 판, 층 사이는 비어 하늘이 보임"""
     T = Tree(seed); rng = T.rng; tr = H * 0.021
     ph = rng.uniform(0, 6.28)
     trunk = np.array([(lean * H * t + 0.18 * np.sin(t * 5.0 + ph), 0.22 * np.sin(t * 3.7 + ph * 0.5), t * H * 0.96) for t in np.linspace(0, 1, 16)])
     T.tube(trunk, tr, tr * 0.18, 10)
     T.tube(np.array([(0, 0, -0.02), (0, 0, H * 0.03)]), tr * 1.4, tr, 10)
-    spec = [dict(n=3, ang=(25, 50), len=(0.45, 0.65), start=0.35, curl=0.25, seg=3, flat=0.7)]
+    pads = []                                                # (가운데, 반지름)
     for i in range(n):
-        f = i / (n - 1); z = H * (clear + (0.93 - clear) * f); az = i * GOLD + rng.normal() * 0.35
-        L = W * 0.5 * (0.95 - 0.45 * f) * rng.uniform(0.75, 1.1)
+        f = i / (n - 1); z = H * (clear + (0.9 - clear) * f); az = i * GOLD + rng.normal() * 0.3
+        L = W * 0.5 * (1.0 - 0.5 * f) * rng.uniform(0.8, 1.1)
         p, d, _ = along(trunk, z / (H * 0.96))
-        e = np.radians(rng.uniform(-8, 18)); dd = np.array([np.cos(az) * np.cos(e), np.sin(az) * np.cos(e), np.sin(e)])
-        T.grow(limb(rng, p, dd, L, 5, 0.3, 0.05, 0.7), tr * (0.5 - 0.25 * f), tr * 0.08, 0, spec)
-    T.tips.append((trunk[-1], UP))
-    # 잎: 가지 끝마다 납작한 잎 덩어리 (판 여러 장을 수평에 가깝게 겹침). 소나무 수관은 층층이 뜬 구름 모양
-    for p, d in T.tips:
-        dh = norm(np.array([d[0], d[1], 0.0]) + rng.normal(size=3) * 0.1)
-        for q in range(11):
-            off = rng.normal(size=3) * np.array([0.45, 0.45, 0.12]) * card[1]
-            dd = dh * 0.55 + UP * rng.uniform(0.15, 0.6) + rng.normal(size=3) * 0.35
-            T.card(p + off, dd, rng.uniform(*card) * (1.15 if q < 3 else 0.9))
+        e = np.radians(rng.uniform(4, 16)); dd = np.array([np.cos(az) * np.cos(e), np.sin(az) * np.cos(e), np.sin(e)])
+        pts = limb(rng, p, dd, L, 5, 0.25, 0.04, 0.5)
+        T.grow(pts, tr * (0.5 - 0.25 * f), tr * 0.1, 0, [])
+        R = (0.85 + 0.75 * (1 - f)) * rng.uniform(0.85, 1.1)
+        pads.append((pts[-1] + UP * 0.12, R))
+        if L > 2.2:                                          # 긴 아래 가지는 중간에 작은 판 하나 더
+            pads.append((along(pts, 0.5)[0] + UP * 0.15, R * 0.6))
+    pads.append((trunk[-1] + UP * 0.05, 1.35))               # 꼭대기 판
+    for c, R in pads:
+        for q in range(int(14 + 16 * R)):
+            ang = rng.uniform(0, 2 * np.pi); rr = R * np.sqrt(rng.random()) * 0.5
+            o = c + np.array([np.cos(ang) * rr, np.sin(ang) * rr, rng.normal() * 0.07])
+            a2 = ang + rng.normal() * 0.5; dh = norm(np.array([np.cos(a2), np.sin(a2), rng.uniform(-0.06, 0.1)]))
+            sz = R * rng.uniform(0.55, 0.8)
+            T.card(o - dh * sz * 0.35, dh, sz, cross=False, roll=0.0, aspect=0.9)              # 윗면: 수평 판
+            if q % 2 == 0:                                                                       # 옆 두께: 낮은 세로 판
+                T.card(o - dh * sz * 0.35 - UP * 0.12, dh, sz * 0.9, cross=False, roll=np.pi / 2, aspect=0.5)
+        for q in range(3):                                   # 가운데가 살짝 봉긋하게
+            dh = norm(np.r_[rng.normal(size=2), 0.0])
+            T.card(c + UP * 0.08 - dh * R * 0.25, norm(dh + UP * 0.35), R * 0.55, cross=False, roll=0.0, aspect=0.9)
     return T.done()
 
 
