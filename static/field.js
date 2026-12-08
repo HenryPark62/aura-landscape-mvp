@@ -113,12 +113,13 @@
     if (!MODEL) {
       $app.innerHTML = `<section class="f-hero">
         <div class="f-hero-text">
+          <p class="f-kicker">공동주택 조경 설계·개선 의사결정 지원</p>
           <h1>조경 도면을 올리면<br>3D로 세워 보고, 고친 내용은 도면으로 돌아감</h1>
           <ol class="f-flow"><li><b>1</b>DWG·DXF 도면 올리기</li><li><b>2</b>3D에서 보고 고치기</li><li><b>3</b>수정 도면·준공도면 받기</li></ol>
           <div class="f-drop" id="drop">
             <input type="file" id="file" accept=".dxf,.dwg,.json" multiple hidden>
             <p><b>DWG·DXF 파일을 여기에 끌어 놓기</b><br><span class="muted small">배경도와 식재·시설 도면을 한 번에 여러 장 · 외부참조로 묶인 도면은 같은 자리에 합침</span></p>
-            <div class="f-drop-btns"><button class="btn primary" data-act="pick">파일 고르기</button><button class="btn" data-act="sampleset">예시 단지 묶음 3장</button><button class="btn" data-act="sample">예시 광장 1장</button></div>
+            <div class="f-drop-btns"><button class="btn primary f-pick" data-act="pick">파일 고르기</button><button class="btn" data-act="sampleset">예시 단지 묶음 3장</button><button class="btn" data-act="sample">예시 광장 1장</button></div>
           </div>
           ${msg ? `<p class="f-msg warn">${esc(msg)}</p>` : ''}
           <p class="small muted f-privacy">도면은 이 기기 브라우저 안에서만 읽음. 서버로 보내지 않음</p>
@@ -149,13 +150,13 @@
         <div class="f-recog">
           <dl class="f-facts">
             <div><dt>대지</dt><dd>${CK.site_m2}㎡</dd></div>
-            <div><dt>현장 앵커</dt><dd>${ANCHORS ? `시설 ${(ANCHORS.objects || []).length}·통로 ${(ANCHORS.passages || []).length}·옹벽 ${(ANCHORS.retaining || []).length}` : '없음 (도면 더하기로 .json)'}</dd></div>
             <div><dt>식재지</dt><dd>${CK.planting_m2}㎡</dd></div>
             <div><dt>교목</dt><dd>${CK.trees}주 <small>상록 ${CK.evergreen}</small></dd></div>
             <div><dt>관목</dt><dd>${CK.shrubs}주 <small>관목군 ${CK.shrubmass_m2}㎡</small></dd></div>
             <div><dt>시설물</dt><dd>${n((o) => o.cat === 'facility')}개</dd></div>
             <div><dt>매설물</dt><dd>${n((o) => o.cat === 'obstacle')}곳</dd></div>
           </dl>
+          <p class="small muted f-anchor">현장 앵커 ${ANCHORS ? `시설 ${(ANCHORS.objects || []).length} · 통로 ${(ANCHORS.passages || []).length} · 옹벽 ${(ANCHORS.retaining || []).length}` : '없음 · 출입구·문주 위치 파일(.json)은 도면 더하기로 추가'}</p>
           ${docs.length > 1 ? `<ul class="f-files">${docs.map((d) => `<li><b>${esc(d.name)}</b><span class="small muted">${[d.xf && '배경도 · 외부참조로 합침', d.n && `객체 ${d.n}`, d.a && `구역 ${d.a}`].filter(Boolean).join(' · ') || '표기만 (3D 객체 없음)'}</span></li>`).join('')}</ul>` : ''}
           ${(MODEL.missingXrefs || []).length ? `<p class="f-msg small">외부참조 ${MODEL.missingXrefs.map(esc).join(', ')} 파일 없음 · 함께 올리면 반영됨 (도곽·열쇠도면이면 없어도 됨)</p>` : ''}
           <p class="small muted">단위 ${MODEL.units} · 레이어 ${MODEL.layers.length}개 · ${DOC.enc === 'euc-kr' ? '한글 cp949' : 'UTF-8'}${MODEL.speciesBlocks ? ` · 수종 표기 연결 ${MODEL.speciesBlocks}종` : ''}</p>
@@ -311,13 +312,16 @@
       return `<button data-prof="${key}" data-v="${k}" aria-pressed="${on}">${t}</button>`;
     }).join('')}</div>`;
     const adv = advice();
-    return `<div class="f-group"><h3>${PR.age.label} <small>입주민 특성</small></h3>${seg('age', PR.age.opts, true)}</div>
+    const picked = ['age', 'floor', 'region'].filter((k) => P[k]).length + (P.near || []).length + (P.life || []).length;
+    const tagCls = (t) => (t === '기준' ? 'law' : PR.age.opts.some(([, l]) => l === t) || t === '고령자' ? 'age' : '');
+    return `<div class="f-optbar"><span class="small muted">${picked ? `옵션 ${picked}개 선택` : '입주민 특성을 고르면 이 도면에 맞춘 추천이 바뀜'}</span><button class="f-jump" data-jump="f-recs">추천 ${adv.length}건 ↓</button></div>
+      <div class="f-group"><h3>${PR.age.label} <small>입주민 특성</small></h3>${seg('age', PR.age.opts, true)}</div>
       <div class="f-group"><h3>${floorSet().label}</h3>${seg('floor', floorSet().opts, true)}</div>
       <div class="f-group"><h3>${PR.region.label}</h3>${seg('region', PR.region.opts, true)}</div>
       <div class="f-group"><h3>${PR.near.label} <small>여러 개</small></h3>${seg('near', PR.near.opts)}</div>
       <div class="f-group"><h3>${PR.life.label} <small>여러 개</small></h3>${seg('life', PR.life.opts)}</div>
-      <div class="f-group"><h3>추천 ${adv.length}건</h3>
-        ${adv.length ? `<ul class="f-advice">${adv.map((a, i) => `<li><span class="tag">${esc(a.tag)}</span><b>${esc(a.title)}</b><p class="small muted">${esc(a.why)}</p>
+      <div class="f-group" id="f-recs"><h3>추천 ${adv.length}건</h3>
+        ${adv.length ? `<ul class="f-advice">${adv.map((a, i) => `<li class="${tagCls(a.tag)}"><span class="tag">${esc(a.tag)}</span><b>${esc(a.title)}</b><p class="small muted">${esc(a.why)}</p>
           <div class="f-adv-btns">${a.act ? `<button class="btn sm primary" data-adv="${i}">도면에 반영 (${a.act.spots.length}곳)</button>` : ''}${a.view ? `<button class="btn sm" data-advview="${a.view}">${a.view}층 시점</button>` : ''}${a.act && !a.act.spots.length ? '<span class="small muted">빈 자리 없음</span>' : ''}</div></li>`).join('')}</ul>`
         : '<p class="small muted">위 옵션을 고르면 이 도면에 맞춘 추천이 나옴</p>'}
       </div>`;
@@ -643,6 +647,7 @@
     if (lawRow) { S.lawOpen = S.lawOpen === lawRow.dataset.law ? null : lawRow.dataset.law; renderSide(); return; }
     const el = e.target.closest('button,[data-go]'); if (!el || el.disabled) return;
     const d = el.dataset;
+    if (d.jump) { const t = document.getElementById(d.jump); if (t) { const pane = t.closest('.f-pane'); if (pane && pane.scrollHeight > pane.clientHeight + 4) pane.scrollTo({ top: t.offsetTop - pane.offsetTop - 8, behavior: 'smooth' }); else t.scrollIntoView({ behavior: 'smooth', block: 'start' }); } return; }
     if (d.go) { e.preventDefault(); go(+d.go); return; }
     if (d.role) { S.role = d.role; render(); return; }
     if (d.act === 'pick') { document.getElementById('file').click(); return; }
