@@ -108,6 +108,7 @@
     gate: { cat: 'facility', ui: 'structure', grp: '출입·외곽', label: '차량 문주', w: 31.1, d: 6.1, h: 7.6, kinds: ['apt'] },
     pedgate: { cat: 'facility', ui: 'structure', grp: '출입·외곽', label: '보행 문주', w: 4.7, d: 3.8, h: 4.4, kinds: ['apt'] },
     parking: { cat: 'facility', ui: 'structure', grp: '출입·외곽', label: '지하주차장 출입구', w: 13.7, d: 18.8, h: 4.9, kinds: ['apt', 'mall'] },
+    parkwall: { cat: 'facility', ui: 'structure', grp: '출입·외곽', label: '지하주차장 출입구 (옹벽형)', w: 16.1, d: 7.6, h: 5.5, kinds: ['apt', 'mall'] },
     barrier: { cat: 'facility', ui: 'structure', grp: '출입·외곽', label: '방음벽', w: 10.3, d: 0.5, h: 6.5, kinds: ['apt'] },
     facility: { cat: 'facility', ui: null, label: '시설물', w: 1.5, d: 1.5, h: 1.5, kinds: [] },
     manhole: { cat: 'obstacle', ui: 'obstacle', label: '맨홀', r: 0.45, kinds: ALL },

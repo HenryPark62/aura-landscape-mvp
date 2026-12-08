@@ -991,5 +991,51 @@
     "tex": []
    }
   ]
+ },
+ "KR-PRK-002_parking_wall_entrance": {
+  "levels": [
+   {
+    "tris": 78460,
+    "kb": 962,
+    "tex": [
+     "32485a803cc2b001.webp",
+     "856c580043b4d86d.webp",
+     "696e02fe308bfabb.webp",
+     "9329ccebc641fb90.webp",
+     "9705cd7282b27fd5.webp",
+     "b3e5c51ab53b8dbe.webp",
+     "a61e6e6c85f57ee8.webp",
+     "54770d4ff63960f8.webp"
+    ]
+   },
+   {
+    "tris": 39428,
+    "kb": 584,
+    "tex": [
+     "91f69d3b15186d0d.webp",
+     "dd935e49fb589a40.webp",
+     "6101cf7351296177.webp",
+     "b6504aa7f53b8080.webp",
+     "0640404e3cbf6ad6.webp",
+     "6dced7b8ec1e8e84.webp",
+     "ffb925f26bea3127.webp",
+     "087706db584ee082.webp"
+    ]
+   },
+   {
+    "tris": 14314,
+    "kb": 281,
+    "tex": [
+     "1b22c8f75b6047d9.webp",
+     "bb88b91fa4861373.webp",
+     "7cc7928124be27c9.webp",
+     "499d4dbf903bb6d7.webp",
+     "861ed186324b71cb.webp",
+     "017e346b386cec9e.webp",
+     "503ccd4d849a7fac.webp",
+     "7f50459c5eb0040b.webp"
+    ]
+   }
+  ]
  }
 }

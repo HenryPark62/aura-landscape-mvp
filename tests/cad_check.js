@@ -147,7 +147,7 @@ t('구조물 전 종류: 빈 자리에 충돌 없이 놓이고, DXF로 내보낸
   assert.ok(structs.length >= 25);
   for (const [k, x] of structs) {
     assert.ok(x.grp, `${k} 묶음`); assert.ok(x.kinds.length, `${k} 단지 종류`);
-    if (['firezone', 'pool', 'cafe', 'gate', 'parking', 'barrier'].includes(k)) continue;   // 소방차 전용구역(6×12m)·반사 수조(25×7m)·카페 파빌리온(11×8m)·차량 문주(31m)·주차장 출입구(14×19m)·방음벽(10m)은 48×32m 예시 부지에 넓은 빈 자리가 없음 (큰 단지에서만 놓임)
+    if (['firezone', 'pool', 'cafe', 'gate', 'parking', 'parkwall', 'barrier'].includes(k)) continue;   // 소방차 전용구역(6×12m)·반사 수조(25×7m)·카페 파빌리온(11×8m)·차량 문주(31m)·주차장 출입구(14×19m)·방음벽(10m)은 48×32m 예시 부지에 넓은 빈 자리가 없음 (큰 단지에서만 놓임)
     assert.equal(C.findSpots(model, k, 1, {}).length, 1, `${k} 빈 자리`);
   }
   for (const kind of ['apt', 'mall', 'villa']) {   // 단지 종류별로 쓸 수 있는 구조물을 한 부지에 모두

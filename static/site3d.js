@@ -501,6 +501,7 @@ export function mount(el, opts0) {
       case 'gate': return 'kr:KR-GTE-001_vehicle_gate';
       case 'pedgate': return 'kr:KR-GTE-002_pedestrian_gate';
       case 'parking': return 'kr:KR-PRK-001_parking_entrance';
+      case 'parkwall': return 'kr:KR-PRK-002_parking_wall_entrance';
       case 'barrier': return 'kr:KR-WAL-001_noise_barrier';
       case 'pond': return 'mirrorPond';
       case 'rock': return 'boulder';
@@ -508,7 +509,7 @@ export function mount(el, opts0) {
     }
   };
   const RULE_KEY = { lamp: 'kr:KR-LGT-001_security_lamp', bollard: 'kr:KR-FAC-010_bollard_sleeve', gate: 'kr:KR-GTE-001_vehicle_gate', pedgate: 'kr:KR-GTE-002_pedestrian_gate',
-    guard: 'kr:KR-FAC-009_guard_house', parking: 'kr:KR-PRK-001_parking_entrance', barrier: 'kr:KR-WAL-001_noise_barrier' };
+    guard: 'kr:KR-FAC-009_guard_house', parking: 'kr:KR-PRK-001_parking_entrance', parkwall: 'kr:KR-PRK-002_parking_wall_entrance', barrier: 'kr:KR-WAL-001_noise_barrier' };
   const ruleKey = (pr) => RULE_KEY[pr.type] || null;
   const glbModel = (o, key) => {
     if (o.cat === 'tree') {   // 수종마다 같은 모양이 반복되지 않게 방향·크기를 좌표 시드로 조금씩 (도면 치수보다 커지지 않게 줄이기만)
