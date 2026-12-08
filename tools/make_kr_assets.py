@@ -17,6 +17,8 @@ import numpy as np
 from kr_mesh import Mesh, bent, box, boxc, circle, cyl, extrude, rrect, tube, write_glb
 
 ROOT = Path(__file__).resolve().parent.parent
+# 조경 에셋 v3 파이프라인으로 다시 만든 에셋 (저장소 밖 assets/kr_v1/scripts/kr.py). 여기 코드는 그 블록아웃 단계
+V3 = {"KR-PLY-001", "KR-WAT-001", "KR-FAC-001", "KR-LGT-001", "KR-FAC-005"}
 OUT = ROOT / "static" / "models" / "kr"
 
 MATS = {
@@ -289,8 +291,11 @@ ASSETS = [
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     cat = []
+    old = {c["key"]: c for c in json.loads((OUT / "catalog.json").read_text(encoding="utf-8"))} if (OUT / "catalog.json").exists() else {}
     for aid, slug, name, cls, fn, kw, desc, inferred in ASSETS:
         key = f"{aid}_{slug}"
+        if aid in V3 and (OUT / f"{key}.glb").exists():   # v3 파이프라인(Blender)으로 다시 만든 것은 덮어쓰지 않음
+            cat.append(old[key]); continue
         info = write_glb(OUT / f"{key}.glb", fn(**kw), MATS, key)
         cat.append({"id": aid, "key": key, "name": name, "category": cls, "description": desc, "inferred": inferred,
                     "size_m": info["size_m"], "triangles": info["triangles"], "how_made": "tools/make_kr_assets.py 코드 모델링",

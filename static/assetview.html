@@ -36,8 +36,9 @@ const cat = (await (await fetch('./models/kr/catalog.json')).json()).filter((a) 
 await GLB.preload(cat.map((a) => `kr:${a.key}`));
 const GAP = Math.max(6, ...cat.map((a) => Math.max(a.size_m[0], a.size_m[1]) + 3));
 const person = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 1.25, 4, 10), new THREE.MeshStandardMaterial({ color: 0x48566a }));
+const COLS = Math.min(ROW, cat.length);   // 한 줄에 실제로 놓이는 개수 (적으면 가운데로)
 cat.forEach((a, i) => {
-  const cx = (i % ROW - (ROW - 1) / 2) * GAP, cz = Math.floor(i / ROW) * GAP;
+  const cx = (i % ROW - (COLS - 1) / 2) * GAP, cz = Math.floor(i / ROW) * GAP;
   const obj = GLB.get(`kr:${a.key}`).obj.clone(true); obj.position.set(cx, 0, cz); obj.rotation.y = -0.5; scene.add(obj);
   const l = label(`${a.id} ${a.name}`); l.position.set(cx, 0.2, cz + Math.max(a.size_m[1], 2) / 2 + 2.2); l.renderOrder = 5; scene.add(l);
   const p = person.clone(); p.position.set(cx + a.size_m[0] / 2 + 0.8, 0.85, cz + 1.5); p.castShadow = true; scene.add(p);

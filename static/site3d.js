@@ -751,7 +751,7 @@ export function mount(el, opts0) {
     for (const a of pav) {
       const cx0 = a.pts.reduce((s, p) => s + p[0], 0) / a.pts.length, cy0 = a.pts.reduce((s, p) => s + p[1], 0) / a.pts.length;
       for (const [x, y] of [[cx0, cy0], ...a.pts.filter((_, i) => i % Math.max(1, Math.floor(a.pts.length / 6)) === 0).map((p) => [(p[0] + cx0) / 2, (p[1] + cy0) / 2])]) {
-        if (!ptIn([x, y], a.pts) || blocked(x, y) || objs.some((o) => Math.hypot(o.x - x, o.y - y) < (o.r || 1) + 1)) continue;
+        if (!ptIn([x, y], a.pts) || blocked(x, y) || objs.some((o) => Math.hypot(o.x - x, o.y - y) < (o.r || Math.max(o.w || 0, o.d || 0) / 2 || 1) + 1.5)) continue;   // 시설 바닥 크기만큼 떨어져 섬
         for (let k = 0; k < 8; k++) {
           const ux = Math.cos(k * Math.PI / 4), uy = Math.sin(k * Math.PI / 4);
           if ([4, 8, 12].some((t) => blocked(x + ux * t, y + uy * t))) continue;   // 바로 앞이 건물이면 제외

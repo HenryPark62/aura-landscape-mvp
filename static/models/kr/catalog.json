@@ -5,15 +5,17 @@
   "name": "반사 수조 + 낙수벽",
   "category": "수경시설",
   "description": "중앙 마당 긴 반사 수조. 화강석 2단 테두리, 끝에 화강석 낙수벽과 물막",
-  "inferred": "수조 길이·폭(사진에서 약 4×20m로 판독), 테두리 단 높이, 낙수벽 높이 1.25m",
+  "inferred": "수조 4×22m(사진 판독), 테두리 2단 높이, 낙수벽 1.3m, 바닥 분수 노즐 위치",
   "size_m": [
-   21.4,
-   5.4,
-   1.25
+   25.2,
+   7.2,
+   1.37
   ],
-  "triangles": 132,
-  "how_made": "tools/make_kr_assets.py 코드 모델링",
-  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+  "triangles": 14654,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02"
  },
  {
   "id": "KR-FAC-001",
@@ -21,15 +23,17 @@
   "name": "카페 파빌리온",
   "category": "휴게",
   "description": "흰 평지붕 + 사방 통유리 + 목재 데크, 안에 원형 테이블·바 테이블·펜던트 조명",
-  "inferred": "평면 9×5m, 높이 3.1m, 기둥 간격, 내부 가구 배치",
+  "inferred": "평면 9×4.6m·높이 3.2m, 문형 콘크리트 프레임 치수, 실내 가구 배치·개수, 지붕 패널",
   "size_m": [
-   11.4,
-   7.7,
-   3.1
+   11.6,
+   8.8,
+   3.91
   ],
-  "triangles": 2284,
-  "how_made": "tools/make_kr_assets.py 코드 모델링",
-  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+  "triangles": 39784,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02"
  },
  {
   "id": "KR-FAC-002",
@@ -45,7 +49,8 @@
   ],
   "triangles": 156,
   "how_made": "tools/make_kr_assets.py 코드 모델링",
-  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "블록아웃 (코드 형상, 단색 재질)"
  },
  {
   "id": "KR-PLY-001",
@@ -53,15 +58,17 @@
   "name": "놀이탑 세트 (일반형)",
   "category": "놀이",
   "description": "원통 망루 탑 + 은색 튜브 미끄럼틀 + 청록 터널 + 작은 탑. 캐릭터 장식 없는 일반형",
-  "inferred": "탑 높이 4m, 미끄럼틀 경로, 터널 길이, 색 배합",
+  "inferred": "탑 높이 4.5m·지름 1.9m, 미끄럼틀 경로, 터널·아치집 크기, 색 배합. 실제 단지의 캐릭터 장식은 넣지 않음",
   "size_m": [
-   9.19,
-   4.79,
-   4.12
+   9.79,
+   5.3,
+   4.79
   ],
-  "triangles": 3666,
-  "how_made": "tools/make_kr_assets.py 코드 모델링",
-  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+  "triangles": 46492,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02"
  },
  {
   "id": "KR-PLY-002",
@@ -77,7 +84,8 @@
   ],
   "triangles": 206,
   "how_made": "tools/make_kr_assets.py 코드 모델링",
-  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "블록아웃 (코드 형상, 단색 재질)"
  },
  {
   "id": "KR-PLY-003",
@@ -93,7 +101,8 @@
   ],
   "triangles": 2776,
   "how_made": "tools/make_kr_assets.py 코드 모델링",
-  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "블록아웃 (코드 형상, 단색 재질)"
  },
  {
   "id": "KR-FAC-003",
@@ -109,7 +118,8 @@
   ],
   "triangles": 300,
   "how_made": "tools/make_kr_assets.py 코드 모델링",
-  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "블록아웃 (코드 형상, 단색 재질)"
  },
  {
   "id": "KR-FAC-004",
@@ -125,7 +135,8 @@
   ],
   "triangles": 508,
   "how_made": "tools/make_kr_assets.py 코드 모델링",
-  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "블록아웃 (코드 형상, 단색 재질)"
  },
  {
   "id": "KR-LGT-001",
@@ -133,15 +144,17 @@
   "name": "보안등",
   "category": "조명",
   "description": "짙은 남색·회색 원형 기둥 + 원뿔형 밑동 + 굽은 목 + 타원형 납작 LED 머리",
-  "inferred": "높이 5m, 머리 크기",
+  "inferred": "높이 5m, 머리 0.84×0.4m, LED 모듈 수",
   "size_m": [
-   1.09,
-   0.56,
-   5.0
+   1.34,
+   0.4,
+   4.99
   ],
-  "triangles": 692,
-  "how_made": "tools/make_kr_assets.py 코드 모델링",
-  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+  "triangles": 4568,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02"
  },
  {
   "id": "KR-FAC-005",
@@ -149,15 +162,17 @@
   "name": "분리수거장",
   "category": "편의",
   "description": "짙은 회색 금속 박스, 평지붕 처마, 위 반투명 패널 + 아래 수평 루버, 화강석 기단. 이름판 자리만 (글자 없음)",
-  "inferred": "6×2.6×2.6m, 패널 높이",
+  "inferred": "7.2×3.4×2.75m, 루버 날개 각도·간격, 반투명 패널 색, 수거함 종류",
   "size_m": [
-   6.9,
-   3.5,
-   2.78
+   8.3,
+   4.5,
+   2.85
   ],
-  "triangles": 444,
-  "how_made": "tools/make_kr_assets.py 코드 모델링",
-  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+  "triangles": 19576,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02"
  },
  {
   "id": "KR-FAC-006",
@@ -173,7 +188,8 @@
   ],
   "triangles": 288,
   "how_made": "tools/make_kr_assets.py 코드 모델링",
-  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "블록아웃 (코드 형상, 단색 재질)"
  },
  {
   "id": "KR-FAC-007",
@@ -189,7 +205,8 @@
   ],
   "triangles": 200,
   "how_made": "tools/make_kr_assets.py 코드 모델링",
-  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "블록아웃 (코드 형상, 단색 재질)"
  },
  {
   "id": "KR-FAC-008",
@@ -205,6 +222,7 @@
   ],
   "triangles": 224,
   "how_made": "tools/make_kr_assets.py 코드 모델링",
-  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "블록아웃 (코드 형상, 단색 재질)"
  }
 ]
