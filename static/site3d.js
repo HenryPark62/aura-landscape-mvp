@@ -2,6 +2,7 @@
 // 도면 (x, y) → 장면 (X, Z) = (x - cx, cy - y). 북쪽이 화면 안쪽(-Z)
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import * as GLB from './glb.js';
 
 const C = {
   sky: 0xf3f8f1, ground: 0xe9efe5, site: 0xf4f7f0, lawn: 0xd9eccf, planting: 0xc7e4bb, hedge: 0x6fae62,
@@ -66,9 +67,10 @@ export function mount(el, opts0) {
   // ---------- 고정: 땅, 대지, 포장, 식재지, 건물
   box(R * 6, 0.1, R * 6, C.ground, 0, -0.06, 0, false);
   slab(model.boundary, C.site, 0.0);
+  const surfs = [];   // [바닥 메시, 포장 재질 키]: 재질 GLB를 불러오면 색 대신 텍스처로 바꿈
   for (const a of model.areas) {
-    if (a.cls === 'planting') slab(a.pts, C.planting, 0.02);
-    else if (a.cls === 'paving') slab(a.pts, /탄성/.test(a.layer) ? C.rubber : C.paving, 0.03);
+    if (a.cls === 'planting') surfs.push([slab(a.pts, C.planting, 0.02), 'lawn']);
+    else if (a.cls === 'paving') { const rub = /탄성/.test(a.layer); surfs.push([slab(a.pts, rub ? C.rubber : C.paving, 0.03), rub ? 'epdm' : 'granite']); }
   }
   for (const a of model.areas.filter((q) => q.cls === 'shrubmass')) slab(a.pts, C.hedge, 0.03, 0.9);
   const buildings = model.areas.filter((a) => a.cls === 'building');
@@ -258,6 +260,32 @@ export function mount(el, opts0) {
   const maxFloors = Math.max(KIND.apt.floors, ...buildings.map((a) => a.floors || 0));
   let pickables = [];
 
+  // 조경 에셋 GLB: 종류·수종으로 고름. 없으면(불러오는 중·실패) 아래 코드 모형
+  const treeTop = (o) => o.type === 'conifer' ? (o.h && o.spec ? o.h : 4.4) : (o.h && o.spec ? o.h : 2.4 + (o.r || 1.5) * 1.6);
+  const glbKey = (o) => {
+    const lb = o.label || '';
+    switch (o.type) {
+      case 'tree': return /메타|낙우송/.test(lb) ? 'metasequoia' : treeTop(o) >= 7 ? 'hackberry' : 'multistem';
+      case 'conifer': return /메타|낙우송/.test(lb) ? 'metasequoia' : 'pine';
+      case 'shrub': return /억새|수크령|그라스|그래스|갈대|사초|띠/.test(lb) ? 'grass' : null;
+      case 'shelter': return 'slatPavilion';
+      case 'canopy': return 'shadeSail';
+      case 'play': return 'ribbedPlay';
+      case 'pond': return 'mirrorPond';
+      case 'rock': return 'boulder';
+      default: return null;
+    }
+  };
+  const glbModel = (o, key) => {
+    if (o.cat === 'tree') {   // 수종마다 같은 모양이 반복되지 않게 방향·크기를 좌표 시드로 조금씩 (도면 치수보다 커지지 않게 줄이기만)
+      const k = 0.9 + hash(o.x, o.y) * 0.1, m = GLB.place(key, { r: (o.r || 1.5) * k, h: treeTop(o) * k, fit: 'tree', shadow: !heavy });
+      if (m) m.rotation.y = hash(o.y, o.x) * Math.PI * 2;
+      return m;
+    }
+    if (o.r && !o.w) return GLB.place(key, { w: 2 * o.r, d: 2 * o.r, shadow: !heavy });
+    return GLB.place(key, { w: o.w, d: o.d, h: o.type === 'pond' ? 0 : o.h, fit: o.type === 'pond' ? 'stretch' : 'footprint' });
+  };
+
   function model3d(o, X, Z) {
     const g = new THREE.Group(); g.position.set(X, 0, Z); g.rotation.y = (o.rot || 0) * Math.PI / 180;
     const pb = parent; parent = g;
@@ -290,6 +318,8 @@ export function mount(el, opts0) {
       if (opt.sign) box(Math.min(W * 0.6, 3), 0.45, 0.06, 0x2f6b3d, 0, h - 0.45, D / 2 + 0.05, false);
       if (name) tag(name, h + 1.2);
     };
+    const gk = glbKey(o), gm = gk && GLB.get(gk) ? glbModel(o, gk) : null;
+    if (gm) { g.add(gm); parent = pb; return g; }
     switch (o.type) {
       case 'tree': {   // 도면 규격 H(수고)가 있으면 그 높이
         const r = o.r || 1.5, s = 0.85 + hash(o.x, o.y) * 0.3, top = o.h && o.spec ? o.h : 2.4 + r * 1.6, th = Math.max(1.2, top - r * 1.6 * s);
@@ -471,7 +501,9 @@ export function mount(el, opts0) {
     m.position.set(X, y, Z); m.renderOrder = 5; dyn.add(m); return m;
   }
 
+  let lastConf = conflicts, lastSel = selected, disposed = false;
   function draw(m, conf, sel) {
+    lastConf = conf; lastSel = sel;
     dynGeoms.forEach((g) => g.dispose());
     dyn.traverse((o) => { if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } if (o.material && o.material.isMeshBasicMaterial) o.material.dispose(); });
     dyn.clear(); dynGeoms = []; pickables = [];
@@ -602,8 +634,23 @@ export function mount(el, opts0) {
   // 자동 캡처·테스트용: 도면 좌표 → 캔버스 비율
   el.__toScreen = (x, y, h = 0) => { const [X, Z] = P(x, y); const v = new THREE.Vector3(X, h, Z).project(camera); return { fx: (v.x + 1) / 2, fy: (1 - v.y) / 2 }; };
 
+  // ---------- 조경 에셋 GLB: 필요한 것만 불러오고, 다 오면 다시 그림
+  const surfMats = new Map();
+  function applySurfaces() {
+    for (const [mesh, key] of surfs) {
+      if (!surfMats.has(key)) { const sm = GLB.surface(key); if (!sm) continue; surfMats.set(key, sm); }
+      mesh.material = surfMats.get(key);
+    }
+  }
+  function ensure(m) {
+    const keys = [...surfs.map((q) => q[1]), ...m.objects.filter((o) => !o.deleted).map(glbKey).filter(Boolean)];
+    if (keys.every((k) => GLB.get(k))) { applySurfaces(); return; }
+    GLB.preload(keys).then(() => { if (disposed) return; applySurfaces(); draw(curModel, lastConf, lastSel); el.__glbReady = true; });
+  }
+  ensure(model);
+
   return {
-    update(m, opts = {}) { curModel = m; draw(m, opts.conflicts || [], opts.selected || null); },
+    update(m, opts = {}) { curModel = m; draw(m, opts.conflicts || [], opts.selected || null); ensure(m); },
     setView, focus, setGhost,
     setKind(k) { if (!KIND[k] || k === kind) return; kind = k; buildContext(); ctx.scale.y = last === 'top' && kind === 'apt' ? 0.08 : 1; if (last === 'floor') setView('floor', lastArg); },
     view: () => last,
@@ -612,7 +659,9 @@ export function mount(el, opts0) {
       cv.removeEventListener('pointerdown', onDown); cv.removeEventListener('pointerup', onUp); cv.removeEventListener('pointermove', onMove);
       renderer.setAnimationLoop(null); ro.disconnect(); controls.dispose();
       dynGeoms.forEach((g) => g.dispose()); geoms.forEach((g) => g.dispose()); ctxGeoms.forEach((g) => g.dispose()); ctxMats.forEach((m) => m.dispose());
-      scene.traverse((o) => { if (o.material && o.material.map) o.material.map.dispose(); });
+      disposed = true;
+      scene.traverse((o) => { if (o.material && o.material.map && !o.userData.glb) o.material.map.dispose(); });   // GLB 원본 텍스처는 다음 화면에서도 씀
+      surfMats.forEach((sm) => { for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) if (sm[k]) sm[k].dispose(); sm.dispose(); });
       mats.forEach((mm) => mm.dispose()); renderer.dispose(); renderer.domElement.remove();
     },
   };
