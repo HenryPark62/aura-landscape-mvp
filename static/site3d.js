@@ -1058,7 +1058,7 @@ export function mount(el, opts0) {
   const onMove = (ev) => { if (ev.pointerType === 'mouse' && !ev.buttons && onHover) { onHover(hitAt(ev)); invalidate(); } };
   cv.addEventListener('pointerdown', onDown); cv.addEventListener('pointerup', onUp); cv.addEventListener('pointermove', onMove);
 
-  // ---------- PC 키보드: WASD 이동(보는 방향 기준), 화살표 ←→ 돌기 ↑↓ 기울기, Shift 빠르게
+  // ---------- PC 키보드: WASD 이동(보는 방향 기준), 화살표 제자리 둘러보기(←→ 좌우, ↑↓ 올려보기·내려보기), Shift 빠르게
   // 마우스가 3D 위에 있거나 3D를 마지막으로 눌렀을 때만 (옆 패널 스크롤·입력칸은 그대로)
   const KEYS = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1 };
   const held = new Set(); let kbOver = false, kbFocus = false, kbT = 0;
@@ -1090,11 +1090,12 @@ export function mount(el, opts0) {
       controls.target.add(mv); camera.position.add(mv);
     }
     const rl = k('ArrowLeft') - k('ArrowRight'), ud = k('ArrowUp') - k('ArrowDown');
-    if (rl || ud) {   // 보는 점을 중심으로 돌기·기울이기
-      kbSph.setFromVector3(kbOff);
-      kbSph.theta += rl * 1.6 * fast * dt;
-      kbSph.phi = THREE.MathUtils.clamp(kbSph.phi - ud * 1.0 * fast * dt, 0.05, controls.maxPolarAngle);
-      kbOff.setFromSpherical(kbSph); camera.position.copy(controls.target).add(kbOff);
+    if (rl || ud) {   // 제자리에서 고개 돌리기: 카메라는 그대로, 보는 점을 카메라 둘레로 돌림 (← 누르면 왼쪽을 봄)
+      kbSph.setFromVector3(kbOff.negate());   // 카메라 → 보는 점
+      kbSph.theta += rl * 1.2 * fast * dt;
+      // 위로는 수평까지만 (보는 점이 카메라보다 높으면 끌기 조작이 카메라를 옮겨 버림), 아래로는 거의 바로 아래까지
+      kbSph.phi = THREE.MathUtils.clamp(kbSph.phi - ud * 0.8 * fast * dt, Math.PI - controls.maxPolarAngle, Math.PI - 0.05);
+      kbOff.setFromSpherical(kbSph); controls.target.copy(camera.position).add(kbOff);
     }
     return true;
   }
