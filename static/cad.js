@@ -1155,6 +1155,8 @@
 
   // ------------------------------------------------------------ 거주자 옵션 → 추천
   const PROFILE = {
+    // 주 연령대: 발표 피드백 (12-08) · 고령 입주민은 식재보다 앉아 쉬는 공간을 선호할 수 있음 → 주민 투표 연령대 집계로 확인
+    age: { label: '주 연령대', one: true, opts: [['young', '청년·신혼'], ['family', '자녀 양육'], ['middle', '중장년'], ['senior', '고령']] },
     region: { label: '거주 지역', one: true, opts: [['urban', '도심'], ['suburb', '교외'], ['coast', '해안'], ['hill', '산자락']] },
     floor: { label: '주로 보는 층', one: true, opts: [['low', '저층 1~3층'], ['mid', '중층 4~10층'], ['high', '고층 11층 이상']] },
     // 단지 종류별 층 선택지와 시점 층수
@@ -1182,6 +1184,18 @@
         why: `의무 조경면적 ${ck.duty_m2}㎡ × ${guide.treePerM2.value}주 = ${have + needT}주 필요, 현재 인정 ${have}주 (실수량 ${ck.trees}주)${needT > first ? ' · 남은 수량은 큰 규격(수고 4m 이상) 교목으로 바꾸면 1주를 2~8주로 인정받아 줄일 수 있음' : ''}`, act: addAct(type, findSpots(m, type, first, {}, guide), '기준: 교목 수량') });
     }
     const kind = prof.kind || 'apt';
+    const age = prof.age || null, can0 = (t) => TYPES[t].kinds.includes(kind);
+    const ageWhy = '연령대별 선호는 주민 투표의 연령대 집계로 확인';
+    if (age === 'senior' && can0('shelter')) {
+      const sp = findSpots(m, 'shelter', 1, { zone: 'lawn' }, guide);
+      out.push({ key: 'age-senior', tag: '고령', title: '식재보다 앉아 쉬는 곳 먼저: 보행로 옆 잔디에 그늘 파고라 1곳', why: `고령 입주민은 걷다가 쉬는 그늘·벤치를 식재보다 먼저 찾는 경우가 많음. 보행로와 단차 없이 연결 · ${ageWhy}`, act: addAct('shelter', sp, '옵션: 고령 휴게 그늘') });
+    }
+    if (age === 'young' && can0('picnic')) {
+      const sp = findSpots(m, 'picnic', 1, { zone: 'lawn' }, guide);
+      out.push({ key: 'age-young', tag: '청년·신혼', title: '잔디에 피크닉 테이블 1곳 · 반려동물 동선 검토', why: `모임·야외 식사와 반려동물 산책 수요 · ${ageWhy}`, act: addAct('picnic', sp, '옵션: 청년·신혼 모임') });
+    }
+    if (age === 'middle') out.push({ key: 'age-middle', tag: '중장년', title: '단지 순환 산책 동선과 운동 거점 확인', why: `아침·저녁 걷기와 가벼운 운동 수요 · ${ageWhy}` });
+    if (age === 'family') out.push({ key: 'age-family', tag: '자녀 양육', title: '놀이터 그늘과 보호자 대기 벤치 확인', why: `여름철 놀이시설 그늘, 보호자 시야 확보 · ${ageWhy}` });
     const fl = (PROFILE.floorBy[kind] || PROFILE.floorBy.apt).opts.find((o) => o[0] === prof.floor);
     const bld = m.areas.filter((a) => a.cls === 'building');
     const nearB = (o, d) => bld.some((a) => (inPoly([o.x, o.y], a.pts) ? 0 : edgeDist([o.x, o.y], a.pts)) <= d);
@@ -1223,11 +1237,11 @@
     }
     if (has('near', 'river')) out.push({ key: 'river', tag: '하천', title: '빗물 침투 녹지(빗물정원) 검토', why: '하천 방향 우수 유출 저감' });
     const play = live.find((o) => o.type === 'play');
-    if (has('life', 'kids') && play) {
+    if ((has('life', 'kids') || age === 'family') && play) {
       const sp = findSpots(m, 'tree', 2, { zone: 'any', near: { x: play.x, y: play.y, min: 3.5, max: 9 } }, guide);
       out.push({ key: 'kids', tag: '어린이', title: '놀이터 주변 그늘 교목 2주', why: '여름철 놀이시설 표면 온도 저감, 보호자 대기 그늘', act: addAct('tree', sp, '옵션: 놀이터 그늘') });
     }
-    if (has('life', 'senior')) {
+    if (has('life', 'senior') || age === 'senior') {
       const benches = live.filter((o) => o.type === 'bench').length;
       const walkLen = m.areas.filter((a) => a.cls === 'paving').reduce((s, a) => s + perimeter(a.pts) / 2, 0);
       const need = Math.max(0, Math.ceil(walkLen / 30) - benches);
@@ -1241,7 +1255,7 @@
       const dk = !dp.length && can('drink') ? findSpots(m, 'drink', 1, { zone: 'lawn', near: far || undefined }, guide) : [];
       out.push({ key: 'pet', tag: '반려동물', title: dp.length ? '놀이터와 떨어진 잔디에 반려견 놀이터 1곳' : '놀이터와 떨어진 잔디 동선에 음수대·배변봉투함', why: '어린이 시설과 동선 분리, 잔디 훼손 관리', act: dp.length ? addAct('dogpark', dp, '옵션: 반려견 놀이터') : addAct('drink', dk, '옵션: 반려동물 음수대') });
     }
-    if (has('life', 'walk')) {
+    if (has('life', 'walk') || age === 'middle') {
       const walkLen = m.areas.filter((a) => a.cls === 'paving').reduce((s, a) => s + perimeter(a.pts) / 2, 0);
       const sp = findSpots(m, 'fitness', 1, { zone: 'lawn' }, guide);
       out.push({ key: 'walk', tag: '운동·산책', title: `산책 동선 약 ${Math.round(walkLen)}m · 운동기구 1곳 추가`, why: '짧은 순환 동선에 운동 거점', act: addAct('fitness', sp, '옵션: 운동 거점') });

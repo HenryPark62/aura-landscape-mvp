@@ -19,6 +19,11 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field
 
 VoteKey = Literal["A", "B", "more", "none"]
+# 투표자 특성 (선택): 연령대·거주 층별로 선호가 다른지 보려고 받음
+AgeKey = Literal["young", "family", "middle", "senior"]
+FloorKey = Literal["low", "mid", "high"]
+AGES = ("young", "family", "middle", "senior")
+FLOORS = ("low", "mid", "high")
 KEYS: tuple[str, ...] = ("A", "B", "more", "none")
 MAX_POLLS = 300
 MAX_VOTES = 2000
@@ -53,6 +58,8 @@ class VoteIn(BaseModel):
     voter: str = Field(min_length=6, max_length=64)
     comment: str = Field(default="", max_length=80)
     pin: Optional[Pin] = None
+    age: Optional[AgeKey] = None
+    floor: Optional[FloorKey] = None
 
 
 class CloseIn(BaseModel):
@@ -165,6 +172,10 @@ class PollStore:
             rec = {"k": v.k, "comment": " ".join(v.comment.split()), "at": time.strftime("%H:%M")}
             if v.pin and any(pl["key"] == v.pin.plan for pl in p["plans"]):
                 rec["pin"] = {"plan": v.pin.plan, "x": round(v.pin.x * 2) / 2, "y": round(v.pin.y * 2) / 2}
+            if v.age:
+                rec["age"] = v.age
+            if v.floor:
+                rec["floor"] = v.floor
             p["votes"][v.voter] = rec
             self._save()
             return self.public(pid, v.voter)
@@ -196,11 +207,21 @@ class PollStore:
                 pins.append({"n": pin_no[i], **v["pin"], "k": v["k"], "comment": v["comment"]})
         comments = [{"k": v["k"], "comment": v["comment"], "at": v["at"], **({"pin": pin_no[i]} if i in pin_no else {})}
                     for i, v in enumerate(votes) if v["comment"]][-20:]
+        # 연령대·거주 층별 집계 (응답한 사람만)
+        def group(field, keys):
+            out = {}
+            for g in keys:
+                vs = [v for v in votes if v.get(field) == g]
+                if vs:
+                    out[g] = {"n": len(vs), **{k: sum(1 for v in vs if v["k"] == k) for k in KEYS}}
+            return out
+        groups = {"age": group("age", AGES), "floor": group("floor", FLOORS)}
         me = p["votes"].get(voter, {}) if voter else {}
         return {"id": pid, "created": p["created"], "headline": p["headline"], "request": p["request"],
                 "summary": p.get("summary", ""),
                 "plans": p["plans"], "counts": counts, "n": len(votes), "comments": comments,
-                "pins": pins[-100:], "mine": me.get("k"), "mine_pin": me.get("pin"), "closed": p.get("closed")}
+                "pins": pins[-100:], "mine": me.get("k"), "mine_pin": me.get("pin"), "mine_age": me.get("age"), "mine_floor": me.get("floor"),
+                "groups": groups, "closed": p.get("closed")}
 
 
 _store: Optional[PollStore] = None

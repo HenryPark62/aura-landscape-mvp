@@ -17,7 +17,7 @@
   const ROLES = [['resident', '입주자·조합'], ['lh', '시공사 조경 담당']];
   const ROLE_FULL = { resident: '입주자(리모델링 조합)', lh: '시공사 조경 담당' };
   const STEPS = [[1, '도면 올리기'], [2, '3D에서 보고 고치기'], [3, '도면 받기']];
-  const blankProfile = () => ({ kind: 'apt', region: null, floor: null, near: [], life: [] });
+  const blankProfile = () => ({ kind: 'apt', age: null, region: null, floor: null, near: [], life: [] });
   const S = Object.assign({ step: 1, role: 'lh', name: null, files: null, text: null, enc: null, layerMap: {}, changes: [], profile: blankProfile(), site: {}, tab: 'option', ui: 'tree', tool: null, sel: null, moving: false, plot: 'revised' }, load());
   function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } }
   if (!ROLE_FULL[S.role]) S.role = 'lh';   // 예전 역할(시공사·설계사) 저장값
@@ -122,7 +122,8 @@
           <p class="small muted f-privacy">도면은 이 기기 브라우저 안에서만 읽음. 서버로 보내지 않음</p>
         </div>
         <figure class="f-hero-fig"><img src="static/sample/preview.svg" alt="예시 도면: 단지 중앙광장 48m×32m" onerror="this.parentElement.remove()"><figcaption class="small muted">예시 도면: 가상의 단지 중앙광장 48m × 32m</figcaption></figure>
-      </section>`;
+      </section>
+      ${whenStrip()}`;
       const drop = document.getElementById('drop'), file = document.getElementById('file');
       file.onchange = () => file.files.length && readFiles(file.files);
       drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
@@ -166,6 +167,21 @@
         </div>
       </div>`;
   }
+  // 언제 쓰나: 단지 생애 흐름에서 이 서비스를 쓰는 시점
+  const WHEN = [
+    ['설계', 'off', '설계사·시공사 내부 검토'],
+    ['분양설명회', 'ask', '입주민 의견 반영 절차 확인 중'],
+    ['시공', 'on', '현장 변경을 3D로 보고 도면에 반영'],
+    ['입주 직후', 'off', '하자 보수 단계'],
+    ['입주 5·10년 후', 'on', '리모델링·재건축: 기존 입주민 의견을 받아 조경 설계 검토'],
+  ];
+  function whenStrip() {
+    const tag = { on: '쓰는 시점', ask: '확인 중', off: '' };
+    return `<section class="f-when" aria-label="쓰는 시점"><h2>언제 쓰나</h2>
+      <ol>${WHEN.map(([t, k, d]) => `<li class="${k}"><b>${t}</b>${tag[k] ? `<span class="f-when-tag">${tag[k]}</span>` : ''}<small>${d}</small></li>`).join('')}</ol>
+      <p class="small muted">주요 사용자: 입주자(리모델링 조합) · 시공사 조경 담당. 신축은 분양 시점에 설계가 대부분 끝나 있어 기존 입주민이 있는 리모델링·재건축을 먼저 가정함</p></section>`;
+  }
+
   // 여러 장: 같은 이름은 새 파일로 바꿈. append면 지금 묶음에 더함
   async function readFiles(list, append = false) {
     msg = null;
@@ -278,8 +294,9 @@
       return `<button data-prof="${key}" data-v="${k}" aria-pressed="${on}">${t}</button>`;
     }).join('')}</div>`;
     const adv = advice();
-    return `<div class="f-group"><h3>${PR.region.label}</h3>${seg('region', PR.region.opts, true)}</div>
+    return `<div class="f-group"><h3>${PR.age.label} <small>입주민 특성</small></h3>${seg('age', PR.age.opts, true)}</div>
       <div class="f-group"><h3>${floorSet().label}</h3>${seg('floor', floorSet().opts, true)}</div>
+      <div class="f-group"><h3>${PR.region.label}</h3>${seg('region', PR.region.opts, true)}</div>
       <div class="f-group"><h3>${PR.near.label} <small>여러 개</small></h3>${seg('near', PR.near.opts)}</div>
       <div class="f-group"><h3>${PR.life.label} <small>여러 개</small></h3>${seg('life', PR.life.opts)}</div>
       <div class="f-group"><h3>추천 ${adv.length}건</h3>
@@ -486,10 +503,15 @@
           <p class="small muted">${S.plot === 'revised' ? '빨간 원·R번호: 현장 변경 · 점선 원: 원래 자리 · 화살표: 이동' : S.plot === 'asbuilt' ? '최종 위치만 표시. 현장에서 확인한 매설물 포함' : '올린 도면 그대로'}</p>
         </section>
         <section class="f-out-side">
+          <ol class="f-hand" aria-label="전달 흐름">
+            <li class="${rows.length ? 'done' : ''}"><b>1 현장 변경 기록</b><span>입주자·조합 요청, 시공사 현장 확인</span><em>${rows.length}건</em></li>
+            <li class="${rows.length && !pend ? 'done' : rows.length ? 'now' : ''}"><b>2 검토·승인</b><span>시공사 조경 담당</span><em>${rows.length ? `${rows.length - pend}/${rows.length} 승인` : '—'}</em></li>
+            <li class="${rows.length && !pend ? 'now' : ''}"><b>3 CAD 반영</b><span>설계사: 수정 DXF의 REV-현장변경 레이어를 원 도면에 반영 → 준공도면 확정</span><em>${rows.length && !pend ? '전달 가능' : '승인 후'}</em></li>
+          </ol>
           <div class="f-dl">
             <button class="btn primary big" data-dl="revised">수정 도면 DXF</button>
             <button class="btn big" data-dl="asbuilt">준공도면 DXF</button>
-            <div class="f-dl-row"><button class="btn" data-dl="csv">변경 내역 CSV</button><button class="btn" data-dl="md">검토 보고서</button><button class="btn" data-act="print">인쇄</button></div>
+            <div class="f-dl-row"><button class="btn" data-dl="csv">변경 내역 CSV</button><button class="btn" data-dl="md">검토 보고서</button><button class="btn" data-dl="cover">전달 표지</button><button class="btn" data-act="print">인쇄</button></div>
             <p class="small muted">원본은 그대로 두고 바뀐 객체만 고침. 수정 도면에는 REV-현장변경 레이어로 변경 표시·내역을 추가함${DOCS.length > 1 ? ' · 여러 장이면 바뀐 도면마다 한 장씩 받음' : ''}</p>
           </div>
           <h2 class="f-h2">변경 내역 ${lh ? '' : '<small class="muted">입주자 요청은 시공사 조경 담당이 승인</small>'}</h2>
@@ -501,13 +523,13 @@
           ${checksTable(false)}
           <h2 class="f-h2">남은 충돌 ${CONF.length}</h2>
           ${CONF.length ? `<ul class="f-conf">${CONF.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}"><span class="tag">${c.cause === 'field' ? '현장 변경' : '원 설계'}</span> ${esc(c.msg)}</li>`).join('')}</ul>` : '<p class="small muted">없음</p>'}
-          ${S.profile.region || S.profile.floor || S.profile.near.length || S.profile.life.length ? `<h2 class="f-h2">거주자 옵션</h2><p class="small">${esc(profileText())}</p>` : ''}
+          ${S.profile.age || S.profile.region || S.profile.floor || S.profile.near.length || S.profile.life.length ? `<h2 class="f-h2">거주자 옵션</h2><p class="small">${esc(profileText())}</p>` : ''}
         </section>
       </div>`;
   }
   const profileText = () => {
     const P = S.profile, PR = C.PROFILE, lab = (k, v) => (PR[k].opts.find((o) => o[0] === v) || [, v])[1];
-    return [C.KINDS.find((k) => k.key === P.kind).label, P.region && lab('region', P.region), P.floor && lab('floor', P.floor), ...P.near.map((v) => lab('near', v)), ...P.life.map((v) => lab('life', v))].filter(Boolean).join(' · ');
+    return [C.KINDS.find((k) => k.key === P.kind).label, P.age && lab('age', P.age), P.region && lab('region', P.region), P.floor && lab('floor', P.floor), ...P.near.map((v) => lab('near', v)), ...P.life.map((v) => lab('life', v))].filter(Boolean).join(' · ');
   };
   function download(name, data, type) {
     const blob = data instanceof Blob ? data : new Blob([data], { type });
@@ -526,8 +548,26 @@
       const csv = ['번호,객체,종류,내용,사유,작성,시각,승인', ...rows.map((r, i) => [`R${r.n}`, r.id, S.changes[i].op, r.what, r.reason, r.by, r.at, r.approved ? '승인' : '검토중'].map(q).join(','))].join('\r\n');
       download(`${base}_변경내역_${d}.csv`, '﻿' + csv, 'text/csv');
     } else if (kind === 'md') download(`${base}_검토보고서_${d}.md`, reportMd(), 'text/markdown');
+    else if (kind === 'cover') download(`${base}_전달표지_${d}.md`, coverMd(), 'text/markdown');
   }
   function alertMsg(text) { const el = document.querySelector('.f-dl'); if (!el) return; let p = el.querySelector('.f-msg'); if (!p) { p = document.createElement('p'); p.className = 'f-msg small'; el.appendChild(p); } p.textContent = text; }
+  // 전달 표지: 설계사에게 수정 도면을 넘길 때 함께 보내는 한 장
+  function coverMd() {
+    const rows = C.changeRows(MODEL, S.changes), d = today(), base = (S.name || '도면').replace(/[\\/:*?"<>|]/g, '_');
+    let docs = [];
+    try { docs = C.exportSet(DOCS, MODEL, S.changes, { mode: 'revised', date: d }).map((o) => o.name.replace(/[\/:*?"<>|]/g, '_')); } catch { docs = []; }
+    const pend = rows.filter((r) => !r.approved).length, hard = CONF.filter((c) => c.sev === '충돌').length;
+    return [`# 조경 도면 현장 변경 전달 표지`, '',
+      `| 항목 | 내용 |`, `|---|---|`,
+      `| 단지·도면 | ${S.name} |`, `| 보내는 쪽 | 시공사 조경 담당 |`, `| 받는 쪽 | 설계사 (CAD 반영) |`, `| 작성일 | ${d} |`,
+      `| 현장 변경 | ${rows.length}건 (승인 ${rows.length - pend} · 검토중 ${pend}) |`, `| 남은 충돌 · 기준 미달 | ${hard} · ${badCount()} |`, '',
+      '## 함께 보내는 파일', '',
+      ...(docs.length ? docs.map((n) => `- ${n}_수정_${d}.dxf — 바뀐 객체만 고친 도면, REV-현장변경 레이어에 R번호 표시`) : ['- 수정 도면 없음 (현장 변경 없음)']),
+      `- ${base}_변경내역_${d}.csv — R번호별 객체·내용·사유·작성·승인`, `- ${base}_검토보고서_${d}.md — 충돌·법령 기준·변경 절차`, '',
+      '## 요청', '', '1. REV-현장변경 레이어의 R번호 위치를 원 CAD 도면에 반영', '2. 반영 뒤 REV 레이어는 끄거나 지우고 준공도면으로 확정', '3. 검토중 항목은 승인 뒤 반영', '',
+      '## 변경 목록', '', '| 번호 | 내용 | 사유 | 승인 |', '|---|---|---|---|',
+      ...rows.map((r) => `| R${r.n} | ${r.id} ${r.what} | ${r.reason || '—'} | ${r.approved ? '승인' : '검토중'} |`), ''].join('\n');
+  }
   function reportMd() {
     const rows = C.changeRows(MODEL, S.changes);
     return [`# ${S.name} 현장 변경 검토 보고서`, '', `- 작성: ${today()} · ${roleName()}`, `- 도면: ${(S.files || [S.name]).join(', ')} (단위 ${MODEL.units}, 대지 ${CK.site_m2}㎡, 식재지 ${CK.planting_m2}㎡)`, `- 거주자 옵션: ${profileText()}`, '',

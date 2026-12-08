@@ -96,3 +96,22 @@ def test_poll_close(tmp_path):
     assert c.get(f"/api/polls/{pid}").json()["counts"]["A"] == 1
     # 다시 마감해도 처음 마감 시각 유지
     assert c.post(f"/api/polls/{pid}/close", json={"admin": admin}).json()["closed"] == d["closed"]
+
+
+def test_poll_groups(tmp_path):
+    """연령대·거주 층 (선택): 그룹별 집계, 응답 안 한 사람은 그룹에서 빠짐."""
+    c = client(tmp_path)
+    pid = c.post("/api/polls", json={"plans": plans()}).json()["id"]
+    votes = [("A", "senior", "low"), ("A", "senior", None), ("B", "family", "high"), ("more", None, None)]
+    for i, (k, age, floor) in enumerate(votes):
+        body = {"k": k, "voter": f"phone-{i:03d}", **({"age": age} if age else {}), **({"floor": floor} if floor else {})}
+        assert c.post(f"/api/polls/{pid}/vote", json=body).status_code == 200
+    d = c.get(f"/api/polls/{pid}?voter=phone-000").json()
+    assert d["n"] == 4
+    assert d["groups"]["age"] == {"senior": {"n": 2, "A": 2, "B": 0, "more": 0, "none": 0},
+                                  "family": {"n": 1, "A": 0, "B": 1, "more": 0, "none": 0}}
+    assert d["groups"]["floor"] == {"low": {"n": 1, "A": 1, "B": 0, "more": 0, "none": 0},
+                                    "high": {"n": 1, "A": 0, "B": 1, "more": 0, "none": 0}}
+    assert d["mine_age"] == "senior" and d["mine_floor"] == "low"
+    # 정해진 값 밖은 거부
+    assert c.post(f"/api/polls/{pid}/vote", json={"k": "A", "voter": "phone-009", "age": "kid"}).status_code == 422

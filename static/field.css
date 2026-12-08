@@ -260,3 +260,33 @@ button.f-stat:hover{border-color:var(--hair-strong)}
   .f-acts .btn{min-height:44px}
 }
 @media (min-width:721px){ .f-cats{flex-wrap:wrap;overflow:visible;margin:0 0 10px;padding:0} }
+
+/* 언제 쓰나 (1단계) */
+.f-when{margin-top:28px;padding-top:20px;border-top:1px solid var(--hair)}
+.f-when h2{font-size:17px;margin-bottom:10px}
+.f-when ol{list-style:none;margin:0 0 8px;padding:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;counter-reset:w}
+.f-when li{position:relative;display:flex;flex-direction:column;gap:2px;padding:10px 12px;border:1px solid var(--hair);border-radius:8px;background:#fff;color:var(--muted)}
+.f-when li b{font-size:15px;color:var(--muted)}
+.f-when li small{font-size:12px;line-height:1.4}
+.f-when li.on{border-color:var(--accent-line);background:var(--tint-green);color:var(--ink)}
+.f-when li.on b{color:var(--accent-text)}
+.f-when li.ask{border-style:dashed;border-color:#E2C677}
+.f-when-tag{align-self:flex-start;padding:1px 7px;border-radius:9px;font-size:11px;font-weight:700;background:var(--accent);color:var(--on-accent)}
+.f-when li.ask .f-when-tag{background:var(--tint-sun);color:var(--sun-text)}
+
+/* 전달 흐름 (3단계) */
+.f-hand{list-style:none;margin:0 0 14px;padding:0;display:flex;flex-direction:column;border:1px solid var(--hair);border-radius:10px;overflow:hidden}
+.f-hand li{display:grid;grid-template-columns:1fr auto;gap:0 10px;padding:10px 12px;border-top:1px solid var(--hair);background:#fff}
+.f-hand li:first-child{border-top:0}
+.f-hand li b{font-size:14px}
+.f-hand li span{grid-column:1;font-size:12px;color:var(--muted)}
+.f-hand li em{grid-column:2;grid-row:1 / span 2;align-self:center;font-style:normal;font-size:13px;font-weight:700;color:var(--muted);white-space:nowrap}
+.f-hand li.done em{color:var(--accent-text)}
+.f-hand li.now{background:var(--tint-green)}
+.f-hand li.now em{color:var(--accent-text)}
+@media (max-width:720px){
+  .f-when ol{grid-template-columns:1fr}
+  .f-when li{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:4px 8px}
+  .f-when li small{flex-basis:100%}
+  .f-dl-row{display:grid;grid-template-columns:1fr 1fr}
+}

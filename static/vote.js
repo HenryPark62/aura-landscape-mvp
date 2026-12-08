@@ -16,6 +16,11 @@
       return v;
     } catch { return 'v' + Math.random().toString(36).slice(2) + Date.now().toString(36); }
   })();
+  // 응답자 특성 (선택). 이 기기에 기억해 두고 투표할 때 함께 보냄
+  const AGES = [['young', '청년·신혼'], ['family', '자녀 양육'], ['middle', '중장년'], ['senior', '고령']];
+  const FLOORS = [['low', '저층 1~3층'], ['mid', '중층 4~10층'], ['high', '고층 11층 이상']];
+  const me = (() => { try { return JSON.parse(localStorage.getItem('aura-voter-prof')) || {}; } catch { return {}; } })();
+  const saveMe = () => { try { localStorage.setItem('aura-voter-prof', JSON.stringify(me)); } catch {} };
   let P = null, show = 'A', sending = false, msg = '';
   let pin = undefined; // 아직 안 건드리면 undefined → 서버에 저장된 내 위치(mine_pin)를 그대로 씀
 
@@ -67,6 +72,10 @@
         <h2 style="font-size:18px">${mine ? `내 선택: ${mine.label}` : closed ? '최종 결과' : '어느 안이 좋으세요?'}</h2>
         ${closed ? '' : `<label for="c" class="field small muted" style="display:block;margin:10px 0 4px">한 줄 의견 (선택)</label>
         <input id="c" autocomplete="off" maxlength="80" placeholder="예: 그늘이 더 중요해요" class="vote-input">
+        <div class="resp"><p class="small muted">응답자 정보 (선택) · 연령대·층별로 선호가 다른지 보는 데만 씀</p>
+          <div class="resp-row"><span>연령대</span><div class="chips">${AGES.map(([k, t]) => `<button type="button" data-age="${k}" aria-pressed="${(me.age || P.mine_age) === k}">${t}</button>`).join('')}</div></div>
+          <div class="resp-row"><span>사는 층</span><div class="chips">${FLOORS.map(([k, t]) => `<button type="button" data-floor="${k}" aria-pressed="${(me.floor || P.mine_floor) === k}">${t}</button>`).join('')}</div></div>
+        </div>
         <div class="vote-btns">${VOTES.filter((o) => o.k !== 'B' || P.plans.length > 1).map((o) => `<button class="btn ${P.mine === o.k ? 'primary' : ''}" data-k="${o.k}" ${sending ? 'disabled' : ''}>${o.label}</button>`).join('')}</div>
         ${pin !== undefined && (pin || P.mine_pin) ? `<p class="small muted" style="margin:6px 0 0">${pin ? '의견 위치는 투표 버튼을 누를 때 함께 전송' : '위치를 지우려면 투표 버튼을 다시 눌러 주세요'}</p>` : ''}`}
         ${msg ? `<p class="small" style="margin:10px 0 0;color:var(--accent-text)">${esc(msg)}</p>` : ''}
@@ -96,6 +105,11 @@
     const s = ev.target.closest('[data-show]');
     if (s) { show = s.dataset.show; render(); return; }
     if (ev.target.closest('[data-pin-clear]')) { pin = null; msg = ''; render(); return; }
+    const ag = ev.target.closest('[data-age]'), fl = ev.target.closest('[data-floor]');
+    if (ag || fl) {
+      const [key, v] = ag ? ['age', ag.dataset.age] : ['floor', fl.dataset.floor];
+      me[key] = (me[key] || P[`mine_${key}`]) === v ? null : v; saveMe(); render(); return;
+    }
     const svg = ev.target.closest('svg.plot.pinnable');
     if (svg && P && !P.closed) {
       const at = window.AuraPlot.toSite(svg, ev.clientX, ev.clientY, P.site);
@@ -108,7 +122,7 @@
     const sendPin = pin === undefined ? P.mine_pin : pin;
     sending = true; render();
     try {
-      P = { ...P, ...(await call(`api/polls/${pid}/vote`, { k: b.dataset.k, voter, comment, ...(sendPin ? { pin: sendPin } : {}) })) };
+      P = { ...P, ...(await call(`api/polls/${pid}/vote`, { k: b.dataset.k, voter, comment, ...(sendPin ? { pin: sendPin } : {}), ...(me.age || P.mine_age ? { age: me.age || P.mine_age } : {}), ...(me.floor || P.mine_floor ? { floor: me.floor || P.mine_floor } : {}) })) };
       P.mine = b.dataset.k; pin = undefined; msg = '투표가 반영됐어요. 다시 누르면 바뀜.';
       const el = document.getElementById('c'); if (el) el.value = '';
     } catch (e) {
