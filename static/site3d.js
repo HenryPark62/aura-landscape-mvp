@@ -157,6 +157,37 @@ export function mount(el, opts0) {
     mesh.receiveShadow = true; scene.add(mesh);
     zoneLayers.push({ mesh, key, tex, w: nx * cell, h: ny * cell });
   };
+  // 옹벽 (앵커 retaining): 단지 데크와 대지 밖 낮은 길 사이. 경계 바깥 띠(w)를 h만큼 낮추고(지면 스텐실 구멍) 옹벽 면·바깥 석축·위 난간
+  // 실제 단지 하천 쪽: 하천 산책로 → 콘크리트 옹벽(약 4m) → 단지 데크 (로드뷰 25)
+  {
+    const R = (opts0.anchors && opts0.anchors.retaining) || [];
+    const sa = model.boundary.reduce((t, p, i) => { const q = model.boundary[(i + 1) % model.boundary.length]; return t + p[0] * q[1] - q[0] * p[1]; }, 0);
+    const holeM = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, stencilWrite: true, stencilRef: GLB.HOLE_REF,
+      stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp });
+    const wallC = 0xbdbcb6, bankC = 0x77736a, walkC = 0xa9a59c, fenceC = 0x23262a;
+    const seg = (ax, az, bx, bz, y0, y1, color) => {   // 화면 좌표 선분 위 세운 판 (두께 0.3)
+      const L = Math.hypot(bx - ax, bz - az); if (L < 0.05) return;
+      const m = box(L, y1 - y0, 0.3, color, (ax + bx) / 2, (y0 + y1) / 2, (az + bz) / 2); m.rotation.y = -Math.atan2(bz - az, bx - ax); m.receiveShadow = true;
+      return m;
+    };
+    for (const r of R) {
+      const h = r.h || 4, w = r.w || 5, pts = r.pts || r;
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const a = pts[i], b = pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.1) continue;
+        const dx = (b[0] - a[0]) / L, dy = (b[1] - a[1]) / L, nx = sa > 0 ? dy : -dy, ny = sa > 0 ? -dx : dx;   // 대지 바깥쪽
+        const quad = [a, b, [b[0] + nx * w, b[1] + ny * w], [a[0] + nx * w, a[1] + ny * w]];
+        const hole = slab(quad, 0x000000, 0.02); hole.material = holeM; hole.renderOrder = -10; hole.castShadow = false; hole.receiveShadow = false;
+        const low = slab(quad, walkC, -h); low.receiveShadow = true;                                   // 낮은 길 바닥
+        const [Ax, Az] = P(a[0], a[1]), [Bx, Bz] = P(b[0], b[1]);
+        const [Ox, Oz] = P(a[0] + nx * w, a[1] + ny * w), [Qx, Qz] = P(b[0] + nx * w, b[1] + ny * w);
+        seg(Ax, Az, Bx, Bz, -h, 0.25, wallC);                                                          // 옹벽 (데크보다 25cm 위로 두겁)
+        seg(Ox, Oz, Qx, Qz, -h, 0, bankC);                                                             // 바깥 석축
+        const nP = Math.max(1, Math.round(L / 2.4));                                                   // 데크 위 검은 펜스
+        for (let k = 0; k <= nP; k++) { const t = k / nP; box(0.06, 1.2, 0.06, fenceC, Ax + (Bx - Ax) * t, 0.85, Az + (Bz - Az) * t); }
+        seg(Ax, Az, Bx, Bz, 1.38, 1.44, fenceC); seg(Ax, Az, Bx, Bz, 0.42, 0.47, fenceC);
+      }
+    }
+  }
   if (hardBase) {
     zoneLayer(Zones.K.VERGE, 'ground:block_beige', 0.006, 0xd9d2c4);   // 대지 밖 5m 띠: 도로변 보도 (방음벽·담장이 서는 곳)
     zoneLayer(Zones.K.ROAD, 'ground:asphalt', 0.012, 0x4a4b4f);

@@ -82,6 +82,7 @@
   const badCount = () => LAW.counts.bad + spacing().filter((i) => i.ok === false).length;
   const advice = () => (ADV = ADV || C.advise(CUR, S.profile, GUIDE));
   async function boot() {
+    try { ANCHORS = (await IDB.get('anchors')) || null; } catch { ANCHORS = null; }   // 현장 앵커도 도면처럼 이 브라우저에 남김
     try {
       if (S.files && S.files.length) {
         const saved = await IDB.get('files');
@@ -147,6 +148,7 @@
         <div class="f-recog">
           <dl class="f-facts">
             <div><dt>대지</dt><dd>${CK.site_m2}㎡</dd></div>
+            <div><dt>현장 앵커</dt><dd>${ANCHORS ? `시설 ${(ANCHORS.objects || []).length}·통로 ${(ANCHORS.passages || []).length}·옹벽 ${(ANCHORS.retaining || []).length}` : '없음 (도면 더하기로 .json)'}</dd></div>
             <div><dt>식재지</dt><dd>${CK.planting_m2}㎡</dd></div>
             <div><dt>교목</dt><dd>${CK.trees}주 <small>상록 ${CK.evergreen}</small></dd></div>
             <div><dt>관목</dt><dd>${CK.shrubs}주 <small>관목군 ${CK.shrubmass_m2}㎡</small></dd></div>
@@ -166,6 +168,7 @@
           </details>
         </div>
       </div>`;
+    { const f2 = document.getElementById('file'); if (f2) f2.onchange = () => f2.files.length && readFiles(f2.files, true); }   // 도면 더하기·현장 앵커(.json) 파일
   }
   // 여러 장: 같은 이름은 새 파일로 바꿈. append면 지금 묶음에 더함
   async function readFiles(list, append = false) {
@@ -173,9 +176,14 @@
     // 현장 앵커(.json): 도면에서 알 수 없는 출입구·문주·방음벽 위치 (구획 계층 zones.js가 씀). 도면과 함께 올리거나 따로 더함
     const aj = [...list].find((f) => /\.json$/i.test(f.name));
     if (aj) {
-      try { ANCHORS = JSON.parse(await aj.text()); } catch (e) { msg = `앵커 파일을 읽지 못함: ${e.message}`; }
-      if ([...list].length === 1) { if (viewer) { viewer.dispose(); viewer = null; } render(); return; }
-    }
+      try { ANCHORS = JSON.parse(await aj.text()); await IDB.put('anchors', ANCHORS); } catch (e) { msg = `앵커 파일을 읽지 못함: ${e.message}`; }
+      if ([...list].length === 1) {   // 앵커만 더함: 3D를 새 앵커로 다시 그림
+        if (viewer) { viewer.dispose(); viewer = null; }
+        const st = document.getElementById('stage');
+        if (st && S.step === 2) { st.innerHTML = '<p class="viewer-msg">3D 불러오는 중…</p>'; loadViewer(); } else render();
+        return;
+      }
+    } else if (!append) { ANCHORS = null; try { await IDB.put('anchors', null); } catch { /* 저장 못 해도 이번 화면에서는 씀 */ } }   // 새 도면 묶음: 다른 단지 앵커가 섞이지 않게
     const arr = [...list].filter((f) => /\.(dxf|dwg)$/i.test(f.name));
     if (!arr.length) { msg = 'DWG·DXF 파일만 읽음'; render(); return; }
     const out = append ? FILES.slice() : [];
