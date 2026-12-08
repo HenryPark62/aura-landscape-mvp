@@ -164,8 +164,42 @@ def leaves(seed, greens, tile, leaf=(0.025, 0.012), density=1.8, soil=None, stra
     return color, height
 
 
-def main() -> None:
+def grass_block(seed, tile=1.2):
+    """잔디블록: 콘크리트 격자 사이 구멍에 잔디 (지상주차장 주차면, 분리수거장 앞)"""
+    r = rng(seed); px = N / tile; cell = 0.2 * px; hole = 0.13 * px
+    gc, gh = leaves(seed + 1, [(70, 120, 52), (92, 140, 62), (58, 100, 44)], tile=tile, leaf=(0.05, 0.006), density=1.6, soil=(80, 70, 50), strap=True)
+    yy, xx = np.mgrid[0:N, 0:N].astype(float)
+    fx = (xx % cell) - cell / 2; fy = (yy % cell) - cell / 2
+    d = np.maximum(np.abs(fx), np.abs(fy)) - hole / 2           # 구멍 안쪽이 음수
+    conc = np.clip(d / 3, 0, 1)[..., None]
+    base = np.array([168, 176, 160]) * (0.85 + 0.2 * noise(rng(seed + 2), scale=8, octaves=3)[..., None])
+    color = gc * (1 - conc) + base * conc
+    height = np.clip(d / 6, 0, 1) * 0.8 + gh * (1 - np.clip(d / 3, 0, 1)) * 0.3
+    return color, height
+
+
+def main(only=None) -> None:
     meta = {}
+    p = OUT / "ground.json"
+    if only and p.exists():
+        meta = json.loads(p.read_text(encoding="utf-8"))
+    want = (lambda k: True) if not only else (lambda k: k in only)
+    # 베이지·연분홍 블록: 로드뷰로 확인한 단지 보도의 기본 (사각·직사각 섞어 일자 깔기, 회색 블록 띠는 화면에서)
+    if want("block_beige"):
+        c, h = pavers(3, "running", 0.1, [(206, 184, 160), (218, 196, 172), (196, 160, 136), (184, 150, 128), (226, 210, 188), (150, 140, 132)], [4, 3, 2, 2, 2, 0.6], tile=1.6, sand=(170, 160, 146))
+        meta["block_beige"] = save("block_beige", c, h, 1.6, strength=4, rough=0.88, label="콘크리트 블록 (베이지·연분홍 혼합, 일자)")
+    if want("grassblock"):
+        c, h = grass_block(41)
+        meta["grassblock"] = save("grassblock", c, h, 1.2, strength=4, rough=0.9, label="잔디블록 (주차면·분리수거장 앞)")
+    if want("red_pave"):   # 단지 내 도로 보행 우선 구간 적색 포장
+        c, h = chips(42, (176, 82, 74), [(196, 110, 100), (140, 60, 56), (210, 150, 140)], tile=1.2, size=0.003, density=0.9, dark=0.12)
+        meta["red_pave"] = save("red_pave", c, h, 1.2, strength=1.2, rough=0.9, label="적색 컬러 포장")
+    if want("turf"):   # 운동시설 인조잔디
+        c, h = leaves(43, [(88, 150, 60), (100, 164, 70), (76, 136, 54)], tile=0.8, leaf=(0.03, 0.004), density=3.2, soil=(60, 100, 44), strap=True)
+        meta["turf"] = save("turf", c, h, 0.8, strength=2, rough=0.8, label="인조잔디 (운동시설)")
+    if only:
+        p.write_text(json.dumps(meta, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+        print("갱신:", ", ".join(k for k in meta if k in only)); return
     # 점토블록: 적갈색 위주 + 회갈색 섞음, 90도 헤링본 (아파트 보도·산책로)
     c, h = pavers(1, "herringbone", 0.1, [(150, 74, 52), (128, 62, 46), (168, 96, 70), (120, 100, 86), (98, 78, 66)], [4, 3, 2, 1.2, 1], tile=1.6)
     meta["clay"] = save("clay", c, h, 1.6, strength=5, rough=0.88, label="점토블록 (적갈색 혼합, 헤링본)")
@@ -200,4 +234,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    main(set(sys.argv[1:]) or None)   # 키를 주면 그것만 다시 만듦: python tools/make_ground.py block_beige turf

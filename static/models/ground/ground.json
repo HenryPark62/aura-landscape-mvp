@@ -48,5 +48,25 @@
   "tile": 1.0,
   "rough": 0.95,
   "label": "바크 멀칭"
+ },
+ "block_beige": {
+  "tile": 1.6,
+  "rough": 0.88,
+  "label": "콘크리트 블록 (베이지·연분홍 혼합, 일자)"
+ },
+ "grassblock": {
+  "tile": 1.2,
+  "rough": 0.9,
+  "label": "잔디블록 (주차면·분리수거장 앞)"
+ },
+ "red_pave": {
+  "tile": 1.2,
+  "rough": 0.9,
+  "label": "적색 컬러 포장"
+ },
+ "turf": {
+  "tile": 0.8,
+  "rough": 0.8,
+  "label": "인조잔디 (운동시설)"
  }
 }

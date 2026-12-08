@@ -130,16 +130,20 @@ export function mount(el, opts0) {
   box(R * 24, 0.1, R * 24, 0xc4c8bc, 0, -0.1, 0, false);   // 안개 끝(R*9)보다 넓게: 지평선까지 땅
   const surfs = [];   // [바닥 메시, 포장 재질 키, 밝기]: 재질 GLB를 불러오면 색 대신 텍스처로 바꿈
   surfs.push([slab(model.boundary, C.site, 0.0), 'lawn', 1]);   // 대지 바탕: 잔디
-  // 포장 재질: 레이어 이름으로 고르고, 이름에 단서가 없으면 넓은 광장(300㎡ 넘는 한 덩어리)은 화강석 판석, 나머지 보도는 점토블록
+  // 포장 재질: 레이어 이름으로 고르고, 이름에 단서가 없으면 넓은 광장(300㎡ 넘는 한 덩어리)은 화강석 판석, 나머지 보도는 베이지·연분홍 블록
+  // (실제 신축 단지 로드뷰에서 보도 기본이 베이지 계열 콘크리트 블록이었음. 적갈색 점토블록은 레이어 이름에 점토·벽돌이 있을 때만)
   const pavingKey = (a) => {
     const L = a.layer || '';
     if (/탄성|고무|EPDM|RUBBER/i.test(L)) return /주황|오렌지|ORANGE/i.test(L) ? 'ground:rubber_orange' : /파랑|청색|BLUE/i.test(L) ? 'ground:rubber_blue' : 'ground:rubber_green';
+    if (/잔디블록|잔디블럭|GRASS.?BLOCK/i.test(L)) return 'ground:grassblock';
+    if (/적색|컬러|칼라|COLOR/i.test(L)) return 'ground:red_pave';
+    if (/인조잔디|TURF/i.test(L)) return 'ground:turf';
     if (/아스|차도|도로|주차|ASP/i.test(L)) return 'ground:asphalt';
     if (/데크|DECK/i.test(L)) return 'woodDeck';
     if (/판석|화강|석재|광장|GRANITE|STONE/i.test(L)) return 'granite';
     if (/인터로킹|콘크리트|회색|CONC/i.test(L)) return 'ground:block_gray';
     if (/점토|벽돌|블록|BRICK|CLAY/i.test(L)) return 'ground:clay';
-    return a.area > 300 ? 'granite' : 'ground:clay';
+    return a.area > 300 ? 'granite' : 'ground:block_beige';
   };
   for (const a of model.areas) {
     if (a.cls === 'planting') surfs.push([slab(a.pts, C.planting, 0.02), 'ground:groundcover', 1]);   // 식재지: 맥문동 같은 지피
