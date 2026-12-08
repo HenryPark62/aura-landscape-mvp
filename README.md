@@ -80,17 +80,28 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 AI 기반 조경 설계·현�
 
 ### 1. 도면 올리기
 
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/screens/fm-1-start.png" width="220" alt="시작: DWG·DXF 끌어 놓기"><br><sub>시작: DWG·DXF 끌어 놓기</sub></td>
+<td align="center" width="33%"><img src="docs/screens/fm-1-load.png" width="220" alt="자동 인식: 면적·수량"><br><sub>자동 인식: 면적·수량</sub></td>
+<td align="center" width="33%"><img src="docs/screens/fm-set-load.png" width="220" alt="묶음 3장: 도면별 객체 수"><br><sub>묶음 3장: 도면별 객체 수</sub></td>
+</tr>
+</table>
+
+<details>
+<summary>PC 화면</summary>
+
 | 시작 | 자동 인식 |
 |---|---|
 | ![도면 올리기](docs/screens/f-upload.png) | ![자동 인식 결과](docs/screens/f-recognize.png) |
 
 **여러 장 묶음: 배경도 + 식재계획도 + 시설물계획도**
 
-| 묶음 인식 (PC) | 묶음 인식 (휴대폰) |
-|---|---|
-| ![예시 단지 묶음 3장 인식](docs/screens/f-set-load.png) | <img src="docs/screens/fm-set-load.png" width="260" alt="휴대폰 묶음 인식"> |
+![예시 단지 묶음 3장 인식](docs/screens/f-set-load.png)
 
 ![예시 단지 묶음 3D: 동별 층수, 수종별 수고](docs/screens/f-set-3d.png)
+
+</details>
 
 - DWG·DXF를 끌어 놓거나 파일을 고름. 여러 장을 한 번에 올리거나 **도면 더하기**로 나중에 추가
 - DWG는 이 브라우저 안에서 DXF로 바꿔 읽음 (처음 한 번 변환기 약 8MB를 내려받음). 도면 파일은 서버로 보내지 않고, 다시 열 때를 위해 이 기기(IndexedDB)에만 저장
@@ -102,6 +113,15 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 AI 기반 조경 설계·현�
 - 잘못 나뉜 레이어만 표에서 골라 고침
 
 ### 2. 3D에서 보고 고치기
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/screens/fm-2-3d.png" width="220" alt="3D: 동별 층수 그대로"><br><sub>3D: 동별 층수 그대로</sub></td>
+<td align="center" width="33%"><img src="docs/screens/fm-2-opt.png" width="220" alt="옵션 → 추천 → 도면에 반영"><br><sub>옵션 → 추천 → 도면에 반영</sub></td>
+<td align="center" width="33%"><img src="docs/screens/fm-2-review.png" width="220" alt="검토: 충돌·기준"><br><sub>검토: 충돌·기준</sub></td>
+</tr>
+</table>
+
 
 <table>
 <tr>
@@ -185,7 +205,16 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 AI 기반 조경 설계·현�
 - 충돌이 있으면 **충돌 없는 가까운 자리로 옮기기** (5m 안, 0.5m 간격으로 찾음)
 - PC에서는 놓기 전에 마우스 위치에 초록(가능)·빨강(충돌) 미리보기
 
-**검토**: 충돌을 "현장 변경으로 생김 / 원 설계에 있던 것"으로 나누고, 기준 검토 표를 함께 보여 줌
+**검토**: 충돌을 "현장 변경으로 생김 / 원 설계에 있던 것"으로 나누고, 기준 검토 표(충족·미달·확인)를 함께 보여 줌
+
+<table>
+<tr>
+<td align="center" width="33%"><img src="docs/screens/fm-2-sel2.png" width="220" alt="충돌 객체 → 가까운 자리로 옮기기"><br><sub>충돌 객체 → 가까운 자리로 옮기기</sub></td>
+<td align="center" width="33%"><img src="docs/screens/fm-structures.png" width="220" alt="추가 목록: 구조물"><br><sub>추가 목록: 구조물</sub></td>
+<td align="center" width="33%"><img src="docs/screens/fm-3-out.png" width="220" alt="도면 받기"><br><sub>도면 받기</sub></td>
+</tr>
+</table>
+
 
 ### 3. 도면 받기
 
