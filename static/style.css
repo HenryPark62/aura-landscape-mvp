@@ -473,3 +473,18 @@ svg.plot.pinnable{cursor:crosshair;touch-action:manipulation}
 }
 .brand-icon{align-self:center;border-radius:7px;display:block}
 .top .f-alt{color:var(--accent-text,#2f6b2a);font-weight:700;font-size:14px;text-decoration:none;white-space:nowrap}
+
+/* 투표: 응답자 정보 (선택) · 연령대·층별 집계 */
+.resp{margin:12px 0 4px;padding:10px 12px;border:1px solid var(--hair);border-radius:8px;background:var(--surface2)}
+.resp p{margin:0 0 8px}
+.resp-row{display:flex;align-items:flex-start;gap:10px;margin-top:6px}
+.resp-row>span{flex:none;width:48px;padding-top:7px;font-size:13px;font-weight:600;color:var(--muted)}
+.resp .chips{display:flex;flex-wrap:wrap;gap:6px}
+.resp .chips button{min-height:34px;padding:0 11px;border:1px solid var(--hair-strong);border-radius:17px;background:#fff;font-size:14px}
+.resp .chips button[aria-pressed=true]{background:var(--accent);border-color:var(--accent-line);color:var(--on-accent);font-weight:700}
+.group-table{margin-top:14px;padding-top:12px;border-top:1px solid var(--hair);overflow-x:auto}
+.group-table .vote-table{margin-top:6px}
+.group-table .vote-table td{padding-right:10px}
+.group-table tr.sep th,.group-table tr.sep td{border-top:2px solid var(--hair-strong)}
+.group-table td.top b{color:var(--accent-text)}
+@media (max-width:720px){ .group-table td span.muted{display:none} .group-table .vote-table th,.group-table .vote-table td{font-size:13px;padding-right:6px} }

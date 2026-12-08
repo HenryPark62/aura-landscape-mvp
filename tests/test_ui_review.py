@@ -57,7 +57,7 @@ def test_resident_can_only_read(ui):
 
 def test_landscape_lead_changes_status(ui):
     assert "자료 상태: 지하 구조와 쉼터 기초 → 자료 요청 중" in ui["afterStatus"]["log"]
-    assert "시공사 조경 담당" in ui["statusLogWho"]
+    assert "조경 설계·시공 담당" in ui["statusLogWho"]
 
 
 def test_pro_judges_and_approves_after_all_items(ui):
@@ -99,8 +99,8 @@ def test_report_content(ui):
     for it in BASE_ITEMS:
         assert f"| {it['title']} | {it['docs']} | {it['owner']} |" in md
     assert "| 지하 구조와 쉼터 기초 |" in md and "| 자료 요청 중 | 도면 대조 완료 4 |" in md
-    assert "· 시공사 조경 담당 · 자료 상태: 지하 구조와 쉼터 기초 → 자료 요청 중" in md
-    assert "· 시공사 조경 담당 · 시공 승인 기록" in md and "- 시공 승인: 시공사 조경 담당 ·" in md
+    assert "· 조경 설계·시공 담당 · 자료 상태: 지하 구조와 쉼터 기초 → 자료 요청 중" in md
+    assert "· 조경 설계·시공 담당 · 시공 승인 기록" in md and "- 시공 승인: 조경 설계·시공 담당 ·" in md
     # 제외 범위
     assert "선호안 선택은 시공 승인이 아님" in md
     assert "실제 단지 적용 시 도면·실측 자료로 다시 계산" in md

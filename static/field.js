@@ -1,4 +1,4 @@
-/* 같은공간 · 조경 도면 현장 연계
+/* 같은공간 · 공동주택 조경 설계·개선 의사결정 지원 (도면 → 3D → 수정 도면)
  * 1 도면 올리기 (DXF·DWG, 여러 장 묶음 자동 인식) → 2 3D에서 보고 고치기 (거주자 옵션·현장 변경·충돌 실시간) → 3 도면 받기 (수정 DXF·준공 DXF)
  * 도면 파일은 이 브라우저 안에서만 읽고 저장함 (IndexedDB). 서버로 보내지 않음
  * 계산은 static/cad.js, 3D는 static/site3d.js, 2D는 static/cadplot.js
@@ -13,11 +13,11 @@
   const today = () => new Date().toISOString().slice(0, 10);
   const stamp = () => new Date().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-  // 주요 사용자: 입주자(리모델링 조합) · 시공사 조경 담당
-  const ROLES = [['resident', '입주자·조합'], ['lh', '시공사 조경 담당']];
-  const ROLE_FULL = { resident: '입주자(리모델링 조합)', lh: '시공사 조경 담당' };
+  // 핵심 사용자: 조경 설계·시공 담당 / 의사결정 참여: 입주자대표회의·관리주체 / 최종 수혜: 입주민
+  const ROLES = [['resident', '입주자대표·관리주체'], ['lh', '조경 설계·시공 담당']];
+  const ROLE_FULL = { resident: '입주자대표회의·관리주체', lh: '조경 설계·시공 담당' };
   const STEPS = [[1, '도면 올리기'], [2, '3D에서 보고 고치기'], [3, '도면 받기']];
-  const blankProfile = () => ({ kind: 'apt', region: null, floor: null, near: [], life: [] });
+  const blankProfile = () => ({ kind: 'apt', age: null, region: null, floor: null, near: [], life: [] });
   const S = Object.assign({ step: 1, role: 'lh', name: null, files: null, text: null, enc: null, layerMap: {}, changes: [], profile: blankProfile(), site: {}, tab: 'option', ui: 'tree', tool: null, sel: null, moving: false, plot: 'revised' }, load());
   function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } }
   if (!ROLE_FULL[S.role]) S.role = 'lh';   // 예전 역할(시공사·설계사) 저장값
@@ -124,7 +124,8 @@
           <p class="small muted f-privacy">도면은 이 기기 브라우저 안에서만 읽음. 서버로 보내지 않음</p>
         </div>
         <figure class="f-hero-fig"><img src="static/sample/preview.svg" alt="예시 도면: 단지 중앙광장 48m×32m" onerror="this.parentElement.remove()"><figcaption class="small muted">예시 도면: 가상의 단지 중앙광장 48m × 32m</figcaption></figure>
-      </section>`;
+      </section>
+      ${whenStrip()}`;
       const drop = document.getElementById('drop'), file = document.getElementById('file');
       file.onchange = () => file.files.length && readFiles(file.files);
       drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
@@ -170,6 +171,21 @@
       </div>`;
     { const f2 = document.getElementById('file'); if (f2) f2.onchange = () => f2.files.length && readFiles(f2.files, true); }   // 도면 더하기·현장 앵커(.json) 파일
   }
+  // 언제 쓰나: 단지 생애 흐름에서 이 서비스를 쓰는 시점
+  const WHEN = [
+    ['신축 · 설계·시공 이전', 'on', '설계 대안 비교, 입주 예정자·고객 의견(VoC) 반영'],
+    ['분양설명회', 'ask', '입주민 의견 반영 절차 확인 중'],
+    ['시공', 'also', '현장 변경을 3D로 보고 도면에 반영 · 준공도면'],
+    ['입주 직후', 'off', '하자 보수 단계'],
+    ['기존 단지 · 개선·리모델링', 'on', '노후 조경 개선 의사결정: 입주자대표회의·관리주체와 입주민 의견'],
+  ];
+  function whenStrip() {
+    const tag = { on: '쓰는 시점', also: '함께 씀', ask: '확인 중', off: '' };
+    return `<section class="f-when" aria-label="쓰는 시점"><h2>언제 쓰나</h2>
+      <ol>${WHEN.map(([t, k, d]) => `<li class="${k}"><b>${t}</b>${tag[k] ? `<span class="f-when-tag">${tag[k]}</span>` : ''}<small>${d}</small></li>`).join('')}</ol>
+      <p class="small muted">핵심 사용자: 조경 설계·시공 담당 · 의사결정 참여: 입주자대표회의·관리주체 · 최종 수혜: 입주민</p></section>`;
+  }
+
   // 여러 장: 같은 이름은 새 파일로 바꿈. append면 지금 묶음에 더함
   async function readFiles(list, append = false) {
     msg = null;
@@ -234,7 +250,7 @@
       $app.innerHTML = `<div class="f-work">
         <section class="f-stage">
           <div class="f-kindbar" id="kindbar" role="group" aria-label="단지 종류"></div>
-          <div class="f-status" id="status"></div>
+          <div class="f-stats" id="status"></div>
           <div class="f-canvas-wrap"><div class="f-canvas" id="stage"><p class="viewer-msg">3D 불러오는 중…</p></div>
           <div class="f-views" id="views"></div></div>
           <p class="f-hint" id="hint"></p>
@@ -267,7 +283,8 @@
   function renderStatus() {
     const el = document.getElementById('status'); if (!el) return;
     const hard = CONF.filter((c) => c.sev === '충돌').length, soft = CONF.length - hard, bad = badCount();
-    el.innerHTML = `<button class="f-chip ${hard ? 'bad' : 'ok'}" data-tab="review">충돌 ${hard}</button><button class="f-chip ${soft ? 'mid' : 'ok'}" data-tab="review">주의 ${soft}</button><button class="f-chip ${bad ? 'bad' : 'ok'}" data-tab="review">기준 미달 ${bad}</button><button class="f-chip" data-tab="edit">현장 변경 ${S.changes.length}건</button>`;
+    const cell = (n, label, cls, tab) => `<button class="f-stat ${cls}" data-tab="${tab}"><b>${n}</b><span>${label}</span></button>`;
+    el.innerHTML = cell(hard, '충돌', hard ? 'bad' : 'ok', 'review') + cell(soft, '주의', soft ? 'mid' : 'ok', 'review') + cell(bad, '기준 미달', bad ? 'bad' : 'ok', 'review') + cell(S.changes.length, '현장 변경', S.changes.length ? 'info' : '', 'edit');
     const hint = document.getElementById('hint');
     if (hint) hint.textContent = S.tool ? `${C.TYPES[S.tool].label}: 놓을 자리를 누름 · 다시 누르면 계속 놓음` : S.moving ? `${S.sel}: 옮길 자리를 누름` : '객체를 누르면 선택 · 끌어서 돌리기, 두 손가락으로 확대';
   }
@@ -280,7 +297,7 @@
   function renderSide(opts = {}) {
     const el = document.getElementById('side'); if (!el) return;
     const tabs = [['option', '옵션'], ['edit', '고치기'], ['review', '검토']];
-    el.innerHTML = `<div class="f-tabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${t}${k === 'review' && CONF.length ? ` <span class="dot">${CONF.length}</span>` : ''}</button>`).join('')}</div>
+    el.innerHTML = `${selCard()}<div class="f-tabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${t}${k === 'review' && CONF.length ? ` <span class="dot">${CONF.length}</span>` : ''}</button>`).join('')}</div>
       <div class="f-pane">${S.tab === 'option' ? optionPane() : S.tab === 'edit' ? editPane() : reviewPane()}</div>
       <div class="f-next"><button class="btn primary big" data-go="3">도면 받기 →</button></div>`;
     if (opts.focusReason) { const r = el.querySelector('#reason'); if (r) r.focus(); }
@@ -294,8 +311,9 @@
       return `<button data-prof="${key}" data-v="${k}" aria-pressed="${on}">${t}</button>`;
     }).join('')}</div>`;
     const adv = advice();
-    return `<div class="f-group"><h3>${PR.region.label}</h3>${seg('region', PR.region.opts, true)}</div>
+    return `<div class="f-group"><h3>${PR.age.label} <small>입주민 특성</small></h3>${seg('age', PR.age.opts, true)}</div>
       <div class="f-group"><h3>${floorSet().label}</h3>${seg('floor', floorSet().opts, true)}</div>
+      <div class="f-group"><h3>${PR.region.label}</h3>${seg('region', PR.region.opts, true)}</div>
       <div class="f-group"><h3>${PR.near.label} <small>여러 개</small></h3>${seg('near', PR.near.opts)}</div>
       <div class="f-group"><h3>${PR.life.label} <small>여러 개</small></h3>${seg('life', PR.life.opts)}</div>
       <div class="f-group"><h3>추천 ${adv.length}건</h3>
@@ -304,36 +322,57 @@
         : '<p class="small muted">위 옵션을 고르면 이 도면에 맞춘 추천이 나옴</p>'}
       </div>`;
   }
-  // 고치기: 팔레트, 선택한 객체, 변경 기록
+  // 객체 분류 색: 3D·2D와 같은 계열
+  const SW = { tree: 'tree', shrub: 'shrub', facility: 'fac', obstacle: 'obs', building: 'bld', structure: 'fac', art: 'art' };
+  const swOf = (t, cat) => (cat === 'shrub' ? 'shrub' : SW[t.ui] || SW[cat] || 'fac');
+  const sizeOf = (t) => (t.r && !t.w ? `ø${r1(t.r * 2)}m` : `${r1(t.w)}×${r1(t.d)}m`);
+  // 고치기: 추가 목록과 변경 기록 (선택한 객체는 패널 맨 위 카드)
   function editPane() {
     const items = Object.entries(C.TYPES).filter(([, t]) => t.ui === S.ui && t.kinds.includes(S.profile.kind));
-    const o = S.sel && CUR.objects.find((q) => q.id === S.sel && !q.deleted);
-    const last = o && [...S.changes].reverse().find((c) => c.id === o.id);
-    const sc = o ? CONF.filter((c) => c.a === o.id || c.b === o.id) : [];
-    return `<div class="f-group"><h3>추가하기</h3>
-        <div class="f-cats" role="tablist">${C.UI_CATS.map((c) => `<button role="tab" data-ui="${c.key}" aria-selected="${S.ui === c.key}">${c.label}</button>`).join('')}</div>
+    return `<div class="f-group"><h3>추가하기 <small>고른 뒤 3D에서 놓을 자리를 누름</small></h3>
+        <div class="f-cats" role="tablist">${C.UI_CATS.map((c) => `<button role="tab" data-ui="${c.key}" aria-selected="${S.ui === c.key}"><i class="f-sw ${SW[c.key] || 'fac'}"></i>${c.label}</button>`).join('')}</div>
         ${(() => {
-          const btn = ([k, t]) => `<button data-tool="${k}" aria-pressed="${S.tool === k}"><b>${t.label}</b><small>${t.r ? `ø${r1(t.r * 2)}m` : `${t.w}×${t.d}m`}</small></button>`;
+          const btn = ([k, t]) => `<button data-tool="${k}" aria-pressed="${S.tool === k}"><i class="f-sw ${swOf(t, t.cat)}"></i><span><b>${t.label}</b><small>${sizeOf(t)}</small></span></button>`;
           if (!items.length) return '<div class="f-items"><span class="small muted">이 단지 종류에서 쓰는 항목 없음</span></div>';
           const grps = [...new Set(items.map(([, t]) => t.grp || ''))];
           return grps.map((gname) => `${gname ? `<p class="f-grp">${gname}</p>` : ''}<div class="f-items">${items.filter(([, t]) => (t.grp || '') === gname).map(btn).join('')}</div>`).join('');
         })()}
-        ${S.tool ? '<button class="btn sm ghost" data-tool="">놓기 그만</button>' : ''}
-      </div>
-      <div class="f-group f-selbox">${o ? `<h3>${esc(o.id)} ${esc(o.label)} <small>${o.origin === 'field' ? '현장 추가' : o.moved ? `원 설계에서 ${r1(Math.hypot(o.x - o.x0, o.y - o.y0))}m 이동` : '원 설계 위치'}</small></h3>
-          <p class="small muted">위치 (${r1(o.x)}, ${r1(o.y)}) m</p>
-          ${sc.map((c) => `<p class="f-msg ${c.sev === '충돌' ? 'warn' : ''} small">${esc(c.msg)}</p>`).join('')}
-          ${whatIf(o)}
-          ${sc.length && o.cat !== 'obstacle' ? (() => { const nc = C.nearestClear(CUR, o.id); return nc ? `<button class="btn sm primary f-fix" data-fix="${nc.x},${nc.y}">충돌 없는 가까운 자리로 ${nc.d}m 옮기기</button>` : '<p class="small muted">5m 안에 충돌 없는 자리 없음</p>'; })() : ''}
-          <div class="f-nudge"><button data-nudge="-0.5,0" aria-label="서쪽으로 0.5m">←</button><button data-nudge="0,0.5" aria-label="북쪽으로 0.5m">↑</button><button data-nudge="0,-0.5" aria-label="남쪽으로 0.5m">↓</button><button data-nudge="0.5,0" aria-label="동쪽으로 0.5m">→</button><span class="small muted">0.5m씩</span></div>
-          <div class="f-sel-btns"><button class="btn sm ${S.moving ? 'primary' : ''}" data-act="moving">${S.moving ? '옮길 자리 누르는 중' : '눌러서 옮기기'}</button>${o.origin === 'design' && (o.moved) ? '<button class="btn sm" data-act="restore">원위치</button>' : ''}<button class="btn sm" data-act="del">빼기</button></div>
-          ${last ? `<label class="f-reason">변경 사유 (R${last.n})<input id="reason" value="${esc(last.reason || '')}" placeholder="예: 현장 맨홀 확인, 배수 경사"></label>` : ''}`
-        : '<h3>선택한 객체 없음</h3><p class="small muted">3D에서 나무·시설·맨홀을 누르면 여기서 옮기거나 뺄 수 있음</p>'}
+        ${S.tool ? `<div class="f-toolbar"><span><b>${esc(C.TYPES[S.tool].label)}</b> 놓는 중 · 3D에서 자리를 누름</span><button class="btn sm" data-tool="">그만</button></div>` : ''}
       </div>
       <div class="f-group"><h3>현장 변경 ${S.changes.length}건</h3>${changeList(true)}</div>`;
   }
+  // 선택한 객체 카드: 상태 → 문제 → 바로 고치기 → 옮기기·빼기
+  function selCard() {
+    const o = S.sel && CUR && CUR.objects.find((q) => q.id === S.sel && !q.deleted);
+    if (!o) return '';
+    const t = C.TYPES[o.type] || {};
+    const last = [...S.changes].reverse().find((c) => c.id === o.id);
+    const sc = CONF.filter((c) => c.a === o.id || c.b === o.id);
+    const moved = o.moved ? r1(Math.hypot(o.x - o.x0, o.y - o.y0)) : 0;
+    const badge = o.origin === 'field' ? ['field', '현장 추가'] : moved ? ['moved', `${moved}m 이동`] : ['design', '원 설계'];
+    const name = o.label && o.label !== t.label ? o.label : t.label || o.label;
+    const meta = [o.label && o.label !== t.label ? t.label : null, o.spec, o.cat === 'tree' || o.cat === 'shrub' ? `수관 ø${r1(o.r ? o.r * 2 : o.w)}m` : o.w ? `${r1(o.w)}×${r1(o.d)}m` : o.r ? `ø${r1(o.r * 2)}m` : null].filter(Boolean).join(' · ');
+    const nc = sc.length && o.cat !== 'obstacle' ? C.nearestClear(CUR, o.id) : null;
+    return `<section class="f-selcard ${sc.some((c) => c.sev === '충돌') ? 'bad' : sc.length ? 'mid' : ''}" aria-label="선택한 객체">
+      <header><i class="f-sw ${swOf(t, o.cat)}"></i><div class="f-selname"><b>${esc(name)}</b><span>${esc(o.id)}${meta ? ` · ${esc(meta)}` : ''}</span></div>
+        <span class="f-badge ${badge[0]}">${badge[1]}</span><button class="f-x" data-act="unsel" aria-label="선택 해제">×</button></header>
+      ${sc.length ? `<ul class="f-issues">${sc.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}"><b>${esc(c.kind)}</b> ${esc(c.msg.replace(/^[^:]*: /, ''))}</li>`).join('')}</ul>` : '<p class="f-ok">충돌 없음</p>'}
+      ${whatIf(o)}
+      ${nc ? `<button class="btn primary f-fix" data-fix="${nc.x},${nc.y}">충돌 없는 자리로 ${nc.d}m 옮기기</button>` : sc.length && o.cat !== 'obstacle' ? '<p class="small muted">5m 안에 충돌 없는 자리 없음 · 직접 옮기거나 빼기</p>' : ''}
+      <div class="f-move">
+        <div class="f-pad" role="group" aria-label="0.5m씩 옮기기"><button data-nudge="-0.5,0" aria-label="서쪽으로 0.5m">←</button><button data-nudge="0,0.5" aria-label="북쪽으로 0.5m">↑</button><button data-nudge="0,-0.5" aria-label="남쪽으로 0.5m">↓</button><button data-nudge="0.5,0" aria-label="동쪽으로 0.5m">→</button></div>
+        <span class="f-step">0.5m씩</span>
+      </div>
+      <div class="f-acts">
+        <button class="btn sm ${S.moving ? 'primary' : ''}" data-act="moving">${S.moving ? '3D에서 자리 누르기…' : '눌러서 옮기기'}</button>
+        ${o.origin === 'design' && moved ? '<button class="btn sm" data-act="restore">원위치</button>' : ''}
+        <button class="btn sm danger" data-act="del">빼기</button>
+      </div>
+      ${last ? `<label class="f-reason">변경 사유 · R${last.n}<input id="reason" value="${esc(last.reason || '')}" placeholder="예: 현장 맨홀 확인, 배수 경사"></label>` : ''}
+    </section>`;
+  }
   function changeList(compact) {
-    if (!S.changes.length) return '<p class="small muted">아직 없음</p>';
+    if (!S.changes.length) return '<p class="f-empty">3D에서 객체를 옮기거나 더하면 R1, R2 … 순서로 여기에 남음</p>';
     const rows = C.changeRows(MODEL, S.changes);
     return `<ol class="f-log">${rows.map((r) => `<li><button class="link" data-selid="${esc(r.id)}">R${r.n} ${esc(r.id)}</button> ${esc(r.what)}${r.reason ? ` · <span class="muted">${esc(r.reason)}</span>` : ''}${compact ? '' : ` · ${esc(r.by)}`} <span class="status ${r.approved ? 'good' : 'gray'}">${r.approved ? '승인' : '검토중'}</span></li>`).join('')}</ol>`;
   }
@@ -437,8 +476,16 @@
       return;
     }
     S.sel = id || null;
-    if (id && S.tab === 'option') S.tab = 'edit';
     refresh();
+    if (id) showCard();
+  }
+  // 휴대폰: 카드가 화면 밖이면 보이게
+  function showCard() {
+    requestAnimationFrame(() => {
+      const c = document.querySelector('.f-selcard'); if (!c) return;
+      const r = c.getBoundingClientRect();
+      if (r.top < 70 || r.top > innerHeight - 140) c.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   }
   function onHover({ pt }) {
     if (!viewer) return;
@@ -461,9 +508,11 @@
     const rows = C.changeRows(MODEL, S.changes);
     const hard = CONF.filter((c) => c.sev === '충돌').length, bad = badCount(), pend = rows.filter((r) => !r.approved).length;
     const lh = S.role === 'lh';
-    $app.innerHTML = `<div class="page-title ${hard || bad ? 'bad' : 'ok'}"><div><h1>현장 변경 ${rows.length}건 · 충돌 ${hard} · 기준 미달 ${bad}</h1>
-        <p class="muted">${hard || bad ? '남은 충돌·미달은 보고서에 그대로 표시됨' : '충돌과 기준 미달 없음'}${pend ? ` · 승인 대기 ${pend}건` : ''}</p></div>
-        <div class="f-title-btns"><button class="btn" data-go="2">← 3D로 돌아가기</button></div></div>
+    const cell = (n, label, cls) => `<div class="f-stat ${cls}"><b>${n}</b><span>${label}</span></div>`;
+    $app.innerHTML = `<div class="f-head3"><button class="f-back" data-go="2">← 3D로 돌아가기</button>
+        <h1>도면 받기</h1>
+        <div class="f-stats">${cell(rows.length, '현장 변경', rows.length ? 'info' : '')}${cell(hard, '충돌', hard ? 'bad' : 'ok')}${cell(bad, '기준 미달', bad ? 'bad' : 'ok')}${cell(pend, '승인 대기', pend ? 'mid' : 'ok')}</div>
+        <p class="small muted">${hard || bad ? '남은 충돌·미달은 보고서에 그대로 표시됨' : '충돌과 기준 미달 없음'}</p></div>
       <div class="f-out">
         <section class="f-out-plot">
           <div class="seg" role="group" aria-label="도면">${[['design', '원 설계'], ['revised', '수정 도면'], ['asbuilt', '준공도면']].map(([k, t]) => `<button data-plot="${k}" aria-pressed="${S.plot === k}">${t}</button>`).join('')}</div>
@@ -471,13 +520,19 @@
           <p class="small muted">${S.plot === 'revised' ? '빨간 원·R번호: 현장 변경 · 점선 원: 원래 자리 · 화살표: 이동' : S.plot === 'asbuilt' ? '최종 위치만 표시. 현장에서 확인한 매설물 포함' : '올린 도면 그대로'}</p>
         </section>
         <section class="f-out-side">
+          <ol class="f-hand" aria-label="전달 흐름">
+            <li class="${rows.length ? 'done' : ''}"><b>1 변경·요청 기록</b><span>입주자대표회의·관리주체 요청, 현장 확인</span><em>${rows.length}건</em></li>
+            <li class="${rows.length && !pend ? 'done' : rows.length ? 'now' : ''}"><b>2 검토·승인</b><span>조경 설계·시공 담당</span><em>${rows.length ? `${rows.length - pend}/${rows.length} 승인` : '—'}</em></li>
+            <li class="${rows.length && !pend ? 'now' : ''}"><b>3 CAD 반영</b><span>조경 설계 담당: 수정 DXF의 REV-현장변경 레이어를 원 도면에 반영 → 준공도면 확정</span><em>${rows.length && !pend ? '전달 가능' : '승인 후'}</em></li>
+          </ol>
           <div class="f-dl">
             <button class="btn primary big" data-dl="revised">수정 도면 DXF</button>
             <button class="btn big" data-dl="asbuilt">준공도면 DXF</button>
-            <div class="f-dl-row"><button class="btn" data-dl="csv">변경 내역 CSV</button><button class="btn" data-dl="md">검토 보고서</button><button class="btn" data-act="print">인쇄</button></div>
+            <div class="f-dl-row"><button class="btn" data-dl="csv">변경 내역 CSV</button><button class="btn" data-dl="md">검토 보고서</button><button class="btn" data-dl="cover">전달 표지</button><button class="btn" data-act="print">인쇄</button></div>
             <p class="small muted">원본은 그대로 두고 바뀐 객체만 고침. 수정 도면에는 REV-현장변경 레이어로 변경 표시·내역을 추가함${DOCS.length > 1 ? ' · 여러 장이면 바뀐 도면마다 한 장씩 받음' : ''}</p>
           </div>
-          <h2 class="f-h2">변경 내역 ${lh ? '' : '<small class="muted">입주자 요청은 시공사 조경 담당이 승인</small>'}</h2>
+          ${voiceBox()}
+          <h2 class="f-h2">변경 내역 ${lh ? '' : '<small class="muted">입주자대표회의·관리주체 요청은 조경 설계·시공 담당이 승인</small>'}</h2>
           ${rows.length ? `<table class="f-table"><thead><tr><th>번호</th><th>내용</th><th>작성</th><th>승인</th></tr></thead><tbody>
             ${rows.map((r, i) => `<tr><td>R${r.n}</td><td>${esc(r.id)} ${esc(r.what)}${r.reason ? `<br><span class="small muted">${esc(r.reason)}</span>` : ''}</td><td class="small">${esc(r.by)}<br><span class="muted">${esc(r.at)}</span></td>
               <td><label class="f-ap"><input type="checkbox" data-approve="${i}" ${r.approved ? 'checked' : ''} ${lh ? '' : 'disabled'}> ${r.approved ? '승인' : '검토중'}</label></td></tr>`).join('')}
@@ -486,13 +541,13 @@
           ${checksTable(false)}
           <h2 class="f-h2">남은 충돌 ${CONF.length}</h2>
           ${CONF.length ? `<ul class="f-conf">${CONF.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}"><span class="tag">${c.cause === 'field' ? '현장 변경' : '원 설계'}</span> ${esc(c.msg)}</li>`).join('')}</ul>` : '<p class="small muted">없음</p>'}
-          ${S.profile.region || S.profile.floor || S.profile.near.length || S.profile.life.length ? `<h2 class="f-h2">거주자 옵션</h2><p class="small">${esc(profileText())}</p>` : ''}
+          ${S.profile.age || S.profile.region || S.profile.floor || S.profile.near.length || S.profile.life.length ? `<h2 class="f-h2">거주자 옵션</h2><p class="small">${esc(profileText())}</p>` : ''}
         </section>
       </div>`;
   }
   const profileText = () => {
     const P = S.profile, PR = C.PROFILE, lab = (k, v) => (PR[k].opts.find((o) => o[0] === v) || [, v])[1];
-    return [C.KINDS.find((k) => k.key === P.kind).label, P.region && lab('region', P.region), P.floor && lab('floor', P.floor), ...P.near.map((v) => lab('near', v)), ...P.life.map((v) => lab('life', v))].filter(Boolean).join(' · ');
+    return [C.KINDS.find((k) => k.key === P.kind).label, P.age && lab('age', P.age), P.region && lab('region', P.region), P.floor && lab('floor', P.floor), ...P.near.map((v) => lab('near', v)), ...P.life.map((v) => lab('life', v))].filter(Boolean).join(' · ');
   };
   function download(name, data, type) {
     const blob = data instanceof Blob ? data : new Blob([data], { type });
@@ -511,12 +566,67 @@
       const csv = ['번호,객체,종류,내용,사유,작성,시각,승인', ...rows.map((r, i) => [`R${r.n}`, r.id, S.changes[i].op, r.what, r.reason, r.by, r.at, r.approved ? '승인' : '검토중'].map(q).join(','))].join('\r\n');
       download(`${base}_변경내역_${d}.csv`, '﻿' + csv, 'text/csv');
     } else if (kind === 'md') download(`${base}_검토보고서_${d}.md`, reportMd(), 'text/markdown');
+    else if (kind === 'cover') download(`${base}_전달표지_${d}.md`, coverMd(), 'text/markdown');
   }
   function alertMsg(text) { const el = document.querySelector('.f-dl'); if (!el) return; let p = el.querySelector('.f-msg'); if (!p) { p = document.createElement('p'); p.className = 'f-msg small'; el.appendChild(p); } p.textContent = text; }
+  // 입주민 의견: 주민 의견 수렴 화면(resident.html)이 이 브라우저에 남긴 최근 투표·선호안
+  const VOTE_LAB = { A: 'A안 선호', B: 'B안 선호', more: '추가 정보 필요', none: '둘 다 비선호' };
+  const AGE_LAB = { young: '청년·신혼', family: '자녀 양육', middle: '중장년', senior: '고령' };
+  function residentVoice() {
+    let R; try { R = JSON.parse(localStorage.getItem('aura-mvp-v1')); } catch { R = null; }
+    if (!R) return null;
+    const pd = R.poll && R.pollData;
+    const counts = pd ? pd.counts : (R.votes || []).reduce((c, v) => ((c[v.k] = (c[v.k] || 0) + 1), c), { A: 0, B: 0, more: 0, none: 0 });
+    const n = pd ? pd.n : (R.votes || []).length;
+    if (!n && !R.chosen) return null;
+    const ages = pd && pd.groups ? Object.entries(pd.groups.age || {}).map(([k, g]) => {
+      const top = Object.keys(VOTE_LAB).sort((a, b) => g[b] - g[a])[0];
+      return { label: AGE_LAB[k] || k, n: g.n, top: VOTE_LAB[top], pct: Math.round((g[top] / g.n) * 100) };
+    }) : [];
+    const req = ((R.messages || []).find((m) => m.who === 'me') || {}).text || '';
+    return { n, counts, ages, closed: pd && pd.closed, poll: R.poll && R.poll.id, chosen: R.chosen ? `${R.chosen.key}안 ${R.chosen.title || ''}`.trim() : null, req };
+  }
+  function voiceBox() {
+    const V = residentVoice();
+    if (!V) return `<div class="f-voice empty"><b>입주민 의견</b><p class="small muted">주민 의견 수렴 화면에서 요청을 정리하고 휴대폰 투표를 받으면 여기와 보고서에 함께 남음</p><a class="btn sm" href="static/resident.html">주민 의견 수렴 →</a></div>`;
+    const pct = (k) => (V.n ? Math.round((V.counts[k] / V.n) * 100) : 0);
+    return `<div class="f-voice"><b>입주민 의견</b> <span class="small muted">${V.poll ? `휴대폰 투표 ${esc(V.poll)}${V.closed ? ' · 마감' : ' · 진행 중'}` : '이 기기 집계'} · ${V.n}명</span>
+      ${V.req ? `<p class="small">요청: “${esc(V.req)}”</p>` : ''}
+      <div class="f-voice-bars">${Object.keys(VOTE_LAB).map((k) => `<span><i style="width:${pct(k)}%"></i></span><em>${VOTE_LAB[k]} ${V.counts[k] || 0}</em>`).join('')}</div>
+      ${V.ages.length ? `<p class="small">연령대별 많이 고른 선택: ${V.ages.map((a) => `${esc(a.label)} ${esc(a.top)} ${a.pct}% (${a.n}명)`).join(' · ')}</p>` : ''}
+      ${V.chosen ? `<p class="small">고른 배치안: <b>${esc(V.chosen)}</b></p>` : ''}
+      <a class="small" href="static/resident.html">주민 의견 수렴 화면에서 보기 →</a></div>`;
+  }
+  const voiceMd = () => {
+    const V = residentVoice(); if (!V) return ['- 주민 의견 수렴 기록 없음'];
+    return [`- ${V.poll ? `휴대폰 투표 ${V.poll}${V.closed ? ' (마감)' : ' (진행 중)'}` : '이 기기 집계'} · ${V.n}명`, ...(V.req ? [`- 요청: “${V.req}”`] : []),
+      `- ${Object.keys(VOTE_LAB).map((k) => `${VOTE_LAB[k]} ${V.counts[k] || 0}`).join(' · ')}`,
+      ...(V.ages.length ? [`- 연령대별 많이 고른 선택: ${V.ages.map((a) => `${a.label} ${a.top} ${a.pct}% (${a.n}명)`).join(' · ')}`] : []),
+      ...(V.chosen ? [`- 고른 배치안: ${V.chosen}`] : []), '- 선호도 집계는 참고 자료이며 법정 의결이 아님'];
+  };
+  // 전달 표지: 설계사에게 수정 도면을 넘길 때 함께 보내는 한 장
+  function coverMd() {
+    const rows = C.changeRows(MODEL, S.changes), d = today(), base = (S.name || '도면').replace(/[\\/:*?"<>|]/g, '_');
+    let docs = [];
+    try { docs = C.exportSet(DOCS, MODEL, S.changes, { mode: 'revised', date: d }).map((o) => o.name.replace(/[\/:*?"<>|]/g, '_')); } catch { docs = []; }
+    const pend = rows.filter((r) => !r.approved).length, hard = CONF.filter((c) => c.sev === '충돌').length;
+    return [`# 조경 도면 현장 변경 전달 표지`, '',
+      `| 항목 | 내용 |`, `|---|---|`,
+      `| 단지·도면 | ${S.name} |`, `| 보내는 쪽 | 조경 시공 담당 |`, `| 받는 쪽 | 조경 설계 담당 (CAD 반영) |`, `| 작성일 | ${d} |`,
+      `| 현장 변경 | ${rows.length}건 (승인 ${rows.length - pend} · 검토중 ${pend}) |`, `| 남은 충돌 · 기준 미달 | ${hard} · ${badCount()} |`, '',
+      '## 함께 보내는 파일', '',
+      ...(docs.length ? docs.map((n) => `- ${n}_수정_${d}.dxf — 바뀐 객체만 고친 도면, REV-현장변경 레이어에 R번호 표시`) : ['- 수정 도면 없음 (현장 변경 없음)']),
+      `- ${base}_변경내역_${d}.csv — R번호별 객체·내용·사유·작성·승인`, `- ${base}_검토보고서_${d}.md — 충돌·법령 기준·변경 절차`, '',
+      '## 입주민 의견', '', ...voiceMd(), '',
+      '## 요청', '', '1. REV-현장변경 레이어의 R번호 위치를 원 CAD 도면에 반영', '2. 반영 뒤 REV 레이어는 끄거나 지우고 준공도면으로 확정', '3. 검토중 항목은 승인 뒤 반영', '',
+      '## 변경 목록', '', '| 번호 | 내용 | 사유 | 승인 |', '|---|---|---|---|',
+      ...rows.map((r) => `| R${r.n} | ${r.id} ${r.what} | ${r.reason || '—'} | ${r.approved ? '승인' : '검토중'} |`), ''].join('\n');
+  }
   function reportMd() {
     const rows = C.changeRows(MODEL, S.changes);
     return [`# ${S.name} 현장 변경 검토 보고서`, '', `- 작성: ${today()} · ${roleName()}`, `- 도면: ${(S.files || [S.name]).join(', ')} (단위 ${MODEL.units}, 대지 ${CK.site_m2}㎡, 식재지 ${CK.planting_m2}㎡)`, `- 거주자 옵션: ${profileText()}`, '',
       `## 현장 변경 ${rows.length}건`, '', '| 번호 | 내용 | 사유 | 작성 | 승인 |', '|---|---|---|---|---|', ...rows.map((r) => `| R${r.n} | ${r.id} ${r.what} | ${r.reason || '—'} | ${r.by} ${r.at} | ${r.approved ? '승인' : '검토중'} |`), '',
+      '## 입주민 의견', '', ...voiceMd(), '',
       `## 충돌 ${CONF.length}건`, '', ...(CONF.length ? CONF.map((c) => `- [${c.sev}·${c.cause === 'field' ? '현장 변경' : '원 설계'}] ${c.msg}`) : ['- 없음']), '',
       '## 변경 절차 (공동주택관리법)', '', ...(PROC.tier === 'none' ? ['- 변경 없음'] : [`- 판정: **${PROC.label}** · ${PROC.how}`, ...PROC.reasons.map((r) => `- ${r}`), `- 근거: ${PROC.basis}`]), '',
       '## 법령 기준', '', `- 단지 설정: ${L.REGIONS[LAW.site.region].label}, ${L.ZONES[LAW.site.zone].label}, ${LAW.site.households ? `${LAW.site.households}세대` : '세대수 미입력'}, 대지 ${LAW.site_m2}㎡, 의무 조경면적 ${LAW.duty_m2}㎡ (${Math.round(LAW.ratio * 1000) / 10}%)`, '',
@@ -568,10 +678,10 @@
     if (d.ui) { S.ui = d.ui; S.tool = null; renderSide(); renderStatus(); return; }
     if (d.tool != null) { S.tool = d.tool || null; S.moving = false; if (!S.tool && viewer) viewer.setGhost(null); renderSide(); renderStatus(); return; }
     if (d.selid) {
-      S.sel = d.selid; S.tab = S.step === 2 ? 'edit' : S.tab;
+      S.sel = d.selid;
       const o = CUR.objects.find((q) => q.id === d.selid);
-      if (viewer && o) viewer.focus(o.x, o.y);
-      refresh(); return;
+      if (viewer && o) { viewer.focus(o.x, o.y); setTimeout(renderViews, 0); }
+      refresh(); if (S.step === 2) showCard(); return;
     }
     if (d.nudge && S.sel) {
       const [dx, dy] = d.nudge.split(',').map(Number), o = CUR.objects.find((q) => q.id === S.sel);
@@ -581,6 +691,7 @@
     if (d.act === 'moving') { S.moving = !S.moving; S.tool = null; renderSide(); renderStatus(); return; }
     if (d.act === 'restore' && S.sel) { S.changes = S.changes.filter((c) => !(c.id === S.sel && c.op === 'move')); refresh(); return; }
     if (d.act === 'del') { removeSel(); refresh(); return; }
+    if (d.act === 'unsel') { S.sel = null; S.moving = false; if (viewer) viewer.setGhost(null); refresh(); return; }
     if (d.plot) { S.plot = d.plot; render(); return; }
     if (d.dl) { exportFile(d.dl); return; }
     if (d.act === 'approve-all') { S.changes.forEach((c) => { c.approved = true; }); render(); return; }

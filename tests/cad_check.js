@@ -68,6 +68,19 @@ t('추천: 자리는 충돌 없이, 반영하면 교목 기준 충족', () => {
   assert.equal(C.advise(cur0, {}).length, 1);   // 옵션 없으면 기준 추천만
 });
 
+t('연령대 옵션: 고령은 앉아 쉬는 곳을 먼저, 자녀 양육은 놀이터 그늘', () => {
+  const sen = C.advise(cur0, { age: 'senior' });
+  const k = sen.map((a) => a.key);
+  assert.ok(k.includes('age-senior') && k.includes('senior'), k.join());
+  assert.ok(k.indexOf('age-senior') < k.indexOf('senior'));
+  const a = sen.find((q) => q.key === 'age-senior');
+  assert.equal(a.act.type, 'shelter');
+  for (const p of a.act.spots) assert.equal(C.placeCheck(cur0, 'shelter', p.x, p.y).length, 0);
+  const fam = C.advise(cur0, { age: 'family' }).map((q) => q.key);
+  assert.ok(fam.includes('age-family') && fam.includes('kids'), fam.join());
+  assert.ok(C.PROFILE.age.opts.length === 4);
+});
+
 t('추가 객체 번호가 겹치지 않음', () => {
   const ch = [{ op: 'add', type: 'tree', x: 34, y: 20 }, { op: 'add', type: 'tree', x: 39, y: 20.5 }];
   C.applyChanges(model, ch);

@@ -3,8 +3,8 @@
   const { planSVG, frontierSVG, esc, describeSpot } = window.AuraPlot;
   const $app = document.getElementById('app');
   const KEY = 'aura-mvp-v1';
-  // 주요 사용자: 입주자(리모델링 조합) · 시공사 조경 담당
-  const ROLES = { resident: '입주자·조합', pro: '시공사 조경 담당' };
+  // 의사결정 참여: 입주자대표회의·관리주체 / 핵심 사용자: 조경 설계·시공 담당
+  const ROLES = { resident: '입주자대표·관리주체', pro: '조경 설계·시공 담당' };
   const STEPS = [
     { n: 1, label: '요청 듣기' },
     { n: 2, label: '배치 비교' },
@@ -501,6 +501,22 @@
       <button type="button" class="btn sm" data-action="poll-open">새 투표방 열기</button>
     </div>`;
   }
+  // 연령대·거주 층별 선호 (휴대폰 투표에서 응답한 사람만)
+  const GROUPS = { age: [['young', '청년·신혼'], ['family', '자녀 양육'], ['middle', '중장년'], ['senior', '고령']], floor: [['low', '저층'], ['mid', '중층'], ['high', '고층']] };
+  function groupRows() {
+    const g = polling() && S.pollData.groups; if (!g) return [];
+    return ['age', 'floor'].flatMap((f) => GROUPS[f].filter(([k]) => g[f] && g[f][k]).map(([k, t]) => ({ f, t, ...g[f][k] })));
+  }
+  function groupHTML() {
+    const rows = groupRows(); if (!rows.length) return '';
+    const answered = rows.filter((r) => r.f === 'age').reduce((s, r) => s + r.n, 0);
+    const top = (r) => Math.max(...VOTES.map((o) => r[o.k]));
+    const cellP = (r, k) => (r[k] ? `<td class="${r[k] === top(r) ? 'top' : ''}"><b>${Math.round((r[k] / r.n) * 100)}%</b><span class="muted"> ${r[k]}명</span></td>` : '<td class="muted">—</td>');
+    return `<div class="group-table"><b>연령대·거주 층별</b> <span class="small muted">연령대 응답 ${answered}명 · 선택 문항</span>
+      <table class="vote-table"><thead><tr><th></th><th>응답</th>${VOTES.map((o) => `<th>${o.label.replace(' 선호', '')}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map((r, i) => `<tr class="${i && rows[i - 1].f !== r.f ? 'sep' : ''}"><th scope="row">${r.t}</th><td>${r.n}명</td>${VOTES.map((o) => cellP(r, o.k)).join('')}</tr>`).join('')}</tbody></table>
+      <p class="small muted" style="margin:6px 0 0">그룹 인원이 적으면 비율 차이를 일반화하기 어려움</p></div>`;
+  }
   function voteTableHTML(R) {
     const c = voteCounts(), n = voteN(), sv = surveyMatches(R);
     const rows = VOTES.map((o) => `<tr><th scope="row">${o.label}</th>
@@ -513,6 +529,7 @@
         <tbody>${rows}</tbody>
       </table>
       ${sv ? '<p class="small muted" style="margin:8px 0 0">사전 설문: 같은 가상 부지의 A·B 도면을 보여 주고 받은 응답</p>' : ''}
+      ${groupHTML()}
       ${pollPins().length ? `<div class="pin-list"><b>위치 의견 ${pollPins().length}건</b>${pollPins().slice(-5).reverse().map((q) => `<span><span class="pin-no">${q.n}</span>${q.plan}안 ${esc(spotText(q))}</span>`).join('')}</div>` : ''}
       ${comments.length ? `<ul class="vote-comments">${comments.map((v) => `<li>${pinNote(v)}<span class="muted">${esc(VOTES.find((o) => o.k === v.k).label)}</span> ${esc(v.comment)}</li>`).join('')}</ul>` : ''}
       ${showDigest() ? digestHTML() : ''}`;
@@ -710,13 +727,13 @@
       const st = STATUSES.indexOf(it.status);
       return `<article class="card flat item st-${st}">
         <h3>${esc(it.title)}</h3>
-        <select data-input="status" data-i="${idx}" aria-label="${esc(it.title)} 자료 상태" ${canStatus ? '' : 'disabled title="시공사 조경 담당만 변경"'}>
+        <select data-input="status" data-i="${idx}" aria-label="${esc(it.title)} 자료 상태" ${canStatus ? '' : 'disabled title="조경 설계·시공 담당만 변경"'}>
           ${STATUSES.map((s) => `<option ${s === it.status ? 'selected' : ''}>${esc(s)}</option>`).join('')}
         </select>
         <dl><dt>필요 자료</dt><dd>${esc(it.docs)}</dd><dt>확인 내용</dt><dd>${esc(it.check)}</dd><dt>담당</dt><dd>${esc(it.owner)}</dd></dl>
         ${it.notes.map((n) => `<div class="note">${esc(n)}</div>`).join('')}
         <div class="judge">
-          <label for="j${idx}">담당자 판단${canJudge ? '' : ' · 시공사 조경 담당 기록'}</label>
+          <label for="j${idx}">담당자 판단${canJudge ? '' : ' · 조경 설계·시공 담당 기록'}</label>
           <textarea id="j${idx}" data-input="judge" data-i="${idx}" ${canJudge ? '' : 'disabled'} placeholder="${canJudge ? '예: 기초 위치에 매설관 없음 확인, 방수층 보호 상세 필요' : '아직 기록 없음'}">${esc(it.judgement)}</textarea>
         </div>
       </article>`;
@@ -741,7 +758,7 @@
         <div class="card flat" style="display:flex;flex-direction:column;gap:10px">
           <div class="tally"><span>자료 확보 <b>${ready}</b> / ${Rv.items.length}</span><span>담당자 판단 <b>${judged}</b> / ${Rv.items.length}</span></div>
           <div class="progress" aria-hidden="true"><div style="width:${(judged / Rv.items.length) * 100}%"></div></div>
-          <p class="small muted" style="margin:0">보는 사람 <b style="color:var(--ink)">${ROLES[S.role]}</b> · 입주자(리모델링 조합) 열람·선호 선택, 시공사 조경 담당 자료 상태·판단·승인 기록</p>
+          <p class="small muted" style="margin:0">보는 사람 <b style="color:var(--ink)">${ROLES[S.role]}</b> · 입주자대표회의·관리주체 열람·선호 선택, 조경 설계·시공 담당 자료 상태·판단·승인 기록</p>
         </div>
         ${items}
       </section>
@@ -779,7 +796,7 @@
           </ul>
         </div>
         <button class="btn primary big" data-action="approve" ${S.role === 'pro' && judged === Rv.items.length && !Rv.approved ? '' : 'disabled'}>${Rv.approved ? '시공 승인 기록됨' : '시공 승인 기록'}</button>
-        ${S.role === 'pro' ? (judged < Rv.items.length ? `<p class="small muted" style="margin:-6px 0 0;text-align:center">모든 항목에 판단을 적어야 기록 가능 (${judged}/${Rv.items.length})</p>` : '') : '<p class="small muted" style="margin:-6px 0 0;text-align:center">시공 승인은 시공사 조경 담당만 기록</p>'}
+        ${S.role === 'pro' ? (judged < Rv.items.length ? `<p class="small muted" style="margin:-6px 0 0;text-align:center">모든 항목에 판단을 적어야 기록 가능 (${judged}/${Rv.items.length})</p>` : '') : '<p class="small muted" style="margin:-6px 0 0;text-align:center">시공 승인은 조경 설계·시공 담당만 기록</p>'}
         <div class="no-print exports">
           <button class="btn" data-action="download-md">보고서 MD</button>
           <button class="btn" data-action="download-json">데이터 JSON</button>
@@ -844,6 +861,8 @@
       '## 3. 주민 의견 수렴', '',
       `| 구분 | ${voteLabel()} (${n}명) |${sv ? ` 사전 설문 (${SURVEY.n}명) |` : ''}`, `|---|---|${sv ? '---|' : ''}`,
       ...VOTES.map((o) => `| ${o.label} | ${c[o.k]} (${pct(c[o.k], n)}) |${sv ? ` ${SURVEY[o.k]} (${pct(SURVEY[o.k], SURVEY.n)}) |` : ''}`), '',
+      ...(groupRows().length ? ['### 연령대·거주 층별', `| 구분 | 응답 | ${VOTES.map((o) => o.label).join(' | ')} |`, `|---|---|${VOTES.map(() => '---').join('|')}|`,
+        ...groupRows().map((r) => `| ${r.t} | ${r.n}명 | ${VOTES.map((o) => `${r[o.k]} (${pct(r[o.k], r.n)})`).join(' | ')} |`), '(선택 문항 응답자만. 그룹 인원이 적으면 일반화 어려움)', ''] : []),
       ...(voteComments().length ? ['의견', ...voteComments().map((v) => `- ${v.pin ? `[위치 ${v.pin}] ` : ''}${VOTES.find((o) => o.k === v.k).label}: ${v.comment}`), ''] : []),
       ...(S.digest && S.digest.themes.length ? ['### 의견 정리', '| 주제 | 의견 수 | 위치 번호 | 대표 의견 |', '|---|---|---|---|',
         ...S.digest.themes.map((t) => `| ${cell(t.title)} | ${t.count} | ${t.pins.join(', ') || '—'} | ${cell(t.quotes.join(' / '))} |`),
