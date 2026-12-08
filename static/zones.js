@@ -93,7 +93,8 @@ export function build(model, opts = {}) {
   for (const a of model.areas) if (a.cls === 'building') fill(a.pts, K.BUILDING, (c) => c !== K.OUT);
   // 현장 앵커 (opts.anchors, 도면에서 알 수 없는 것): entrances 차량 출입구, passages 필로티 통로(건물 아래를 지나는 길), objects 시설, barriers 방음벽 선
   const anchors = opts.anchors || {};
-  for (const pg of anchors.passages || []) fill(pg.pts || pg, K.HARD, (c) => c === K.BUILDING || c === K.PLANTING);   // 필로티·출입구 앞 포장 (건물·녹지를 포장면으로)
+  // 통로 (건물·녹지를 포장면으로). road: true면 차도로 확정 (필로티 아래 차도처럼 현장에서 확인한 차로)
+  for (const pg of anchors.passages || []) fill(pg.pts || pg, pg.road ? K.ROAD : K.HARD, (c) => c === K.BUILDING || c === K.PLANTING || (pg.road && c === K.HARD));
   const stalls = model.stalls || [];
   for (const s of stalls) fill(s.pts, K.STALL, (c) => c === K.HARD);
   const planted = model.areas.some((a) => a.cls === 'planting');   // 녹지 면이 없는 도면은 포장면을 추정하지 않음

@@ -112,6 +112,8 @@ t('현장 앵커: 시설·방음벽·필로티 통로', () => {
   assert.equal(za.props.filter((p) => p.type === 'barrier').length, 5);     // 50m ÷ 10m 모듈
   assert.equal(at(za, 50, 30), Z.K.HARD);                                     // 건물 아래 통로는 포장면
   assert.equal(at(za, 35, 30), Z.K.BUILDING);
+  const zr = Z.build(site(), { anchors: { passages: [{ pts: rect(45, 25, 51, 37), road: true }] } });
+  assert.equal(at(zr, 48, 30), Z.K.ROAD);                                   // road: true 통로는 차도
 });
 t('대지 밖 5m 띠', () => {
   assert.equal(at(z, -3, 30), Z.K.VERGE);
