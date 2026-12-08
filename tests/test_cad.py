@@ -32,7 +32,7 @@ def test_zone_rules():
     out = subprocess.run([NODE, str(ROOT / "tests" / "zones_check.mjs")], capture_output=True, text=True,
                          encoding="utf-8", timeout=240, stdin=subprocess.DEVNULL)
     assert out.returncode == 0, out.stderr[-3000:]
-    assert "zones ok 13" in out.stdout
+    assert "zones ok 14" in out.stdout
 
 
 def test_tree_species_files():

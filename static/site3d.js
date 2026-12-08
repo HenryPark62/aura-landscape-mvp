@@ -164,32 +164,64 @@ export function mount(el, opts0) {
     const sa = model.boundary.reduce((t, p, i) => { const q = model.boundary[(i + 1) % model.boundary.length]; return t + p[0] * q[1] - q[0] * p[1]; }, 0);
     const holeM = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, stencilWrite: true, stencilRef: GLB.HOLE_REF,
       stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp });
-    const wallC = 0xbdbcb6, bankC = 0x77736a, walkC = 0xa9a59c, fenceC = 0x23262a;
+    const wallC = 0xd9d7d0, bankC = 0x8a857a, walkC = 0xb7b2a6, fenceC = 0x23262a, glassC = 0xa9c6cf;
     const seg = (ax, az, bx, bz, y0, y1, color) => {   // 화면 좌표 선분 위 세운 판 (두께 0.3)
       const L = Math.hypot(bx - ax, bz - az); if (L < 0.05) return;
       const m = box(L, y1 - y0, 0.3, color, (ax + bx) / 2, (y0 + y1) / 2, (az + bz) / 2); m.rotation.y = -Math.atan2(bz - az, bx - ax); m.receiveShadow = true;
       return m;
     };
     for (const r of R) {
-      const h = r.h || 4, w = r.w || 5, pts = r.pts || r;
+      const h = r.h || 4, w = r.w || 5, off = r.offset || 0, pts0 = r.pts || r;
+      // offset: 옹벽이 이 선에서 바깥으로 몇 m (도면 대지 경계선 바깥에 놀이기구 등이 걸쳐 있으면 실제 옹벽은 더 바깥). 꼭짓점마다 양옆 선분 바깥 방향의 평균으로 밂
+      const outN = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, dx = (b[0] - a[0]) / L, dy = (b[1] - a[1]) / L; return sa > 0 ? [dy, -dx] : [-dy, dx]; };
+      const pts = pts0.map((p, i) => {
+        if (!off) return p;
+        const n1 = i > 0 ? outN(pts0[i - 1], p) : null, n2 = i + 1 < pts0.length ? outN(p, pts0[i + 1]) : null;
+        const n = n1 && n2 ? [(n1[0] + n2[0]) / 2, (n1[1] + n2[1]) / 2] : (n1 || n2), k = Math.hypot(n[0], n[1]) || 1;
+        return [p[0] + n[0] / k * off, p[1] + n[1] / k * off];
+      });
+      // 바깥선: 꼭짓점마다 양옆 선분 바깥 방향의 평균으로 w만큼 (꺾이는 곳에 틈이 없게 낮은 길·구멍을 한 다각형으로)
+      const outer = pts.map((p, i) => {
+        const n1 = i > 0 ? outN(pts[i - 1], p) : null, n2 = i + 1 < pts.length ? outN(p, pts[i + 1]) : null;
+        const n = n1 && n2 ? [(n1[0] + n2[0]) / 2, (n1[1] + n2[1]) / 2] : (n1 || n2), k = Math.hypot(n[0], n[1]) || 1, c = n1 && n2 ? Math.max(0.5, n1[0] * n[0] / k + n1[1] * n[1] / k) : 1;
+        return [p[0] + n[0] / k * w / c, p[1] + n[1] / k * w / c];
+      });
+      const band = [...pts, ...outer.slice().reverse()];
+      const hole = slab(band, 0x000000, 0.02); hole.material = holeM; hole.renderOrder = -10; hole.castShadow = false; hole.receiveShadow = false;
+      const low = slab(band, walkC, -h); low.receiveShadow = true;                                     // 낮은 길 바닥
       for (let i = 0; i + 1 < pts.length; i++) {
         const a = pts[i], b = pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.1) continue;
-        const dx = (b[0] - a[0]) / L, dy = (b[1] - a[1]) / L, nx = sa > 0 ? dy : -dy, ny = sa > 0 ? -dx : dx;   // 대지 바깥쪽
-        const quad = [a, b, [b[0] + nx * w, b[1] + ny * w], [a[0] + nx * w, a[1] + ny * w]];
-        const hole = slab(quad, 0x000000, 0.02); hole.material = holeM; hole.renderOrder = -10; hole.castShadow = false; hole.receiveShadow = false;
-        const low = slab(quad, walkC, -h); low.receiveShadow = true;                                   // 낮은 길 바닥
         const [Ax, Az] = P(a[0], a[1]), [Bx, Bz] = P(b[0], b[1]);
-        const [Ox, Oz] = P(a[0] + nx * w, a[1] + ny * w), [Qx, Qz] = P(b[0] + nx * w, b[1] + ny * w);
+        const [Ox, Oz] = P(outer[i][0], outer[i][1]), [Qx, Qz] = P(outer[i + 1][0], outer[i + 1][1]);
         seg(Ax, Az, Bx, Bz, -h, 0.25, wallC);                                                          // 옹벽 (데크보다 25cm 위로 두겁)
         seg(Ox, Oz, Qx, Qz, -h, 0, bankC);                                                             // 바깥 석축
         const nP = Math.max(1, Math.round(L / 2.4));                                                   // 데크 위 검은 펜스
         for (let k = 0; k <= nP; k++) { const t = k / nP; box(0.06, 1.2, 0.06, fenceC, Ax + (Bx - Ax) * t, 0.85, Az + (Bz - Az) * t); }
         seg(Ax, Az, Bx, Bz, 1.38, 1.44, fenceC); seg(Ax, Az, Bx, Bz, 0.42, 0.47, fenceC);
       }
+      // 옹벽 보행 출입구 (r.stairs: 도면 점): 낮은 길에서 옹벽을 따라 데크로 오르는 계단(단높이 약 15cm) + 바깥 유리 난간 + 계단 아래 출입문 (로드뷰 25)
+      for (const sp of r.stairs || []) {
+        let bi = 0, bd = Infinity;
+        for (let i = 0; i + 1 < pts.length; i++) { const a = pts[i], b = pts[i + 1], vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy || 1, t = Math.max(0, Math.min(1, ((sp[0] - a[0]) * vx + (sp[1] - a[1]) * vy) / L2)), d = Math.hypot(a[0] + vx * t - sp[0], a[1] + vy * t - sp[1]); if (d < bd) { bd = d; bi = i; } }
+        const a = pts[bi], b = pts[bi + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / L, dy = (b[1] - a[1]) / L, nx = sa > 0 ? dy : -dy, ny = sa > 0 ? -dx : dx;
+        const t0 = ((sp[0] - a[0]) * dx + (sp[1] - a[1]) * dy), n = Math.round(h / 0.155), run = 0.3, SW = 2.0, ang = -Math.atan2(-(dy), dx);
+        for (let k = 0; k < n; k++) {   // 아래에서 위로, 선분 방향으로 오름
+          const u = t0 + k * run, cxp = a[0] + dx * (u + run / 2) + nx * (SW / 2 + 0.15), cyp = a[1] + dy * (u + run / 2) + ny * (SW / 2 + 0.15), [X, Z] = P(cxp, cyp);
+          const st = box(run, (k + 1) * h / n, SW, wallC, X, -h + (k + 1) * h / n / 2, Z); st.rotation.y = ang; st.receiveShadow = true;
+        }
+        const g0 = [a[0] + dx * t0 + nx * (SW + 0.2), a[1] + dy * t0 + ny * (SW + 0.2)], g1 = [a[0] + dx * (t0 + n * run) + nx * (SW + 0.2), a[1] + dy * (t0 + n * run) + ny * (SW + 0.2)];
+        const [G0x, G0z] = P(g0[0], g0[1]), [G1x, G1z] = P(g1[0], g1[1]), GL = Math.hypot(G1x - G0x, G1z - G0z);
+        const gl = box(GL, 1.0, 0.03, glassC, (G0x + G1x) / 2, 0.5, (G0z + G1z) / 2); gl.rotation.y = -Math.atan2(G1z - G0z, G1x - G0x); gl.rotation.z = Math.atan2(h, GL); gl.position.y = -h / 2 + 0.6;
+        gl.material = new THREE.MeshStandardMaterial({ color: glassC, roughness: 0.05, transparent: true, opacity: 0.35 });
+        const dp = [a[0] + dx * (t0 - 1.6) + nx * 0.17, a[1] + dy * (t0 - 1.6) + ny * 0.17], [DX, DZ] = P(dp[0], dp[1]);   // 출입문 (짙은 유리)
+        const door = box(1.8, 2.4, 0.06, 0x2c3438, DX, -h + 1.2, DZ); door.rotation.y = -Math.atan2(-(dy), dx);
+        const fr = box(2.4, 2.9, 0.05, 0x8c9396, DX, -h + 1.45, DZ); fr.rotation.y = door.rotation.y; fr.position.x -= nx * 0.0;
+      }
     }
   }
   if (hardBase) {
     zoneLayer(Zones.K.VERGE, 'ground:block_beige', 0.006, 0xd9d2c4);   // 대지 밖 5m 띠: 도로변 보도 (방음벽·담장이 서는 곳)
+    zoneLayer(Zones.K.BED, 'ground:groundcover', 0.018, 0x5f8f4e);   // 식재 섬 (외곽선만 그린 지피)
     zoneLayer(Zones.K.ROAD, 'ground:asphalt', 0.012, 0x4a4b4f);
     zoneLayer(Zones.K.STALL, 'ground:grassblock', 0.014, 0x6f9a62);
     // 주차선: 주차면 긴 변 두 줄 (흰색 12cm)
@@ -537,6 +569,7 @@ export function mount(el, opts0) {
       case 'pedgate': return 'kr:KR-GTE-002_pedestrian_gate';
       case 'parking': return 'kr:KR-PRK-001_parking_entrance';
       case 'parkwall': return 'kr:KR-PRK-002_parking_wall_entrance';
+      case 'carbar': return 'kr:KR-GTE-003_car_barrier';
       case 'barrier': return 'kr:KR-WAL-001_noise_barrier';
       case 'pond': return 'mirrorPond';
       case 'rock': return 'boulder';
@@ -544,7 +577,7 @@ export function mount(el, opts0) {
     }
   };
   const RULE_KEY = { lamp: 'kr:KR-LGT-001_security_lamp', bollard: 'kr:KR-FAC-010_bollard_sleeve', gate: 'kr:KR-GTE-001_vehicle_gate', pedgate: 'kr:KR-GTE-002_pedestrian_gate',
-    guard: 'kr:KR-FAC-009_guard_house', parking: 'kr:KR-PRK-001_parking_entrance', parkwall: 'kr:KR-PRK-002_parking_wall_entrance', barrier: 'kr:KR-WAL-001_noise_barrier' };
+    guard: 'kr:KR-FAC-009_guard_house', parking: 'kr:KR-PRK-001_parking_entrance', parkwall: 'kr:KR-PRK-002_parking_wall_entrance', carbar: 'kr:KR-GTE-003_car_barrier', barrier: 'kr:KR-WAL-001_noise_barrier' };
   const ruleKey = (pr) => RULE_KEY[pr.type] || null;
   const glbModel = (o, key) => {
     if (o.cat === 'tree') {   // 수종마다 같은 모양이 반복되지 않게 방향·크기를 좌표 시드로 조금씩 (도면 치수보다 커지지 않게 줄이기만)
@@ -553,7 +586,7 @@ export function mount(el, opts0) {
       return m;
     }
     if (o.r && !o.w) return GLB.place(key, { w: 2 * o.r, d: 2 * o.r, shadow: !heavy });
-    if (/^kr:KR-(LGT|FAC-00[78]|FAC-010)/.test(key)) return GLB.place(key, { fit: 'native' });   // 보안등·볼라드: 실제 크기
+    if (/^kr:KR-(LGT|FAC-00[78]|FAC-010|GTE-003)/.test(key)) return GLB.place(key, { fit: 'native' });   // 보안등·볼라드: 실제 크기
     // KR 에셋은 실제 크기로 만든 모형이라 높이로 줄이지 않고 바닥 크기 안에만 맞춤 (키우는 것은 15%까지)
     return GLB.place(key, { w: o.w, d: o.d, h: o.type === 'pond' || key.startsWith('kr:') ? 0 : o.h, fit: o.type === 'pond' ? 'stretch' : 'footprint', maxScale: key.startsWith('kr:') ? 1.15 : Infinity });
   };
@@ -596,7 +629,7 @@ export function mount(el, opts0) {
       sh.moveTo(-pw / 2 + r, -pd / 2); sh.lineTo(pw / 2 - r, -pd / 2); sh.quadraticCurveTo(pw / 2, -pd / 2, pw / 2, -pd / 2 + r); sh.lineTo(pw / 2, pd / 2 - r); sh.quadraticCurveTo(pw / 2, pd / 2, pw / 2 - r, pd / 2);
       sh.lineTo(-pw / 2 + r, pd / 2); sh.quadraticCurveTo(-pw / 2, pd / 2, -pw / 2, pd / 2 - r); sh.lineTo(-pw / 2, -pd / 2 + r); sh.quadraticCurveTo(-pw / 2, -pd / 2, -pw / 2 + r, -pd / 2);
       const pg = new THREE.ShapeGeometry(sh); pg.rotateX(-Math.PI / 2); dynGeoms.push(pg);
-      if (!padMat) padMat = GLB.groundMat('ground:play_teal');
+      if (!padMat) padMat = holeTest(GLB.groundMat('ground:play_teal'));   // 옹벽 아래 낮은 길(지면 구멍)에 걸치지 않게
       const pad = new THREE.Mesh(pg, padMat); pad.position.y = 0.04; pad.receiveShadow = true; pad.userData.glb = true; g.add(pad);
     }
     if (gm) { g.add(gm); parent = pb; return g; }

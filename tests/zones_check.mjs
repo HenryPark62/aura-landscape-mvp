@@ -132,4 +132,9 @@ t('앵커 시설 입구(entry)까지 차도를 이음 (녹지는 passages로 포
   const zf = Z.build(site(), { anchors: { objects: [{ type: 'parking', x: 60, y: 55, entry: [60, 57] }] } });   // 녹지 한가운데: 못 이음
   assert.ok(zf.issues.some((q) => q.rule === 'entry-unreachable'));
 });
+t('식재 섬: 닫힌 지피 외곽선은 차도가 피함', () => {
+  const zb = Z.build(site({ lines: [{ layer: '_지피_Out', closed: true, pts: rect(8, 26, 14, 34) }] }));
+  assert.equal(at(zb, 11, 30), Z.K.BED);
+  assert.equal(at(Z.build(site({ lines: [{ layer: '_지피_Out', closed: false, pts: [[8, 26], [14, 26], [14, 34]] }] })), 11, 30), Z.K.HARD);   // 열린 선은 아님
+});
 console.log('zones ok', n);

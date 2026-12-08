@@ -30,7 +30,7 @@ const LEVELS = [{ ratio: 1, px: 2048 }, { ratio: 0.5, px: 1024 }, { ratio: 0.18,
 const USED = new Set([
   'KR-PLY-001_play_tower', 'KR-WAT-001_reflecting_pool', 'KR-FAC-001_cafe_pavilion', 'KR-LGT-001_security_lamp', 'KR-FAC-005_recycle_house',
   'KR-GTE-001_vehicle_gate', 'KR-GTE-002_pedestrian_gate', 'KR-FAC-009_guard_house', 'KR-PRK-001_parking_entrance', 'KR-WAL-001_noise_barrier',
-  'KR-FAC-002_flat_shelter', 'KR-FAC-003_frame_bench', 'KR-FAC-004_planter_box', 'KR-FAC-006_vent_box', 'KR-FAC-007_bollard_steel', 'KR-FAC-008_bollard_stone', 'KR-PLY-002_boat_play', 'KR-PLY-003_spring_rider', 'KR-FAC-010_bollard_sleeve', 'KR-PRK-002_parking_wall_entrance',
+  'KR-FAC-002_flat_shelter', 'KR-FAC-003_frame_bench', 'KR-FAC-004_planter_box', 'KR-FAC-006_vent_box', 'KR-FAC-007_bollard_steel', 'KR-FAC-008_bollard_stone', 'KR-PLY-002_boat_play', 'KR-PLY-003_spring_rider', 'KR-FAC-010_bollard_sleeve', 'KR-PRK-002_parking_wall_entrance', 'KR-GTE-003_car_barrier',
   'HD-TRE-001_pine_specimen', 'HD-TRE-002_hackberry_specimen', 'HD-TRE-003_metasequoia', 'HD-TRE-004_multistem_tree', 'HD-GRD-001_ornamental_grass_clump',
   'HD-SHD-001_shade_sail', 'HD-WAT-001_mirror_pond', 'HD-ROC-001_boulder', 'HD-PAV-002_granite_paving_tile', 'HD-PAV-003_lawn_tile', 'HD-PAV-005_wood_deck_tile',
 ]);

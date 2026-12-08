@@ -9,8 +9,8 @@
 //   5. 보행로가 차도와 만나는 좁은 길목(2~9m)에는 볼라드, 보행로 가장자리 녹지에는 보안등
 // AI는 쓰지 않음. 출입구 위치처럼 도면에서 알 수 없는 것만 opts(현장 앵커)로 받음.
 
-export const K = { OUT: 0, HARD: 1, BUILDING: 2, PLANTING: 3, STALL: 4, ROAD: 5, VERGE: 6 };
-export const KIND_LABEL = { [K.HARD]: '보도·광장', [K.BUILDING]: '건물', [K.PLANTING]: '녹지', [K.STALL]: '주차구획', [K.ROAD]: '차도', [K.VERGE]: '대지 밖 띠' };
+export const K = { OUT: 0, HARD: 1, BUILDING: 2, PLANTING: 3, STALL: 4, ROAD: 5, VERGE: 6, BED: 7 };
+export const KIND_LABEL = { [K.HARD]: '보도·광장', [K.BUILDING]: '건물', [K.PLANTING]: '녹지', [K.STALL]: '주차구획', [K.ROAD]: '차도', [K.VERGE]: '대지 밖 띠', [K.BED]: '식재 섬' };
 
 // 규칙의 법령 근거와 기준값. ok: 조문 원문으로 확인함(2026-12-08), 아니면 '확인 필요'(표·별표를 직접 읽지 못함)
 export const LAW = {
@@ -90,6 +90,18 @@ export function build(model, opts = {}) {
     for (let id = 0; id < N; id++) if (!cls[id] && dv[id] <= VERGE) cls[id] = K.VERGE;
   }
   for (const a of model.areas) if (a.cls === 'planting' || a.cls === 'shrubmass') fill(a.pts, K.PLANTING, (c) => c === K.HARD);
+  // 식재 섬: 면이 아니라 외곽선만 그린 지피·화단(닫힌 선, 1~400㎡). 차도·전용구역이 지나가지 않게 (조경면적 판정에는 안 섞음: law.js는 도면 면만 씀)
+  const convexHull = (pts) => {   // 단조 사슬
+    const P2 = pts.map((p) => [p[0], p[1]]).sort((p, q) => p[0] - q[0] || p[1] - q[1]), cr = (o, a3, b3) => (a3[0] - o[0]) * (b3[1] - o[1]) - (a3[1] - o[1]) * (b3[0] - o[0]);
+    const lo = [], hi = [];
+    for (const p of P2) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+    for (const p of P2.slice().reverse()) { while (hi.length >= 2 && cr(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
+    return lo.slice(0, -1).concat(hi.slice(0, -1));
+  };
+  const BED_LAYER = opts.bedLayer || /지피|화단|초화|FLOWER|GROUND.?COVER/i;
+  const shut = (pts) => pts.length >= 4 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.3;
+  const pArea = (pts) => { let t = 0; for (let a2 = 0, b2 = pts.length - 1; a2 < pts.length; b2 = a2++) t += pts[b2][0] * pts[a2][1] - pts[a2][0] * pts[b2][1]; return Math.abs(t) / 2; };
+  for (const l of model.lines || []) if (l.pts && BED_LAYER.test(String(l.layer || '').replace(/^.*\$0\$/, '')) && (l.closed || shut(l.pts))) { const hull = convexHull(l.pts), ar = pArea(hull); if (ar >= 1 && ar <= 400) fill(hull, K.BED, (c) => c === K.HARD); }   // 외곽선이 안팎 두 줄로 이어진 경우가 있어 볼록 껍질로
   for (const a of model.areas) if (a.cls === 'building') fill(a.pts, K.BUILDING, (c) => c !== K.OUT);
   // 현장 앵커 (opts.anchors, 도면에서 알 수 없는 것): entrances 차량 출입구, passages 필로티 통로(건물 아래를 지나는 길), objects 시설, barriers 방음벽 선
   const anchors = opts.anchors || {};
@@ -102,7 +114,7 @@ export function build(model, opts = {}) {
 
   // 여유 폭: 가장 가까운 건물·녹지까지 거리 (m). 대지 밖은 장애물로 보지 않음 (출입구에서 폭이 0이 되지 않게)
   const clear = new Float32Array(N).fill(1e6);
-  for (let id = 0; id < N; id++) if (cls[id] === K.BUILDING || cls[id] === K.PLANTING) clear[id] = 0;
+  for (let id = 0; id < N; id++) if (cls[id] === K.BUILDING || cls[id] === K.PLANTING || cls[id] === K.BED) clear[id] = 0;
   const D1 = cell, D2 = cell * Math.SQRT2;
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
     const id = j * nx + i; let d = clear[id];
