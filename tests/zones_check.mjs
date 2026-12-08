@@ -87,4 +87,30 @@ t('녹지 면이 없는 도면은 포장면을 추정하지 않음', () => {
   assert.equal(zn.props.length, 0);
   assert.equal(zn.area['차도'] || 0, 0);
 });
+t('소방차 전용구역: 동마다 한 곳, 포장면 위, 건물에서 떨어짐', () => {
+  const fz = z.props.filter((p) => p.type === 'firezone');
+  assert.equal(fz.length, 1);
+  assert.deepEqual([fz[0].w, fz[0].d], Z.LAW.fireZone.v);
+  assert.ok([Z.K.HARD, Z.K.ROAD].includes(at(z, fz[0].x, fz[0].y)));
+  assert.ok(z.checks.find((c) => c.id === 'fire-zone').ok);
+  // 도면에 전용구역이 이미 있으면 더하지 않음
+  assert.equal(Z.build(site({ objects: [{ type: 'firezone', x: 20, y: 30 }] })).props.filter((p) => p.type === 'firezone').length, 0);
+});
+t('법령 점검: 근거가 붙고, 놀이터가 차도 3m 안이면 미달', () => {
+  for (const c of z.checks) assert.ok(c.basis && c.label);
+  assert.ok(z.checks.find((c) => c.id === 'lamp-gap').ok);
+  const near = Z.build(site({ objects: [{ type: 'play', x: 45, y: 16.5, w: 4, d: 4 }] }));   // 통로(4~15m) 바로 옆
+  assert.equal(near.checks.find((c) => c.id === 'play-setback').ok, false);
+  const far = Z.build(site({ objects: [{ type: 'play', x: 15, y: 42, w: 4, d: 4 }] }));
+  assert.equal(far.checks.find((c) => c.id === 'play-setback').ok, true);
+  assert.equal(z.checks.find((c) => c.id === 'stall-size').ok, null);   // 2.3m: 옛 기준 도면
+  for (const v of Object.values(Z.LAW)) assert.ok(v.basis && typeof v.ok === 'boolean');
+});
+t('현장 앵커: 시설·방음벽·필로티 통로', () => {
+  const za = Z.build(site(), { anchors: { objects: [{ type: 'gate', x: 5, y: 30, rot: 90 }], barriers: [[[0, 59], [50, 59]]], passages: [rect(45, 25, 55, 37)] } });
+  assert.equal(za.props.filter((p) => p.type === 'gate' && p.rule === 'anchor').length, 1);
+  assert.equal(za.props.filter((p) => p.type === 'barrier').length, 5);     // 50m ÷ 10m 모듈
+  assert.equal(at(za, 50, 30), Z.K.HARD);                                     // 건물 아래 통로는 포장면
+  assert.equal(at(za, 35, 30), Z.K.BUILDING);
+});
 console.log('zones ok', n);

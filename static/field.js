@@ -42,6 +42,7 @@
   }
 
   // 도면 상태: 여러 장이면 외부참조(배경도)를 같은 좌표에 합침
+  let ANCHORS = null;
   let DOC = null, DOCS = [], FILES = [], MODEL = null, CUR = null, CONF = [], CK = null, ADV = [], viewer = null, view3d = null, msg = null, busyMsg = null;
   function openSet(files, title) {
     const r = C.loadSet(files.map((f) => ({ name: f.name, input: f.input, enc: f.enc })), { layerMap: S.layerMap });
@@ -114,7 +115,7 @@
           <h1>조경 도면을 올리면<br>3D로 세워 보고, 고친 내용은 도면으로 돌아감</h1>
           <ol class="f-flow"><li><b>1</b>DWG·DXF 도면 올리기</li><li><b>2</b>3D에서 보고 고치기</li><li><b>3</b>수정 도면·준공도면 받기</li></ol>
           <div class="f-drop" id="drop">
-            <input type="file" id="file" accept=".dxf,.dwg" multiple hidden>
+            <input type="file" id="file" accept=".dxf,.dwg,.json" multiple hidden>
             <p><b>DWG·DXF 파일을 여기에 끌어 놓기</b><br><span class="muted small">배경도와 식재·시설 도면을 한 번에 여러 장 · 외부참조로 묶인 도면은 같은 자리에 합침</span></p>
             <div class="f-drop-btns"><button class="btn primary" data-act="pick">파일 고르기</button><button class="btn" data-act="sampleset">예시 단지 묶음 3장</button><button class="btn" data-act="sample">예시 광장 1장</button></div>
           </div>
@@ -139,7 +140,7 @@
     const docs = MODEL.docs || [];
     $app.innerHTML = `<div class="page-title"><div><h1>${esc(S.name || '도면')}</h1><p class="muted">레이어 이름으로 자동 구분한 결과. 맞으면 바로 3D로 넘어가면 됨</p></div>
         <div class="f-title-btns"><button class="btn" data-act="reopen">다른 도면</button><button class="btn" data-act="addfile">도면 더하기</button><button class="btn primary" data-go="2">3D로 보기 →</button></div></div>
-      <input type="file" id="file" accept=".dxf,.dwg" multiple hidden>
+      <input type="file" id="file" accept=".dxf,.dwg,.json" multiple hidden>
       ${msg ? `<p class="f-msg warn">${esc(msg)}</p>` : ''}
       <div class="f-load">
         <div class="f-sheet">${PL.planSvg(CUR, { mode: 'design', title: '원 설계 도면' })}</div>
@@ -169,6 +170,12 @@
   // 여러 장: 같은 이름은 새 파일로 바꿈. append면 지금 묶음에 더함
   async function readFiles(list, append = false) {
     msg = null;
+    // 현장 앵커(.json): 도면에서 알 수 없는 출입구·문주·방음벽 위치 (구획 계층 zones.js가 씀). 도면과 함께 올리거나 따로 더함
+    const aj = [...list].find((f) => /\.json$/i.test(f.name));
+    if (aj) {
+      try { ANCHORS = JSON.parse(await aj.text()); } catch (e) { msg = `앵커 파일을 읽지 못함: ${e.message}`; }
+      if ([...list].length === 1) { if (viewer) { viewer.dispose(); viewer = null; } render(); return; }
+    }
     const arr = [...list].filter((f) => /\.(dxf|dwg)$/i.test(f.name));
     if (!arr.length) { msg = 'DWG·DXF 파일만 읽음'; render(); return; }
     const out = append ? FILES.slice() : [];
@@ -240,7 +247,7 @@
       view3d = view3d || await import('./site3d.js');
       if (S.step !== 2 || !document.getElementById('stage')) return;
       box.innerHTML = '';
-      viewer = view3d.mount(box, { model: CUR, conflicts: CONF, selected: S.sel, onPick, onHover, kind: S.profile.kind, present: S.present });
+      viewer = view3d.mount(box, { model: CUR, conflicts: CONF, selected: S.sel, onPick, onHover, kind: S.profile.kind, present: S.present, anchors: ANCHORS });
       if (S.present) viewer.setPresent(true);
     } catch (e) { box.innerHTML = '<p class="viewer-msg">이 기기에서는 3D를 열 수 없음. 인터넷 연결을 확인해 주세요.</p>'; }
   }

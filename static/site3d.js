@@ -135,7 +135,7 @@ export function mount(el, opts0) {
   baseGround.material = holeTest(baseGround.material.clone());
   const surfs = [];   // [바닥 메시, 포장 재질 키, 밝기]: 재질 GLB를 불러오면 색 대신 텍스처로 바꿈
   // 구획 계층 (zones.js): 도면에 면으로 그려지지 않은 포장면·차도·주차구획과 규칙 배치(볼라드·보안등)
-  const zones = Zones.build(model); el.__zones = zones;
+  const zones = Zones.build(model, { anchors: opts0.anchors || null }); el.__zones = zones;   // anchors: 현장 앵커 (도면에서 알 수 없는 출입구·문주 등, 도면과 함께 올린 JSON)
   const hardBase = zones.planted;   // 녹지 면이 있는 도면: 건물도 녹지도 아닌 곳은 포장면 (실제 단지의 동 사이 보행로: 짙은 회색 블록 + 흩뿌림 무늬)
   surfs.push([slab(model.boundary, hardBase ? C.paving : C.site, 0.0), hardBase ? 'ground:block_dots' : 'lawn', 1]);   // 대지 바탕
   // 구획 면: 격자 마스크를 알파맵으로 쓴 판 한 장 (선형 보간 + alphaTest라 경계가 계단지지 않음). 재질은 불러온 뒤 applySurfaces에서 입힘
@@ -451,7 +451,9 @@ export function mount(el, opts0) {
       default: return null;
     }
   };
-  const ruleKey = (pr) => pr.type === 'lamp' ? 'kr:KR-LGT-001_security_lamp' : 'kr:KR-FAC-010_bollard_sleeve';
+  const RULE_KEY = { lamp: 'kr:KR-LGT-001_security_lamp', bollard: 'kr:KR-FAC-010_bollard_sleeve', gate: 'kr:KR-GTE-001_vehicle_gate', pedgate: 'kr:KR-GTE-002_pedestrian_gate',
+    guard: 'kr:KR-FAC-009_guard_house', parking: 'kr:KR-PRK-001_parking_entrance', barrier: 'kr:KR-WAL-001_noise_barrier' };
+  const ruleKey = (pr) => RULE_KEY[pr.type] || null;
   const glbModel = (o, key) => {
     if (o.cat === 'tree') {   // 수종마다 같은 모양이 반복되지 않게 방향·크기를 좌표 시드로 조금씩 (도면 치수보다 커지지 않게 줄이기만)
       const k = 0.9 + hash(o.x, o.y) * 0.1, m = GLB.place(key, { r: (o.r || 1.5) * k, h: treeTop(o) * k, fit: 'tree', shadow: !heavy });
@@ -742,8 +744,15 @@ export function mount(el, opts0) {
     }
     // 규칙 배치 (zones.js): 길목 볼라드·보행로 보안등. 도면 객체가 아니라 기준 판정·충돌에는 들어가지 않음
     for (const pr of zones.props) {
-      const gk = ruleKey(pr), pm = GLB.get(gk) ? GLB.place(gk, { fit: 'native' }) : null; if (!pm) continue;
-      const [X, Z] = P(pr.x, pr.y); pm.position.set(X, 0, Z); pm.rotation.y = (pr.rot || 0) * Math.PI / 180; dyn.add(pm);
+      const [X, Z] = P(pr.x, pr.y);
+      if (pr.type === 'firezone') {   // 소방자동차 전용구역 노면 표시 (동마다 한 곳, 소방기본법 시행령 제7조의13)
+        const fm = new THREE.Mesh(new THREE.PlaneGeometry(pr.w, pr.d), new THREE.MeshStandardMaterial({ map: fireTex(pr.w, pr.d), transparent: true, roughness: 0.8, depthWrite: false }));
+        dynGeoms.push(fm.geometry); fm.rotation.x = -Math.PI / 2; fm.receiveShadow = true; fm.renderOrder = 2;
+        const fg = new THREE.Group(); fg.position.set(X, 0.045, Z); fg.rotation.y = (pr.rot || 0) * Math.PI / 180; fg.add(fm); dyn.add(fg);
+        continue;
+      }
+      const gk = ruleKey(pr), pm = gk && GLB.get(gk) ? GLB.place(gk, { fit: 'native' }) : null; if (!pm) continue;
+      pm.position.set(X, 0, Z); pm.rotation.y = (pr.rot || 0) * Math.PI / 180; if (pr.scale) pm.scale.x = pr.scale; dyn.add(pm);
     }
     for (const c of present ? [] : conf) {
       const o = m.objects.find((q) => q.id === c.a); if (!o || o.deleted) continue;
@@ -969,7 +978,7 @@ export function mount(el, opts0) {
   function ensure(m) {
     GLB.loadSpecies().then(() => {   // 수종 목록을 읽은 뒤에 필요한 모형을 정함
       if (disposed) return;
-      const keys = [...surfs.map((q) => q[1]), ...zoneLayers.map((q) => q.key), ...new Set(zones.props.map(ruleKey)), ...m.objects.filter((o) => !o.deleted).map(glbKey).filter(Boolean), ...(m.objects.some((o) => o.type === 'play') ? ['ground:play_teal'] : []),
+      const keys = [...surfs.map((q) => q[1]), ...zoneLayers.map((q) => q.key), ...new Set(zones.props.map(ruleKey).filter(Boolean)), ...m.objects.filter((o) => !o.deleted).map(glbKey).filter(Boolean), ...(m.objects.some((o) => o.type === 'play') ? ['ground:play_teal'] : []),
         ...(hedgeAreas.length ? ['ground:hedge', 'ground:mulch'] : []), ...(pavingAreas.length ? ['ground:curb'] : [])];
       const finish = () => { applySurfaces(); buildShrubs(); buildCurbs(); };
       if (keys.every((k) => GLB.get(k))) { finish(); if (!el.__glbReady) { el.__glbReady = true; draw(curModel, lastConf, lastSel); } return; }   // 처음 한 번은 수종 형상으로 다시 그림
