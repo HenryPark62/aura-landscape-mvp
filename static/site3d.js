@@ -234,7 +234,28 @@ export function mount(el, opts0) {
       stone: { c: 0xbdb4a4 }, trim: { c: 0xfdfcf8, sh: 1 }, vframe: { c: 0xffffff }, doorW: { c: 0x7a5236 }, brick: { c: 0xa0624a, sh: 1 }, ridge: { c: 0x6e3c2a },
     };
     const BK = {};
-    const put = (k, x, y, z, sx, sy, sz) => (BK[k] ||= []).push([x, y, z, sx, sy, sz]);
+    // 필로티 차도 (앵커 passages 중 road: true): 그 구간은 2개층 높이(PH) 아래를 비움. 화면 좌표 사각형 [X0, X1, Z0, Z1]
+    const PH = 2 * K.fh;
+    const pilotis = ((opts0.anchors && opts0.anchors.passages) || []).filter((q) => q && q.road && q.pts).map((q) => {
+      const W = q.pts.map(([x, y]) => P(x, y)); return [Math.min(...W.map((v) => v[0])), Math.max(...W.map((v) => v[0])), Math.min(...W.map((v) => v[1])), Math.max(...W.map((v) => v[1]))];
+    });
+    // 상자에서 사각형을 뺀 나머지 상자들 (XZ 평면, 축 정렬)
+    const cutBox = (x0, x1, z0, z1, r) => {
+      if (x1 <= r[0] || x0 >= r[1] || z1 <= r[2] || z0 >= r[3]) return [[x0, x1, z0, z1]];
+      const out = [];
+      if (x0 < r[0]) out.push([x0, r[0], z0, z1]);
+      if (x1 > r[1]) out.push([r[1], x1, z0, z1]);
+      const a = Math.max(x0, r[0]), b = Math.min(x1, r[1]);
+      if (z0 < r[2]) out.push([a, b, z0, r[2]]);
+      if (z1 > r[3]) out.push([a, b, r[3], z1]);
+      return out;
+    };
+    const put = (k, x, y, z, sx, sy, sz) => {
+      if (!pilotis.length || y - sy / 2 >= PH) { (BK[k] ||= []).push([x, y, z, sx, sy, sz]); return; }
+      let parts = [[x - sx / 2, x + sx / 2, z - sz / 2, z + sz / 2]];
+      for (const r of pilotis) parts = parts.flatMap((q) => cutBox(...q, r));
+      for (const [a, b, c, d] of parts) if (b - a > 0.01 && d - c > 0.01) (BK[k] ||= []).push([(a + b) / 2, y, (c + d) / 2, b - a, sy, d - c]);
+    };
     // 면 기준 배치: side s·n·e·w(남·북·동·서), u = 면 가운데에서 옆으로, y = 높이 중심, du·dy = 크기, out = 벽에서 나온 거리, dep = 두께
     const fput = (k, F, side, u, y, du, dy, out, dep) => {
       if (side === 's') put(k, F.X + u, y, F.Z + F.d / 2 + out, du, dy, dep);
@@ -245,7 +266,41 @@ export function mount(el, opts0) {
     const flen = (F, s) => (s === 's' || s === 'n' ? F.w : F.d);
     const ring4 = (k, F, y, dy, out, dep) => { for (const s of 'snew') fput(k, F, s, 0, y, (s === 's' || s === 'n') ? F.w + 2 * (out + dep / 2) : F.d, dy, out, dep); };
     const area = (pts) => Math.abs(pts.reduce((s, p, i) => { const q = pts[(i + 1) % pts.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
-    const body = (a, color, h) => { const m = slab(a.pts, color, 0, h); m.material = own(new THREE.MeshStandardMaterial({ color, roughness: 0.95 })); m.castShadow = true; return m; };
+    // 사각형 [x0, x1, y0, y1](도면 좌표) 안쪽만 남기는 다각형 자르기 (Sutherland–Hodgman, 볼록 영역)
+    const clipRect = (pts, x0, x1, y0, y1) => {
+      let out = pts;
+      for (const [inside, cross] of [
+        [(p) => p[0] >= x0, (p, q) => [x0, p[1] + (q[1] - p[1]) * (x0 - p[0]) / (q[0] - p[0])]],
+        [(p) => p[0] <= x1, (p, q) => [x1, p[1] + (q[1] - p[1]) * (x1 - p[0]) / (q[0] - p[0])]],
+        [(p) => p[1] >= y0, (p, q) => [p[0] + (q[0] - p[0]) * (y0 - p[1]) / (q[1] - p[1]), y0]],
+        [(p) => p[1] <= y1, (p, q) => [p[0] + (q[0] - p[0]) * (y1 - p[1]) / (q[1] - p[1]), y1]],
+      ]) {
+        const src = out; out = [];
+        for (let i = 0; i < src.length; i++) {
+          const p = src[i], q = src[(i + 1) % src.length], pi = inside(p), qi = inside(q);
+          if (pi) out.push(p);
+          if (pi !== qi) out.push(cross(p, q));
+        }
+        if (out.length < 3) return [];
+      }
+      return out;
+    };
+    const body = (a, color, h) => {
+      const mat0 = own(new THREE.MeshStandardMaterial({ color, roughness: 0.95 }));
+      // 필로티 차도와 겹치는 동: 아래 PH는 통로를 뺀 조각들, 위는 외곽선 전체
+      const rects = pilotis.map(([X0, X1, Z0, Z1]) => [X0 + cx, X1 + cx, cy - Z1, cy - Z0]);
+      const bb0 = bbox(a.pts), hit = rects.filter((r) => r[0] < bb0.x1 && r[1] > bb0.x0 && r[2] < bb0.y1 && r[3] > bb0.y0);
+      if (!hit.length || h <= PH) { const m = slab(a.pts, color, 0, h); m.material = mat0; m.castShadow = true; return m; }
+      const BIG = 1e5; let lows = [a.pts];
+      for (const [x0, x1, y0, y1] of hit) lows = lows.flatMap((pts) => [clipRect(pts, -BIG, x0, -BIG, BIG), clipRect(pts, x1, BIG, -BIG, BIG), clipRect(pts, x0, x1, -BIG, y0), clipRect(pts, x0, x1, y1, BIG)].filter((q) => q.length >= 3));
+      for (const pts of lows) { const lm = slab(pts, color, 0, PH); lm.material = mat0; lm.castShadow = true; }
+      // 필로티 기둥: 통로 가운데(두 차로 사이), 건물 앞뒤 면 안쪽에 하나씩 (로드뷰 10)
+      for (const [x0, x1, y0, y1] of hit) {
+        const mx = (x0 + x1) / 2; if (mx < bb0.x0 || mx > bb0.x1) continue;
+        for (const yy of [Math.max(y0, bb0.y0) + 0.6, Math.min(y1, bb0.y1) - 0.6]) { const [X, Z] = P(mx, yy); box(0.7, PH, 0.7, PAL.col.c, X, PH / 2, Z); }
+      }
+      const m = slab(a.pts, color, PH, h - PH); m.material = mat0; m.castShadow = true; return m;
+    };
 
     function apartment(F, a) {
       const fh = K.fh, nU = Math.max(2, Math.round(F.w / 6.5)), uw = F.w / nU;
