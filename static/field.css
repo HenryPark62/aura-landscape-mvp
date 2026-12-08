@@ -146,3 +146,13 @@ body.field main{max-width:1400px}
 
 .f-grp{margin:10px 0 4px;font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.02em}
 .f-grp:first-of-type{margin-top:2px}
+
+/* 도면 묶음 읽기 */
+.f-busy { position: fixed; left: 50%; bottom: 84px; transform: translate(-50%, 12px); background: #1f3b2a; color: #fff; padding: 10px 16px; border-radius: 10px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .15s, transform .15s; z-index: 50; max-width: calc(100vw - 32px); }
+.f-busy.on { opacity: .94; transform: translate(-50%, 0); }
+.f-privacy { margin-top: 10px; }
+.f-files { list-style: none; margin: 10px 0 6px; padding: 0; border: 1px solid var(--line, #e3e8e1); border-radius: 10px; }
+.f-files li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line, #e3e8e1); font-size: 14px; }
+.f-files li:first-child { border-top: 0; }
+.f-files li b { font-weight: 600; overflow-wrap: anywhere; }
+.f-files li span { white-space: nowrap; }

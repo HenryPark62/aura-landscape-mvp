@@ -168,4 +168,61 @@ t('구조물 전 종류: 빈 자리에 충돌 없이 놓이고, DXF로 내보낸
   for (const [name, k] of [['정자-01', 'pavilion'], ['그늘막', 'canopy'], ['흔들벤치', 'swingbench'], ['반려견놀이터', 'dogpark'], ['벽천', 'waterwall'], ['자전거보관대', 'bike'], ['분리수거장', 'recycle']]) assert.equal(C.blockType(name, 'facility'), k, name);
 });
 
+// ---- 여러 장 묶음: 배경도 외부참조 · 수종 표기 · 층수 · 도면별 내보내기 (가상 예시 묶음)
+const SET = path.join(ROOT, 'static/sample/set');
+const setFiles = fs.readdirSync(SET).filter((f) => f.endsWith('.dxf')).map((f) => ({ name: f.replace(/\.dxf$/, ''), input: fs.readFileSync(path.join(SET, f)) }));
+const S1 = C.loadSet(setFiles);
+t('묶음 읽기: 외부참조 합치기', () => {
+  const m = S1.model;
+  assert.deepEqual(m.missingXrefs, []);
+  const base = m.docs.find((d) => d.name === 'BASE');
+  assert.ok(base.xf, 'BASE가 외부참조로 연결');
+  assert.equal(m.areas.filter((a) => a.cls === 'building').length, 3);
+  assert.deepEqual(m.areas.filter((a) => a.cls === 'building').map((a) => `${a.name}/${a.floors}`).sort(), ['101동/15', '102동/20', '103동/12']);
+  assert.equal(count(m, (o) => o.cat === 'tree'), 61);
+  assert.equal(count(m, (o) => o.type === 'conifer'), 12);
+  assert.equal(count(m, (o) => o.label === '왕벚나무' && o.spec === 'H4.0xR15' && o.h === 4), 25);
+  assert.ok(m.objects.filter((o) => o.cat === 'tree').every((o) => o.r > 1.4 && o.r < 2.6), '수관 폭 = 블록 배율');
+  assert.equal(m.areas.filter((a) => a.cls === 'shrubmass').reduce((s, a) => s + a.count, 0), 180);
+  assert.equal(count(m, (o) => o.type === 'bench'), 4);
+  assert.ok(m.layers.find((l) => l.name === '_교목_Name').cls === 'text');
+  const ids = m.objects.map((o) => o.id); assert.equal(new Set(ids).size, ids.length, '번호 겹침 없음');
+  const cf = C.conflicts(m);
+  assert.deepEqual(cf.map((c) => c.kind), ['건물 이격']);
+});
+t('묶음 내보내기: 바뀐 도면만, 다시 읽어 같은 위치', () => {
+  const m = S1.model, tr = m.objects.find((o) => o.label === '이팝나무' && o.y > 60);
+  const ch = [
+    { n: 1, op: 'move', id: tr.id, x: tr.x, y: tr.y + 1, by: '시공사', reason: '건물 이격' },
+    { n: 2, op: 'add', type: 'bench', x: 60, y: 51.5, by: '시공사' },
+  ];
+  const outs = C.exportSet(S1.docs, m, ch, { mode: 'revised', date: '2026-12-08' });
+  assert.deepEqual(outs.map((o) => o.name).sort(), ['L-01 식재계획도', 'L-02 시설물계획도']);
+  const again = C.loadSet(setFiles.map((f) => { const o = outs.find((q) => q.name === f.name); return o ? { name: f.name, input: C.encode(o.text, o.enc) } : f; }));
+  const t2 = again.model.objects.find((o) => o.label === '이팝나무' && Math.abs(o.x - tr.x) < 0.01 && Math.abs(o.y - tr.y - 1) < 0.01);
+  assert.ok(t2, '옮긴 교목이 수정 도면 좌표에 있음');
+  assert.equal(count(again.model, (o) => o.type === 'bench'), 5);
+  assert.ok(outs.find((o) => o.name === 'L-01 식재계획도').text.includes('REV-현장변경'));
+  const asb = C.exportSet(S1.docs, m, ch, { mode: 'asbuilt', date: '2026-12-08' });
+  assert.ok(asb.some((o) => o.text.includes('왕벚나무 H4.0xR15 25')), '준공 수량표에 수종·규격');
+});
+t('인출선으로 수종 연결 · 결합된 외부참조 블록 이름 · UTF-8 판별', () => {
+  const ent = (...kv) => kv.flatMap(([c, v]) => [String(c), String(v)]);
+  const L = [...ent([0, 'SECTION'], [2, 'HEADER'], [9, '$ACADVER'], [1, 'AC1018'], [9, '$DWGCODEPAGE'], [3, 'ANSI_949'], [9, '$INSUNITS'], [70, 6], [0, 'ENDSEC']),
+    ...ent([0, 'SECTION'], [2, 'BLOCKS'], [0, 'BLOCK'], [2, 'TL01'], [70, 0], [10, 0], [20, 0], [0, 'CIRCLE'], [8, '0'], [10, 0], [20, 0], [40, 1.5], [0, 'ENDBLK'],
+      [0, 'BLOCK'], [2, 'xref-plan$0$허리돌리기'], [70, 0], [10, 0], [20, 0], [0, 'LINE'], [8, '0'], [10, -0.9], [20, -0.4], [11, 0.9], [21, 0.4], [0, 'ENDBLK'], [0, 'ENDSEC']),
+    ...ent([0, 'SECTION'], [2, 'ENTITIES'], [0, 'LWPOLYLINE'], [8, '구역계'], [90, 4], [70, 1], [10, 0], [20, 0], [10, 30], [20, 0], [10, 30], [20, 20], [10, 0], [20, 20],
+      [0, 'INSERT'], [8, '_교목_Plant'], [2, 'TL01'], [10, 5], [20, 5], [0, 'INSERT'], [8, '_교목_Plant'], [2, 'TL01'], [10, 25], [20, 5],
+      [0, 'TEXT'], [8, '_교목_Name'], [10, 14], [20, 15], [40, 0.5], [1, '1-산딸나무'],
+      [0, 'LEADER'], [8, '_교목_Tag'], [10, 25], [20, 5], [10, 20], [20, 12], [10, 14.2], [20, 15],
+      [0, 'INSERT'], [8, 'xref-plan$0$_l-계획-운동시설'], [2, 'xref-plan$0$허리돌리기'], [10, 10], [20, 15],
+      [0, 'ENDSEC'], [0, 'EOF'])];
+  const buf = new TextEncoder().encode(L.join('\n'));
+  assert.equal(C.decode(buf).enc, 'utf-8');
+  const m = C.loadSet([{ name: 'x', input: buf }]).model;
+  assert.ok(m.objects.every((o) => o.cat !== 'tree' || o.label === '산딸나무'), '인출선 끝 수목의 블록 → 같은 블록 모두');
+  const f = m.objects.find((o) => o.cat === 'facility');
+  assert.equal(f.label, '허리돌리기'); assert.equal(f.type, 'fitness');
+});
+
 console.log(`cad ok ${n}`);

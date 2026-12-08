@@ -4,19 +4,18 @@
 
 # 같은공간
 
-**2D 조경 도면(DXF)을 올리면 3D로 세워 보고, 현장에서 고친 내용은 수정 도면·준공도면으로 돌아감**
+**2D 조경 도면(DWG·DXF)을 올리면 3D로 세워 보고, 현장에서 고친 내용은 수정 도면·준공도면으로 돌아감**
 
 SVC Seoul AI 해커톤 × 현대건설 · 과제 2 AI 기반 조경 설계·현장 연계 · 팀 AURA
 
 [**웹 체험판 열기**](https://henrypark62.github.io/aura-landscape-mvp/) &nbsp;·&nbsp;
-[예시 도면으로 바로 시작](https://henrypark62.github.io/aura-landscape-mvp/#demo) &nbsp;·&nbsp;
-[서버판](https://aura-same-space.onrender.com) &nbsp;·&nbsp;
+[예시 단지 도면 묶음으로 시작](https://henrypark62.github.io/aura-landscape-mvp/#set) &nbsp;·&nbsp;
 [로드맵](https://github.com/HenryPark62/aura-landscape-mvp/issues/14) &nbsp;·&nbsp;
 [이슈](https://github.com/HenryPark62/aura-landscape-mvp/issues)
 
 [![테스트](https://github.com/HenryPark62/aura-landscape-mvp/actions/workflows/test.yml/badge.svg)](https://github.com/HenryPark62/aura-landscape-mvp/actions/workflows/test.yml)
 [![GitHub Pages](https://github.com/HenryPark62/aura-landscape-mvp/actions/workflows/pages.yml/badge.svg)](https://github.com/HenryPark62/aura-landscape-mvp/actions/workflows/pages.yml)
-![DXF](https://img.shields.io/badge/DXF-R12·R2000+-4A6B52)
+![DWG·DXF](https://img.shields.io/badge/DWG·DXF-R12~R2018-4A6B52)
 ![Three.js](https://img.shields.io/badge/Three.js-r170-000000?logo=threedotjs&logoColor=white)
 ![PWA](https://img.shields.io/badge/PWA-설치·오프라인-5A0FC8?logo=pwa&logoColor=white)
 
@@ -55,9 +54,9 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 AI 기반 조경 설계·현�
 
 | 요구 기능 | 구현 | 위치 |
 |---|---|---|
-| 2D 조경 도면 → 현장에서 확인하는 3D | DXF를 올리면 레이어 이름으로 대지·건물·포장·식재지·수목·시설물·매설물을 나누고 실제 치수로 3D 모형을 세움 | 1단계 → 2단계 |
+| 2D 조경 도면 → 현장에서 확인하는 3D | DWG·DXF를 여러 장 한 번에 올리면 외부참조(배경도)를 같은 자리에 합치고, 레이어·블록 이름으로 대지·건물·포장·식재지·수목·시설물·매설물을 나눠 실제 치수로 3D 모형을 세움. 수종·규격 표기와 동 층수도 읽음 | 1단계 → 2단계 |
 | 현장에서 나무·시설물 위치 변경 | 3D에서 누르고 0.5m씩 옮기기, 누른 자리로 옮기기, 추가·빼기. 변경마다 사유·작성자 기록 | 2단계 고치기 |
-| 현장 변경을 CAD 도면에 자동 반영 | 원본 DXF는 그대로 두고 바뀐 객체만 고쳐 수정 도면 DXF로 내보냄. REV-현장변경 레이어에 R번호·변경 내역 표시 | 3단계 |
+| 현장 변경을 CAD 도면에 자동 반영 | 원본은 그대로 두고 바뀐 객체만 고쳐 수정 도면 DXF로 내보냄. 여러 장이면 바뀐 도면(식재계획도·시설물계획도)마다 한 장씩. REV-현장변경 레이어에 R번호·변경 내역 표시 | 3단계 |
 | 기존 설계와 현장 변경의 충돌 탐지 | 수목-매설물·건물 이격, 교목 간격, 포장 위 식재, 시설 겹침, 보행 유효폭 등. **현장 변경으로 생긴 충돌**과 **원 설계에 있던 충돌**을 나눠 표시 | 2단계 검토 |
 | 준공 후 정확한 준공도면 | 최종 위치만 남긴 준공도면 DXF. 현장에서 확인한 매설물 포함, 조경 담당 승인 기록 | 3단계 |
 | 가이드라인·법적 기준 충족 검토 | 조경면적 비율, 교목·관목 수량, 상록 비율, 보행 유효폭, 이격 기준. 항목마다 근거와 확인 수준 표시 | 2단계 검토 · 3단계 |
@@ -69,11 +68,13 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 AI 기반 조경 설계·현�
 | 주소 | 용도 |
 |---|---|
 | [henrypark62.github.io/aura-landscape-mvp](https://henrypark62.github.io/aura-landscape-mvp/) | 웹 체험판. 서버 없이 브라우저 안에서 도면을 읽고 계산함 (도면 파일은 밖으로 보내지 않음) |
-| [`…/#demo`](https://henrypark62.github.io/aura-landscape-mvp/#demo) | 예시 도면을 열고 3D 단계로 바로 이동 |
+| [`…/#set`](https://henrypark62.github.io/aura-landscape-mvp/#set) | 예시 단지 도면 묶음 3장(배경도 + 식재계획도 + 시설물계획도)을 엶 |
+| [`…/#demo`](https://henrypark62.github.io/aura-landscape-mvp/#demo) | 예시 광장 도면 1장을 열고 3D 단계로 바로 이동 |
 | [`…/static/resident.html`](https://henrypark62.github.io/aura-landscape-mvp/static/resident.html) | 주민 의견 수렴 화면 |
-| [aura-same-space.onrender.com](https://aura-same-space.onrender.com) | 서버판. 15분 이상 접속이 없으면 첫 접속에 30~50초 대기 |
 
-예시 도면 [`sample_site.dxf`](static/sample/sample_site.dxf): 가상 단지 중앙광장 48m × 32m, 수목 45주, 시설물 11개, 맨홀 2곳 (한글 레이어, cp949, 단위 mm)
+예시 도면은 모두 가상 단지임 (실제 단지·실제 도면 아님)
+- 묶음 [`static/sample/set/`](static/sample/set): 120m × 80m, 3장. `BASE`(구역계·동외곽선·포장·녹지, 층수 표기) + `L-01 식재계획도`(교목 61주·관목군 2곳, 수종·규격 표기, BASE 외부참조) + `L-02 시설물계획도`(파고라·벤치·놀이시설 등 9개, BASE 외부참조)
+- 광장 [`sample_site.dxf`](static/sample/sample_site.dxf): 48m × 32m, 수목 45주, 시설물 11개, 맨홀 2곳 (한글 레이어, cp949, 단위 mm)
 
 ## 화면별 기능
 
@@ -83,8 +84,20 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 AI 기반 조경 설계·현�
 |---|---|
 | ![도면 올리기](docs/screens/f-upload.png) | ![자동 인식 결과](docs/screens/f-recognize.png) |
 
-- DXF를 끌어 놓거나 파일을 고름. DWG는 CAD에서 DXF로 저장해 올림
-- 레이어 이름(`L-수목`, `TREE`, `식재`, `맨홀`, `PAVE` 등)과 블록 이름(`TREE-느티나무`, `FURN-벤치`)으로 종류를 자동 구분
+**여러 장 묶음: 배경도 + 식재계획도 + 시설물계획도**
+
+| 묶음 인식 (PC) | 묶음 인식 (휴대폰) |
+|---|---|
+| ![예시 단지 묶음 3장 인식](docs/screens/f-set-load.png) | <img src="docs/screens/fm-set-load.png" width="260" alt="휴대폰 묶음 인식"> |
+
+![예시 단지 묶음 3D: 동별 층수, 수종별 수고](docs/screens/f-set-3d.png)
+
+- DWG·DXF를 끌어 놓거나 파일을 고름. 여러 장을 한 번에 올리거나 **도면 더하기**로 나중에 추가
+- DWG는 이 브라우저 안에서 DXF로 바꿔 읽음 (처음 한 번 변환기 약 8MB를 내려받음). 도면 파일은 서버로 보내지 않고, 다시 열 때를 위해 이 기기(IndexedDB)에만 저장
+- 외부참조: 식재·시설 도면이 끼운 배경도(`BASE` 등)를 이름으로 찾아 같은 좌표에 합침. 빠진 외부참조는 이름을 알려 줌
+- 레이어 이름(`L-수목`, `_교목_Plant`, `구역계`, `동외곽선`, `PAVE`, `녹지`, `_관목_Out`, `맨홀` 등)과 블록 이름(`TREE-느티나무`, `파고라A`, `등의자`)으로 종류를 자동 구분. 수종명·규격·인출선·물량표·범례 레이어는 3D에서 뺌
+- 수종 표기 `6-느티나무` · 규격 `H4.5xR20`을 가까운 수목 블록에 연결 → 수종·수고가 3D와 준공 수량표에 들어감. 관목군은 표기 수량(`120-산철쭉`)으로 셈
+- 동외곽선 안 `20F` 표기 → 그 층수로 3D 건물을 세움. 대지 경계(구역계) 바깥의 범례·도곽·물량표는 3D에서 뺌
 - 대지·식재지 면적, 교목·관목·시설물·매설물 수를 바로 보여 주고, 원 설계에 이미 있는 충돌 수를 알려 줌
 - 잘못 나뉜 레이어만 표에서 골라 고침
 
@@ -194,7 +207,7 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 AI 기반 조경 설계·현�
 
 ```mermaid
 flowchart LR
-  A[DXF 2D 도면] --> B[레이어·블록<br>자동 구분]
+  A[DWG·DXF 도면<br>여러 장] --> A2[DWG → DXF 변환<br>외부참조 합치기] --> B[레이어·블록<br>자동 구분]
   B --> C[도면 모델<br>면적·수목·시설·매설물]
   C --> D[3D 모형]
   D --> E[현장 변경<br>이동·추가·삭제·장애물]
@@ -226,7 +239,10 @@ flowchart LR
 > 기준값은 검토 보조용. 적용 전 법령·조례·발주처 기준 원문 확인 필요. 정식 설계·시공 승인을 대신하지 않음
 
 **한계**
-- DWG 직접 읽기 없음 (DXF로 저장 필요). 3D 곡면·해치·치수선은 3D에 반영하지 않음
+- DWG는 [LibreDWG](https://www.gnu.org/software/libredwg/) WebAssembly 빌드([`@mlightcad/libredwg-web`](https://www.npmjs.com/package/@mlightcad/libredwg-web), GPL-3.0)로 브라우저에서 DXF로 바꿔 읽음. R2004·R2007·R2018 형식으로 확인. 내려받는 수정·준공 도면은 DXF (CAD에서 DWG로 저장)
+- 3D 곡면·해치·치수선은 3D에 반영하지 않음. 외부참조는 이동·배율까지 반영 (회전 없음)
+- 수종 연결은 표기와 가장 가까운 수목 블록 기준. 표기가 없는 블록은 '교목'으로 남음
+- 교목·관목 수량 기준은 규격 환산(큰 나무를 여러 주로 인정) 전 단순 수량
 - 내보낸 DXF는 이 앱으로 다시 읽어 확인함 (R12 cp949 예시 도면, R2000 테스트 도면). AutoCAD 등 상용 CAD에서 여는 확인은 아직 안 함
 - 수목 생장·시간대별 그늘은 후속 ([#5](https://github.com/HenryPark62/aura-landscape-mvp/issues/5), [#13](https://github.com/HenryPark62/aura-landscape-mvp/issues/13))
 
@@ -287,7 +303,7 @@ set AURA_MODEL=claude-opus-5-5    # 기본값. 바꿀 때만
 
 - `client.beta.messages.parse` + Pydantic 응답 모델
 - 호출·검증이 실패하면 같은 형식을 규칙 해석으로 채움
-- 서버판: Render → `aura-same-space` → Environment에 `ANTHROPIC_API_KEY` 추가 → 자동 재배포
+- 서버로 띄울 때 `ANTHROPIC_API_KEY` 환경변수를 넣으면 Claude로 동작
 - 상한 조정: `AURA_LLM_PER_IP_HOUR`, `AURA_LLM_PER_DAY`
 
 </details>
@@ -296,9 +312,8 @@ set AURA_MODEL=claude-opus-5-5    # 기본값. 바꿀 때만
 <summary><b>배포</b></summary>
 
 - **웹 체험판**: `main`에 push하면 `.github/workflows/pages.yml`이 데이터를 만들고 GitHub Pages로 배포
-- **서버판**: `render.yaml` 기준. `main`에 push하면 Render가 자동 재배포
-  - 새로 만들 때: [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/HenryPark62/aura-landscape-mvp)
-  - 무료 플랜은 15분 동안 접속이 없으면 잠듦 → 발표 30분 전에 한 번 열어 둘 것
+- 도면 연계 화면은 서버 없이 GitHub Pages만으로 동작함
+- 주민 의견 수렴의 휴대폰 투표방은 여러 기기의 표를 모을 서버가 필요해서 `server.py`(Render 무료 서버, `render.yaml`)에 저장함. 무료 서버는 15분 동안 접속이 없으면 잠듦
 
 </details>
 
@@ -324,10 +339,11 @@ node tools\record_tour.mjs https://henrypark62.github.io/aura-landscape-mvp/stat
 
 | 파일 | 역할 |
 |---|---|
-| `static/cad.js` | 도면 엔진: DXF 읽기(R12 cp949·R2000 UTF-8), 레이어 자동 구분, 현장 변경 적용, 충돌 탐지, 기준 검토, 거주자 옵션 추천, 수정·준공 DXF 쓰기 |
+| `static/cad.js` | 도면 엔진: DXF 읽기(R12 cp949·R2000 UTF-8), 여러 장 묶음·외부참조 합치기, 레이어 자동 구분, 수종·규격·층수 표기 읽기, 현장 변경 적용, 충돌 탐지, 기준 검토, 거주자 옵션 추천, 도면별 수정·준공 DXF 쓰기 |
 | `static/cadplot.js` | 2D 도면 그리기 (원 설계·수정·준공) |
 | `static/site3d.js` | 도면 3D 모형 (Three.js), 층별 시점, 객체 선택 |
-| `static/field.js` · `field.css` · `index.html` | 메인 화면 3단계 |
+| `static/field.js` · `field.css` · `index.html` | 메인 화면 3단계, DWG 변환(브라우저), 도면 저장(IndexedDB) |
+| `static/sample/set/` · `tools/make_sample_set.py` | 예시 단지 도면 묶음 3장 (가상 단지 120m × 80m) |
 | `static/sample/sample_site.dxf` · `tools/make_sample_dxf.py` | 예시 도면 (가상 단지 중앙광장 48m × 32m) |
 | `static/resident.html` | 주민 의견 수렴 화면 (아래 `aura/` 계산 사용) |
 | `aura/layout.py` | 배치 엔진. 쉼터 후보 전수 조합 + 식재 최대 배치 |
@@ -348,7 +364,7 @@ node tools\record_tour.mjs https://henrypark62.github.io/aura-landscape-mvp/stat
 | `static/tour.js` · `tools/record_tour.mjs` | 시연 영상 자동 진행·녹화 |
 | `tools/build_static.py` | 웹 체험판용 배치 데이터 생성 |
 | `tools/eval_parse.py` · `tests/data/parse_gold.csv` | 요청 해석 정답표와 정확도 측정 |
-| `tests/cad_check.js` | 도면 엔진 확인 (읽기·충돌·기준·추천·DXF 왕복) |
+| `tests/cad_check.js` | 도면 엔진 확인 (읽기·충돌·기준·추천·DXF 왕복, 묶음 합치기·도면별 내보내기·인출선 수종 연결) |
 | `tests/` | 문서 수치 재현, 한국어 입력, 설문 유형, 양쪽 분산, 투표방 API, 브라우저 계산 일치 |
 
 </details>

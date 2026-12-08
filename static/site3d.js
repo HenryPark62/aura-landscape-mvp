@@ -83,7 +83,8 @@ export function mount(el, opts0) {
     ctx.traverse((o) => { if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } });
     ctx.clear(); ctxGeoms = []; ctxMats = [];
     const pb = parent, gb = gl; parent = ctx; gl = ctxGeoms;
-    const K = KIND[kind], H = K.floors * K.fh;
+    const K = KIND[kind];
+    let H = K.floors * K.fh, NF = K.floors;   // 동마다 도면 층수 표기("24F")가 있으면 그 층수
     const own = (m) => { ctxMats.push(m); return m; };
     const lines = (a, y, color) => {
       const g = new THREE.EdgesGeometry(new THREE.ShapeGeometry(new THREE.Shape(a.pts.map(([x, yy]) => { const [X, Z] = P(x, yy); return new THREE.Vector2(X, -Z); }))));
@@ -120,7 +121,7 @@ export function mount(el, opts0) {
       for (const s of 'sn') fput('glassD', F, s, 0, 1.55, flen(F, s) - 1.2, 2.5, 0.02, 0.04);        // 1층 필로티·로비 유리
       fput('slab', F, 's', 0, 3.0, 4.6, 0.25, 1.2, 2.4);                                            // 공동현관 캐노피
       for (const u of [-2.1, 2.1]) fput('frame', F, 's', u, 1.45, 0.25, 2.9, 2.2, 0.25);
-      for (let f = 1; f < K.floors; f++) {
+      for (let f = 1; f < NF; f++) {
         const y0 = f * fh;
         for (let u = 0; u < nU; u++) {
           const cu = -F.w / 2 + (u + 0.5) * uw, gw = uw * 0.84;
@@ -209,6 +210,7 @@ export function mount(el, opts0) {
     }
 
     buildings.forEach((a, i) => {
+      NF = kind === 'apt' && a.floors ? a.floors : K.floors; H = NF * K.fh;
       const b = bbox(a.pts), [X, Z] = P((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), w = b.x1 - b.x0, d = b.y1 - b.y0;
       const F = { X, Z, w, d };
       const rect = area(a.pts) / Math.max(1e-6, w * d) > 0.85;   // 직사각형이 아니면 외관 부품 없이 덩어리 + 층선
@@ -218,7 +220,8 @@ export function mount(el, opts0) {
       else if (kind === 'mall') { mall(F, a); top = H + 1.9; }
       else top = H + villa(F, a);
       // 이름표: 아파트는 도면 문자, 그 밖은 단지 종류 이름
-      const tops = kind === 'apt' ? model.texts.filter((q) => ptIn([q.x, q.y], a.pts)) : [{ s: kind === 'mall' ? `상가 ${String.fromCharCode(65 + i)}동` : (i ? '별채' : '주택'), x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }];
+      const named = [a.name, a.floors && `${a.floors}층`].filter(Boolean).join(' · ');
+      const tops = kind === 'apt' ? (named ? [{ s: named, x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }] : model.texts.filter((q) => !q.leader && /동/.test(q.s) && ptIn([q.x, q.y], a.pts)).slice(0, 1)) : [{ s: kind === 'mall' ? `상가 ${String.fromCharCode(65 + i)}동` : (i ? '별채' : '주택'), x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }];
       for (const t of tops) { const sp = label(t.s); const [tx, tz] = P(t.x, t.y); sp.position.set(tx, top + 1.6, tz); sp.scale.multiplyScalar(kind === 'apt' ? 2.2 : 1.6); ctx.add(sp); }
     });
     const unit = new THREE.BoxGeometry(1, 1, 1); ctxGeoms.push(unit);
@@ -248,6 +251,11 @@ export function mount(el, opts0) {
   const dyn = new THREE.Group(); scene.add(dyn);
   let dynGeoms = [];
   const leafG = new THREE.SphereGeometry(1, 16, 12); geoms.push(leafG);
+  const trunkG = new THREE.CylinderGeometry(0.75, 1, 1, 8); geoms.push(trunkG);
+  const coneG = new THREE.CylinderGeometry(0, 1, 1, 12); geoms.push(coneG);
+  let heavy = false;   // 객체가 많으면 수목 그림자 끔
+  const shared = (g, color, x, y, z, sx, sy, sz) => { const m = new THREE.Mesh(g, mat(color)); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = !heavy; m.receiveShadow = !heavy; parent.add(m); return m; };
+  const maxFloors = Math.max(KIND.apt.floors, ...buildings.map((a) => a.floors || 0));
   let pickables = [];
 
   function model3d(o, X, Z) {
@@ -283,16 +291,17 @@ export function mount(el, opts0) {
       if (name) tag(name, h + 1.2);
     };
     switch (o.type) {
-      case 'tree': {
-        const r = o.r || 1.5, s = 0.85 + hash(o.x, o.y) * 0.3;
-        cyl(0.12, 0.16, 2.4, C.trunk, 0, 1.2, 0, 8);
-        const m = new THREE.Mesh(leafG, mat(C.leaf[Math.floor(hash(o.y, o.x) * 3)])); m.scale.set(r, r * 0.9 * s, r); m.position.set(0, 2.4 + r * 0.7, 0); m.castShadow = true; g.add(m);
+      case 'tree': {   // 도면 규격 H(수고)가 있으면 그 높이
+        const r = o.r || 1.5, s = 0.85 + hash(o.x, o.y) * 0.3, top = o.h && o.spec ? o.h : 2.4 + r * 1.6, th = Math.max(1.2, top - r * 1.6 * s);
+        shared(trunkG, C.trunk, 0, th / 2, 0, 0.16, th, 0.16);
+        shared(leafG, C.leaf[Math.floor(hash(o.y, o.x) * 3)], 0, th + r * 0.7 * s, 0, r, r * 0.9 * s, r);
         break;
       }
       case 'conifer': {
-        const r = o.r || 1.2;
-        cyl(0.1, 0.14, 1.2, C.trunk, 0, 0.6, 0, 8);
-        cyl(0, r, 3.2, C.conifer[0], 0, 1.0 + 1.6, 0, 12); cyl(0, r * 0.72, 2.2, C.conifer[1], 0, 2.6 + 1.1, 0, 12);
+        const r = o.r || 1.2, top = o.h && o.spec ? o.h : 4.4, th = Math.min(1.2, top * 0.25), ch = top - th * 0.8;
+        shared(trunkG, C.trunk, 0, th / 2, 0, 0.14, th, 0.14);
+        shared(coneG, C.conifer[0], 0, th * 0.8 + ch * 0.36, 0, r, ch * 0.72, r);
+        shared(coneG, C.conifer[1], 0, th * 0.8 + ch * 0.68, 0, r * 0.72, ch * 0.64, r * 0.72);
         break;
       }
       case 'shrub': { const m = new THREE.Mesh(leafG, mat(C.shrub)); m.scale.set(o.r, o.r * 0.8, o.r); m.position.set(0, o.r * 0.7, 0); m.castShadow = true; g.add(m); break; }
@@ -466,6 +475,7 @@ export function mount(el, opts0) {
     dynGeoms.forEach((g) => g.dispose());
     dyn.traverse((o) => { if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } if (o.material && o.material.isMeshBasicMaterial) o.material.dispose(); });
     dyn.clear(); dynGeoms = []; pickables = [];
+    heavy = m.objects.length > 300;
     const pb = parent, gb = gl; parent = dyn; gl = dynGeoms;
     for (const o of m.objects) {
       if (o.deleted) continue;
@@ -529,11 +539,12 @@ export function mount(el, opts0) {
     return P(best.x, my);
   };
   const views = {
-    oblique: () => { const dir = new THREE.Vector3(-0.3, 1.15, 0.85), d = fit(SW + 6, SH + 6) * (camera.aspect < 1 ? 1.15 : 1.12); return { pos: dir.normalize().multiplyScalar(d).add(new THREE.Vector3(0, 0, 3)).toArray(), target: [0, 0, 3] }; },
+    oblique: () => { const tall = kind === 'apt' && (R > 120 || buildings.some((a) => a.floors));   // 큰 단지·층수 표기 도면: 고층 동이 조경을 가리지 않게 더 위에서
+      const dir = new THREE.Vector3(-0.3, tall ? 2.6 : 1.15, tall ? 0.7 : 0.85), d = fit(SW + 6, SH + 6) * (camera.aspect < 1 ? 1.15 : 1.12); return { pos: dir.normalize().multiplyScalar(d).add(new THREE.Vector3(0, 0, 3)).toArray(), target: [0, 0, 3] }; },
     top: () => ({ pos: [0, fit(SW + 2, SH + 2) + 1, 0.01], target: [0, 0, 0] }),
     eye: () => ({ pos: [0, 1.6, SH / 2 + (kind === 'villa' ? -1 : 2)], target: [0, 1.4, 0] }),   // 주택은 울타리 안쪽에서
     floor: (n = 3) => {
-      const K = KIND[kind], y = Math.max(1.6, Math.min(n, K.floors) * K.fh - 1.4), front = frontAt();
+      const K = KIND[kind], y = Math.max(1.6, Math.min(n, kind === 'apt' ? maxFloors : K.floors) * K.fh - 1.4), front = frontAt();
       if (!front) return { pos: [0, y, -SH / 2], target: [0, 0, SH / 4] };
       return { pos: [front[0], y, front[1] + 1.2], target: [front[0] * 0.3, 0, front[1] + Math.min(SH * 0.7, 18 + y * 0.3)] };
     },
