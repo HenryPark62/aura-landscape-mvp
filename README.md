@@ -175,6 +175,26 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 AI 기반 조경 설계·현�
 
 - 시점: 비스듬히 · 위에서 · 사람 눈높이 · **N층 창에서** (건물 남쪽 창가)
 
+**한국 단지 3D: 시설 모형과 구획 규칙**
+
+<table>
+<tr>
+<td align="center" width="62%"><img src="docs/screens/f-korean-eye.png" alt="사람 눈높이: 놀이탑·보안등·블록 포장"><br><sub>사람 눈높이 (예시 단지 묶음)</sub></td>
+<td align="center" width="38%"><img src="docs/screens/fm-2-eye.png" width="220" alt="휴대폰 사람 눈높이"><br><sub>휴대폰</sub></td>
+</tr>
+</table>
+
+- **시설 모형**: 국내 신축 단지에서 흔한 형태로 직접 모델링
+  - 문주(차량·보행), 경비실, 지하주차장 출입구 2종, 분리수거장, 보안등, 볼라드 2종
+  - 운동기구 5종, 놀이탑, 평상, 카페 파빌리온, 반사 수조, 등의자, 앉음벽, 원형 화분
+- **나무**: 수종별 모양 16종 + 키 큰 소나무. 도면 표기 규격(수고·수관폭)으로 크기를 맞추고 같은 수종도 조금씩 다르게 그림
+- **구획 규칙** (`static/zones.js`): 도면에 그려지지 않은 부분을 규칙으로 채움
+  - 포장면, 차로, 주차구획, 대지 밖 5m 보도
+  - 길목 볼라드, 20m 간격 보안등, 소방차 전용구역(차로를 막지 않는 4m 이상 자리)
+  - 규칙마다 법령 근거와 점검 항목: [구획 규칙 법령 근거](docs/구획_규칙_법령_근거.md)
+- **현장 앵커**(.json, 선택): 정문·출입구·옹벽·필로티 통로처럼 도면에 없는 현장 정보를 '도면 더하기'로 추가. 이 브라우저에만 저장
+- **휴대폰 성능**: 거리별 3단계 모형을 필요할 때만 받고, 먼 나무는 사진 판으로 그림. 화면이 바뀔 때만 다시 그림
+
 **단지 종류: 3D 바로 위 버튼, 누르면 바로 바뀜**
 
 ![단지 종류별 3D: 아파트 단지 / 상가 단지 / 별장·주택 정원](docs/screens/f-kinds.png)
@@ -437,6 +457,8 @@ node tools\record_tour.mjs https://henrypark62.github.io/aura-landscape-mvp/stat
 | `static/cad.js` | 도면 엔진: DXF 읽기(R12 cp949·R2000 UTF-8), 여러 장 묶음·외부참조 합치기, 레이어 자동 구분, 수종·규격·층수 표기 읽기, 현장 변경 적용, 충돌 탐지, 기준 검토, 거주자 옵션 추천, 도면별 수정·준공 DXF 쓰기 |
 | `static/cadplot.js` | 2D 도면 그리기 (원 설계·수정·준공) |
 | `static/site3d.js` | 도면 3D 모형 (Three.js), 층별 시점, 객체 선택 |
+| `static/zones.js` | 구획 규칙: 도면에 없는 포장면·차로·주차구획·볼라드·보안등·소방차 전용구역 |
+| `static/glb.js` · `static/impostor.js` · `static/models/` | 3D 모형(GLB) 불러오기·거리별 단계, 먼 나무 사진 판, 시설·나무·바닥 모형 |
 | `static/field.js` · `field.css` · `index.html` | 메인 화면 3단계, DWG 변환(브라우저), 도면 저장(IndexedDB) |
 | `static/sample/set/` · `tools/make_sample_set.py` | 예시 단지 도면 묶음 3장 (가상 단지 120m × 80m) |
 | `static/sample/sample_site.dxf` · `tools/make_sample_dxf.py` | 예시 도면 (가상 단지 중앙광장 48m × 32m) |
