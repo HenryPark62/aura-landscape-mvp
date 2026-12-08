@@ -459,7 +459,7 @@
     const k = xf ? xf.s : 1, ox = xf ? xf.dx : 0, oy = xf ? xf.dy : 0;
     const S = (v) => v * scale * k, X = (v) => v * scale * k + ox, Y = (v) => v * scale * k + oy;
     const XY = ([x, y]) => [X(x), Y(y)];
-    const out = { scale, areas: [], lines: [], objects: [], texts: [], counts: {} };
+    const out = { scale, areas: [], lines: [], objects: [], texts: [], legend: [], counts: {} };
     doc.entities.forEach((e, ei) => {
       const cls = map[e.layer] || 'other';
       out.counts[e.layer] = (out.counts[e.layer] || 0) + 1;
@@ -496,8 +496,9 @@
         return;
       }
       if (e.type === 'INSERT') {
-        if (cls === 'text') return;   // 범례·물량표 안 기호
         const name = unescapeText(e.str(2) || '');
+        if (cls === 'text' || cls === 'other') out.legend.push({ block: name, x: X(e.num(10)), y: Y(e.num(20)) });   // 범례·물량표 안 기호: 수종 짝짓기에 씀
+        if (cls === 'text') return;
         const b = doc.blocks[name];
         if (b && b.xref) return;      // 외부참조는 따로 합침
         const dong = /(\d{3,4})\s*동/.exec(plainName(name));
@@ -523,6 +524,23 @@
       const o = { id: '', type, cat: t.cat, label: t.label, r: t.r, w: t.w, d: t.d, h: t.h, rot: 0, evergreen: !!t.evergreen, origin: 'design', ...f };
       if (isRound(o)) { o.w = 2 * o.r; o.d = 2 * o.r; }
       return o;
+    }
+    return out;
+  }
+
+  // 수목 수량표(범례): '기호' 칸의 블록과 같은 줄의 품명·규격을 짝지음 → { 블록 이름: { sp, sizes } }
+  // 도면에 수량표가 있으면 인출선 추정보다 정확함 (블록 하나가 수종 하나). 같은 수종에 규격이 여럿이면 줄마다 sizes에 쌓임
+  function readLegend(inserts, texts, objects) {
+    const used = new Set(objects.filter((o) => o.cat === 'tree' && o.block).map((o) => o.block));
+    const tx = texts.filter((t) => !t.leader && t.s), out = {};
+    for (const g of inserts) {
+      if (!used.has(g.block)) continue;
+      const row = tx.filter((t) => Math.abs(t.y - g.y) <= t.h * 1.2 && t.x > g.x && t.x - g.x < t.h * 60).sort((a, b) => a.x - b.x);   // 글자 높이 기준: 표가 종이 공간(작은 좌표)에 있어도 맞음
+      const sp = row.find((t) => /^[가-힣]{2,}[가-힣\s]*$/.test(t.s) && !/^(주|본|식|개소|구분|기호|품명|규격|단위|비고|교목|관목)$/.test(t.s) && !/합계|수량|인정/.test(t.s));
+      if (!sp) continue;
+      const size = row.find((t) => t.x > sp.x && /^[HBRW]\s*[\d.]+/i.test(t.s));
+      const e = (out[g.block] ||= { sp: sp.s.replace(/\s+/g, ''), sizes: [] });
+      if (size && !e.sizes.includes(size.s)) e.sizes.push(size.s);
     }
     return out;
   }
@@ -554,6 +572,11 @@
       const [key] = Object.entries(v).sort((a, b) => b[1] - a[1])[0];
       const [sp, size] = key.split('|');
       byBlock[blk] = { sp, size };
+    }
+    // 수량표에서 읽은 블록은 그 수종으로. 규격이 여럿이면 인출선으로 찾은 규격이 그중 하나일 때만 쓰고, 아니면 마지막 줄(작은 규격)로 둠
+    for (const [blk, lg] of Object.entries(m.legend || {})) {
+      const v = byBlock[blk];
+      byBlock[blk] = { sp: lg.sp, size: lg.sizes.length === 1 ? lg.sizes[0] : v && v.sp === lg.sp && lg.sizes.includes(v.size) ? v.size : lg.sizes[lg.sizes.length - 1] || (v && v.sp === lg.sp ? v.size : '') };
     }
     for (const o of trees) {
       const lb = byBlock[o.block];
@@ -607,6 +630,7 @@
       missingXrefs: [...missing],
     };
     m.layers = [...layerNames.keys()].sort().map((name) => ({ name, cls: map[name] || 'other', count: counts[name] || 0 }));
+    m.legend = readLegend(parts.flatMap((p) => p.legend), m.texts, m.objects);   // 대지 밖 물량표를 걸러 내기 전에 읽음
     // 대지 경계: 경계 레이어 중 가장 큰 것. 있으면 바깥(범례·물량표·도곽)은 뺌
     const bnd = m.areas.filter((a) => a.cls === 'boundary').sort((a, b) => b.area - a.area)[0];
     if (bnd) {
@@ -815,7 +839,9 @@
     const credit = trees.reduce((s, o) => s + creditOf(o), 0), big = trees.filter((o) => creditOf(o) > 1).length;
     const hedges = m.areas.filter((a) => a.cls === 'shrubmass'), labeled = hedges.filter((a) => a.count).length;
     const shrubs = live.filter((o) => o.cat === 'shrub').length + hedges.reduce((s, a) => s + (a.count || Math.round(a.area * guide.shrubDensity.value)), 0);
-    const needT = Math.ceil(plantA * guide.treePerM2.value - 1e-9), needS = Math.ceil(plantA * guide.shrubPerM2.value - 1e-9);
+    // 수량 기준은 의무 조경면적(대지 × 조례 비율)까지만 적용 (조경기준 제7조 제1항). 넘겨 조성한 식재지에는 적용하지 않음
+    const duty = site * guide.landscapeRatio.value;
+    const needT = Math.ceil(duty * guide.treePerM2.value - 1e-9), needS = Math.ceil(duty * guide.shrubPerM2.value - 1e-9);
     const pav = m.areas.filter((a) => a.cls === 'paving' && a.area >= 2).map((a) => stripWidth(a.pts));
     const lw = lineWalkWidths(m.lines || []), lineW = lw.pairs.map((q) => q.w);
     const narrow = lw.pairs.filter((q) => q.w < guide.walkWidth.value - 1e-9);
@@ -826,11 +852,11 @@
     const walkOk = cnt('보행 유효폭') ? false : minA != null ? minA >= guide.walkWidth.value - 1e-9 : narrow.length ? null : true;
     const row = (key, value, need, ok, detail) => ({ key, label: guide[key].label, value, need, ok, detail, basis: guide[key].basis, level: guide[key].level });
     return {
-      site_m2: r1(site), planting_m2: r1(plantA), shrubmass_m2: r1(shrubA), trees: trees.length, treeCredit: credit, evergreen: ever, shrubs,
+      site_m2: r1(site), duty_m2: r1(duty), planting_m2: r1(plantA), shrubmass_m2: r1(shrubA), trees: trees.length, treeCredit: credit, evergreen: ever, shrubs,
       narrowWalks: narrow.map((q) => ({ w: r1(q.w), x: q.x, y: q.y })),
       items: [
         row('landscapeRatio', `${r1(plantA / site * 100)}%`, `${guide.landscapeRatio.value * 100}% 이상`, plantA / site >= guide.landscapeRatio.value, `식재지 ${r1(plantA)}㎡ / 대지 ${r1(site)}㎡${m.boundaryGuessed ? ' (대지 경계 레이어 없음: 도면 범위로 계산)' : ''}`),
-        row('treePerM2', credit > trees.length ? `인정 ${credit}주` : `${trees.length}주`, `${needT}주 이상`, credit >= needT, `식재지 ${r1(plantA)}㎡ × ${guide.treePerM2.value}주 · 실수량 ${trees.length}주${big ? `, 큰 나무 ${big}주를 규격으로 2·4·8주 인정` : ''}${credit < needT ? ` · ${needT - credit}주 부족` : ''}${trees.some((o) => !o.spec) ? ` · 규격 표기 없는 ${trees.filter((o) => !o.spec).length}주는 1주로 셈` : ''}`),
+        row('treePerM2', credit > trees.length ? `인정 ${credit}주` : `${trees.length}주`, `${needT}주 이상`, credit >= needT, `의무 조경면적 ${r1(duty)}㎡ × ${guide.treePerM2.value}주 · 실수량 ${trees.length}주${big ? `, 큰 나무 ${big}주를 규격으로 2·4·8주 인정` : ''}${credit < needT ? ` · ${needT - credit}주 부족` : ''}${trees.some((o) => !o.spec) ? ` · 규격 표기 없는 ${trees.filter((o) => !o.spec).length}주는 1주로 셈` : ''}`),
         row('shrubPerM2', `${shrubs}주`, `${needS}주 이상`, shrubs >= needS, `${labeled ? `도면 수량 표기 ${labeled}곳` : ''}${labeled && labeled < hedges.length ? ' + ' : ''}${labeled < hedges.length ? `관목군 ${r1(hedges.filter((a) => !a.count).reduce((s, a) => s + a.area, 0))}㎡ × ${guide.shrubDensity.value}주/㎡ 추정` : ''} + 개별 관목${shrubs < needS ? ` · ${needS - shrubs}주 부족` : ''}`),
         row('evergreenRatio', trees.length ? `${r1(ever / trees.length * 100)}%` : '—', `${guide.evergreenRatio.value * 100}% 이상`, !trees.length || ever / trees.length >= guide.evergreenRatio.value - 1e-9, `상록 ${ever}주 / 교목 ${trees.length}주`),
         row('walkWidth', minA != null ? `최소 ${r1(minA)}m` : minL != null ? `선 추정 ${r1(minL)}m` : '—', `${guide.walkWidth.value}m 이상`, walkOk, [pav.length && `포장 면 ${pav.length}곳${m.areas.some((a) => a.hatch) ? ' (해치 포함)' : ''}`, lw.pairs.length && `포장 경계선 ${lw.pairs.length}곳은 마주 보는 선 사이 거리로 추정${narrow.length ? ` · ${guide.walkWidth.value}m 미만 ${narrow.length}곳은 경계석·줄눈 선일 수 있어 도면·현장 확인` : ''}`, !pav.length && !lw.pairs.length && '포장이 면·평행선으로 그려지지 않아 계산 불가', cnt('보행 유효폭') && `시설로 좁아진 곳 ${cnt('보행 유효폭')}`].filter(Boolean).join(' · ')),
@@ -1148,12 +1174,12 @@
     const addAct = (type, spots, reason) => (spots.length ? { kind: 'add', type, spots, reason } : null);
     const plantA = ck.planting_m2;
     const have = ck.treeCredit != null ? ck.treeCredit : ck.trees;
-    const needT = Math.ceil(plantA * guide.treePerM2.value - 1e-9) - have;
+    const needT = Math.ceil(ck.duty_m2 * guide.treePerM2.value - 1e-9) - have;
     if (needT > 0) {
       const evShort = (ck.evergreen) / (ck.trees + needT) < guide.evergreenRatio.value;
       const type = evShort ? 'conifer' : 'tree', first = Math.min(needT, 6);
       out.push({ key: 'trees', tag: '기준', title: needT > first ? `교목 인정 수량 ${needT}주 부족 → 우선 빈 자리 ${first}곳에 ${TYPES[type].label}` : `교목 ${needT}주 부족 → 식재지 빈 자리에 ${TYPES[type].label} ${needT}주`,
-        why: `식재지 ${plantA}㎡ × ${guide.treePerM2.value}주 = ${have + needT}주 필요, 현재 인정 ${have}주 (실수량 ${ck.trees}주)${needT > first ? ' · 남은 수량은 큰 규격(수고 4m 이상) 교목으로 바꾸면 1주를 2~8주로 인정받아 줄일 수 있음' : ''}`, act: addAct(type, findSpots(m, type, first, {}, guide), '기준: 교목 수량') });
+        why: `의무 조경면적 ${ck.duty_m2}㎡ × ${guide.treePerM2.value}주 = ${have + needT}주 필요, 현재 인정 ${have}주 (실수량 ${ck.trees}주)${needT > first ? ' · 남은 수량은 큰 규격(수고 4m 이상) 교목으로 바꾸면 1주를 2~8주로 인정받아 줄일 수 있음' : ''}`, act: addAct(type, findSpots(m, type, first, {}, guide), '기준: 교목 수량') });
     }
     const kind = prof.kind || 'apt';
     const fl = (PROFILE.floorBy[kind] || PROFILE.floorBy.apt).opts.find((o) => o[0] === prof.floor);

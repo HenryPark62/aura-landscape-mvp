@@ -17,9 +17,18 @@ def test_cad_engine():
     assert "cad ok 15" in out.stdout
 
 
+@pytest.mark.skipif(NODE is None, reason="node 없음")
+def test_law_rules():
+    """법령 기준(static/law.js): 의무 조경면적·수량·수종·변경 절차, 수량표 수종 짝짓기."""
+    out = subprocess.run([NODE, str(ROOT / "tests" / "law_check.js")], capture_output=True, text=True,
+                         encoding="utf-8", timeout=240, stdin=subprocess.DEVNULL)
+    assert out.returncode == 0, out.stderr[-3000:]
+    assert "law ok 9" in out.stdout
+
+
 def test_main_page_is_drawing_flow():
     html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
-    assert "static/field.js" in html and "static/cad.js" in html
+    assert "static/field.js" in html and "static/cad.js" in html and "static/law.js" in html
     res = (ROOT / "static" / "resident.html").read_text(encoding="utf-8")
     assert 'src="app.js"' in res and 'href="../"' in res
 
