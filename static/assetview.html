@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시설 에셋 견본 · 같은공간</title>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<style>html,body{margin:0;height:100%;background:#eef2ea;font-family:Pretendard,system-ui,sans-serif}#stage{position:fixed;inset:0}</style>
+</head>
+<body>
+<!-- 개발용: 한국 신축 단지 시설 에셋(static/models/kr)을 한 줄씩 세워 봄. ?only=KR-PLY 처럼 ID 앞부분으로 거르기, ?row=4 -->
+<div id="stage"></div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import * as GLB from './glb.js';
+
+const el = document.getElementById('stage'), q = new URLSearchParams(location.search), ROW = +(q.get('row') || 4), only = q.get('only') || '';
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.NeutralToneMapping;
+el.appendChild(renderer.domElement);
+const scene = new THREE.Scene(); scene.background = new THREE.Color(0xe6eef2);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.35;
+scene.add(new THREE.HemisphereLight(0xdcecff, 0x9aa58e, 0.5));
+const sun = new THREE.DirectionalLight(0xfff1dc, 3); sun.position.set(-25, 45, 30); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096);
+Object.assign(sun.shadow.camera, { left: -60, right: 60, top: 60, bottom: -60, near: 1, far: 200 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; scene.add(sun);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(500, 500), new THREE.MeshStandardMaterial({ color: 0xb9c4ac, roughness: 1 })); ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; scene.add(ground);
+const camera = new THREE.PerspectiveCamera(32, 1, 0.2, 800), controls = new OrbitControls(camera, renderer.domElement);
+function label(text) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 72; const g = c.getContext('2d');
+  g.fillStyle = 'rgba(255,255,255,.92)'; g.beginPath(); g.roundRect(4, 4, 504, 64, 12); g.fill(); g.fillStyle = '#18201b'; g.textAlign = 'center'; g.font = '700 32px Pretendard, sans-serif'; g.fillText(text, 256, 47);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false })); s.scale.set(7, 1, 1); return s;
+}
+const cat = (await (await fetch('./models/kr/catalog.json')).json()).filter((a) => a.id.startsWith(only));
+await GLB.preload(cat.map((a) => `kr:${a.key}`));
+const GAP = Math.max(6, ...cat.map((a) => Math.max(a.size_m[0], a.size_m[1]) + 3));
+const person = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 1.25, 4, 10), new THREE.MeshStandardMaterial({ color: 0x48566a }));
+const COLS = Math.min(ROW, cat.length);   // 한 줄에 실제로 놓이는 개수 (적으면 가운데로)
+cat.forEach((a, i) => {
+  const cx = (i % ROW - (COLS - 1) / 2) * GAP, cz = Math.floor(i / ROW) * GAP;
+  const obj = GLB.get(`kr:${a.key}`).obj.clone(true); obj.position.set(cx, 0, cz); obj.rotation.y = -0.5; scene.add(obj);
+  const l = label(`${a.id} ${a.name}`); l.position.set(cx, 0.2, cz + Math.max(a.size_m[1], 2) / 2 + 2.2); l.renderOrder = 5; scene.add(l);
+  const p = person.clone(); p.position.set(cx + a.size_m[0] / 2 + 0.8, 0.85, cz + 1.5); p.castShadow = true; scene.add(p);
+});
+const rows = Math.ceil(cat.length / ROW), mz = (rows - 1) * GAP / 2;
+const span = Math.min(ROW, cat.length) * GAP; controls.target.set(0, 1.2, mz); camera.position.set(span * 0.15, span * 0.45 + rows * 6, mz + span * 0.75 + rows * 8); controls.update();
+function resize() { const w = el.clientWidth, h = el.clientHeight; renderer.setSize(w, h, false); renderer.domElement.style.cssText = 'width:100%;height:100%'; camera.aspect = w / h; camera.updateProjectionMatrix(); }
+resize(); addEventListener('resize', resize);
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene, camera); });
+el.__glbReady = true;
+</script>
+</body>
+</html>

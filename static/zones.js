@@ -1,0 +1,377 @@
+// 구획 계층: 도면 모델 → 격자 → 구획 (포장면·주차구획·차도·보도) → 규칙 배치 (볼라드·보안등)
+//
+// 도면에 그려지지 않은 "뻔한 것"을 규칙으로 채움. 난수 없이 결정론적: 같은 도면이면 항상 같은 결과.
+// 규칙은 세세함보다 말이 안 되는 상황을 피하는 것이 우선:
+//   1. 대지 안에서 건물도 녹지도 아닌 곳은 포장면 (잔디가 아님)
+//   2. 주차면 앞에는 차가 드나드는 통로가 있음
+//   3. 모든 주차 통로는 단지 출입구와 차도로 이어짐 (이어지지 않으면 issues에 기록)
+//   4. 차도 옆에 남는 좁은 띠(1m 이하)는 차도에 붙임
+//   5. 보행로가 차도와 만나는 좁은 길목(2~9m)에는 볼라드, 보행로 가장자리 녹지에는 보안등
+// AI는 쓰지 않음. 출입구 위치처럼 도면에서 알 수 없는 것만 opts(현장 앵커)로 받음.
+
+export const K = { OUT: 0, HARD: 1, BUILDING: 2, PLANTING: 3, STALL: 4, ROAD: 5, VERGE: 6, BED: 7 };
+export const KIND_LABEL = { [K.HARD]: '보도·광장', [K.BUILDING]: '건물', [K.PLANTING]: '녹지', [K.STALL]: '주차구획', [K.ROAD]: '차도', [K.VERGE]: '대지 밖 띠', [K.BED]: '식재 섬' };
+
+// 규칙의 법령 근거와 기준값. ok: 조문 원문으로 확인함(2026-12-08), 아니면 '확인 필요'(표·별표를 직접 읽지 못함)
+export const LAW = {
+  roadWidth: { v: 7, unit: 'm', label: '단지 안 도로 폭 (보도 1.5m 포함)', basis: '주택건설기준 등에 관한 규정 제26조제1항', ok: true },
+  sidewalk: { v: 1.5, unit: 'm', label: '보도 폭', basis: '주택건설기준 등에 관한 규정 제26조제1항', ok: true },
+  curb: { v: 0.1, unit: 'm', label: '보도는 차도보다 10cm 이상 높이거나 화단·짧은 기둥으로 구분', basis: '주택건설기준 등에 관한 규칙 제6조제2항제2호', ok: true },
+  bollardWhere: { label: '짧은 기둥: 건축물 출입구 앞·단지 출입구 부근 보도와 차도 경계 등', basis: '주택건설기준 등에 관한 규칙 제6조제3항제4호', ok: true },
+  bollardGap: { v: 1.5, unit: 'm', label: '말뚝 간격 1.5m 안팎, 높이 80~100cm', basis: '교통약자의 이동편의 증진법 시행규칙 별표 1', ok: false },
+  lampGap: { v: 50, unit: 'm', label: '보안등 간격 (어린이놀이터와 도로에 설치)', basis: '주택건설기준 등에 관한 규정 제33조제1항', ok: true },
+  playSetback: { v: 3, unit: 'm', label: '어린이놀이터: 단지 안 도로·주차장에서 이격', basis: '주택건설기준 등에 관한 규정 제55조의2제7항', ok: true },
+  aisle: { v: 6, unit: 'm', label: '직각주차 차로 너비', basis: '주차장법 시행규칙 제6조제1항제3호', ok: false },
+  stall: { v: [2.5, 5.0], unit: 'm', label: '주차단위구획 일반형 (2019년 3월 전 승인 단지는 2.3×5.0)', basis: '주차장법 시행규칙 제3조제1항', ok: false },
+  gateWidth: { v: 5.5, unit: 'm', label: '주차장 출입구 너비 (50대 이상, 또는 출구·입구 분리)', basis: '주차장법 시행규칙 제6조제1항제4호', ok: true },
+  ramp: { v: { width2: 6.5, inner: 6, slopeCurve: 14, slopeStraight: 17, height: 2.3 }, label: '지하주차장 경사로: 곡선 2차로 폭 6.5m·내변반경 6m·경사 14%(직선 17%)·높이 2.3m', basis: '주차장법 시행규칙 제6조제1항제5호', ok: true },
+  fireZone: { v: [6, 12], unit: 'm', label: '소방자동차 전용구역: 100세대 이상 아파트, 동마다 전면 또는 후면 1곳 이상 (크기 6×12m)', basis: '소방기본법 시행령 제7조의12·제7조의13, 별표 2의5', ok: false },
+  speedHump: { label: '지하주차장 출입구 등 과속방지턱 (높이 7.5~10cm, 너비 1m 이상)', basis: '주택건설기준 등에 관한 규칙 제6조제3항제2호', ok: true },
+};
+
+const ENTRY_TEXT = /필로티|차량\s*출입|주\s*출입|정문|진입로/;
+
+// 작은 이진 힙 (다익스트라)
+class Heap {
+  constructor() { this.k = []; this.v = []; }
+  get size() { return this.k.length; }
+  push(key, val) {
+    const k = this.k, v = this.v; let i = k.length; k.push(key); v.push(val);
+    while (i > 0) { const p = (i - 1) >> 1; if (k[p] <= key) break; k[i] = k[p]; v[i] = v[p]; i = p; }
+    k[i] = key; v[i] = val;
+  }
+  pop() {
+    const k = this.k, v = this.v, top = v[0], lk = k.pop(), lv = v.pop(), n = k.length;
+    if (n) {
+      let i = 0;
+      for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && k[c + 1] < k[c]) c += 1; if (k[c] >= lk) break; k[i] = k[c]; v[i] = v[c]; i = c; }
+      k[i] = lk; v[i] = lv;
+    }
+    return top;
+  }
+}
+
+export function build(model, opts = {}) {
+  // 대지 밖 띠: 경계에서 VERGE m 바깥까지 (방음벽·담장·도로변 보도처럼 경계 바깥에 서는 것을 보여 주려고). 구획 규칙은 대지 안에서만
+  const VERGE = opts.verge ?? 5, cell = opts.cell || 0.5, pad = VERGE + 2;
+  const [ex0, ey0, ex1, ey1] = model.ext;
+  const x0 = ex0 - pad, y0 = ey0 - pad, nx = Math.ceil((ex1 - ex0 + 2 * pad) / cell), ny = Math.ceil((ey1 - ey0 + 2 * pad) / cell), N = nx * ny;
+  const cls = new Uint8Array(N);
+  const ix = (x) => Math.floor((x - x0) / cell), iy = (y) => Math.floor((y - y0) / cell);
+  const cx = (i) => x0 + (i + 0.5) * cell, cy = (j) => y0 + (j + 0.5) * cell;
+  const inGrid = (i, j) => i >= 0 && j >= 0 && i < nx && j < ny;
+
+  // 다각형 칠하기 (칸 중심 기준 주사선). test(이전 값)이 참인 칸만
+  const fill = (pts, v, test) => {
+    if (!pts || pts.length < 3) return;
+    let lo = Infinity, hi = -Infinity; for (const p of pts) { if (p[1] < lo) lo = p[1]; if (p[1] > hi) hi = p[1]; }
+    for (let j = Math.max(0, iy(lo)); j <= Math.min(ny - 1, iy(hi)); j++) {
+      const y = cy(j), xs = [];
+      for (let a = 0, b = pts.length - 1; a < pts.length; b = a++) {
+        const [xa, ya] = pts[a], [xb, yb] = pts[b];
+        if ((ya > y) !== (yb > y)) xs.push(xa + (y - ya) * (xb - xa) / (yb - ya));
+      }
+      xs.sort((p, q) => p - q);
+      for (let q = 0; q + 1 < xs.length; q += 2) {
+        for (let i = Math.max(0, Math.ceil((xs[q] - x0) / cell - 0.5)); i <= Math.min(nx - 1, Math.floor((xs[q + 1] - x0) / cell - 0.5)); i++) {
+          const id = j * nx + i; if (!test || test(cls[id], id)) cls[id] = v;
+        }
+      }
+    }
+  };
+  fill(model.boundary, K.HARD);
+  if (VERGE > 0) {   // 대지 칸에서 거리 VERGE m 이내의 바깥 칸 (두 번 훑는 거리 변환)
+    const dv = new Float32Array(N).fill(1e6); for (let id = 0; id < N; id++) if (cls[id]) dv[id] = 0;
+    const a1 = cell, a2 = cell * Math.SQRT2;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const id = j * nx + i; let d = dv[id];
+      if (i > 0) d = Math.min(d, dv[id - 1] + a1); if (j > 0) { d = Math.min(d, dv[id - nx] + a1); if (i > 0) d = Math.min(d, dv[id - nx - 1] + a2); if (i < nx - 1) d = Math.min(d, dv[id - nx + 1] + a2); } dv[id] = d; }
+    for (let j = ny - 1; j >= 0; j--) for (let i = nx - 1; i >= 0; i--) { const id = j * nx + i; let d = dv[id];
+      if (i < nx - 1) d = Math.min(d, dv[id + 1] + a1); if (j < ny - 1) { d = Math.min(d, dv[id + nx] + a1); if (i < nx - 1) d = Math.min(d, dv[id + nx + 1] + a2); if (i > 0) d = Math.min(d, dv[id + nx - 1] + a2); } dv[id] = d; }
+    for (let id = 0; id < N; id++) if (!cls[id] && dv[id] <= VERGE) cls[id] = K.VERGE;
+  }
+  for (const a of model.areas) if (a.cls === 'planting' || a.cls === 'shrubmass') fill(a.pts, K.PLANTING, (c) => c === K.HARD);
+  // 식재 섬: 면이 아니라 외곽선만 그린 지피·화단(닫힌 선, 1~400㎡). 차도·전용구역이 지나가지 않게 (조경면적 판정에는 안 섞음: law.js는 도면 면만 씀)
+  const convexHull = (pts) => {   // 단조 사슬
+    const P2 = pts.map((p) => [p[0], p[1]]).sort((p, q) => p[0] - q[0] || p[1] - q[1]), cr = (o, a3, b3) => (a3[0] - o[0]) * (b3[1] - o[1]) - (a3[1] - o[1]) * (b3[0] - o[0]);
+    const lo = [], hi = [];
+    for (const p of P2) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+    for (const p of P2.slice().reverse()) { while (hi.length >= 2 && cr(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
+    return lo.slice(0, -1).concat(hi.slice(0, -1));
+  };
+  const BED_LAYER = opts.bedLayer || /지피|화단|초화|FLOWER|GROUND.?COVER/i;
+  const shut = (pts) => pts.length >= 4 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.3;
+  const pArea = (pts) => { let t = 0; for (let a2 = 0, b2 = pts.length - 1; a2 < pts.length; b2 = a2++) t += pts[b2][0] * pts[a2][1] - pts[a2][0] * pts[b2][1]; return Math.abs(t) / 2; };
+  for (const l of model.lines || []) if (l.pts && BED_LAYER.test(String(l.layer || '').replace(/^.*\$0\$/, '')) && (l.closed || shut(l.pts))) { const hull = convexHull(l.pts), ar = pArea(hull); if (ar >= 1 && ar <= 400) fill(hull, K.BED, (c) => c === K.HARD); }   // 외곽선이 안팎 두 줄로 이어진 경우가 있어 볼록 껍질로
+  for (const a of model.areas) if (a.cls === 'building') fill(a.pts, K.BUILDING, (c) => c !== K.OUT);
+  // 현장 앵커 (opts.anchors, 도면에서 알 수 없는 것): entrances 차량 출입구, passages 필로티 통로(건물 아래를 지나는 길), objects 시설, barriers 방음벽 선
+  const anchors = opts.anchors || {};
+  // 통로 (건물·녹지를 포장면으로). road: true면 차도로 확정 (필로티 아래 차도처럼 현장에서 확인한 차로)
+  const forced = new Uint8Array(N);   // 앵커가 바꾼 칸 (도면 녹지·건물 위): 3D에서 도면 녹지 판보다 위에 그림
+  for (const pg of anchors.passages || []) fill(pg.pts || pg, pg.road ? K.ROAD : K.HARD, (c, id) => { const ok = c === K.BUILDING || c === K.PLANTING || (pg.road && c === K.HARD); if (ok && c === K.PLANTING) forced[id] = 1; return ok; });
+  // 앵커 islands: 현장 화단·섬 (원 { c: [x, y], r } 또는 다각형). 차도·전용구역이 지나가지 않게 식재 섬으로
+  for (const isl of anchors.islands || []) {
+    const pts = isl.c ? Array.from({ length: 24 }, (_, i) => [isl.c[0] + Math.cos(i / 24 * 2 * Math.PI) * isl.r, isl.c[1] + Math.sin(i / 24 * 2 * Math.PI) * isl.r]) : (isl.pts || isl);
+    fill(pts, K.BED, (c) => c === K.HARD || c === K.ROAD);
+  }
+  const stalls = model.stalls || [];
+  for (const s of stalls) fill(s.pts, K.STALL, (c) => c === K.HARD);
+  const planted = model.areas.some((a) => a.cls === 'planting');   // 녹지 면이 없는 도면은 포장면을 추정하지 않음
+  const walk = (c) => c === K.HARD || c === K.STALL || c === K.ROAD;
+
+  // 여유 폭: 가장 가까운 건물·녹지까지 거리 (m). 대지 밖은 장애물로 보지 않음 (출입구에서 폭이 0이 되지 않게)
+  const clear = new Float32Array(N).fill(1e6);
+  for (let id = 0; id < N; id++) if (cls[id] === K.BUILDING || cls[id] === K.PLANTING || cls[id] === K.BED) clear[id] = 0;
+  const D1 = cell, D2 = cell * Math.SQRT2;
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const id = j * nx + i; let d = clear[id];
+    if (i > 0) d = Math.min(d, clear[id - 1] + D1);
+    if (j > 0) { d = Math.min(d, clear[id - nx] + D1); if (i > 0) d = Math.min(d, clear[id - nx - 1] + D2); if (i < nx - 1) d = Math.min(d, clear[id - nx + 1] + D2); }
+    clear[id] = d;
+  }
+  for (let j = ny - 1; j >= 0; j--) for (let i = nx - 1; i >= 0; i--) {
+    const id = j * nx + i; let d = clear[id];
+    if (i < nx - 1) d = Math.min(d, clear[id + 1] + D1);
+    if (j < ny - 1) { d = Math.min(d, clear[id + nx] + D1); if (i < nx - 1) d = Math.min(d, clear[id + nx + 1] + D2); if (i > 0) d = Math.min(d, clear[id + nx - 1] + D2); }
+    clear[id] = d;
+  }
+
+  const issues = [], routes = [], props = [], entrances = [], checks = [];
+  let fireReach = null, routeCells = null, lane = null;   // lane: 차로 중심선에서 거리 (전용구역이 차가 다니는 길을 막지 않게)
+  if (planted && stalls.length) {
+    // 규칙 2: 주차면 앞 통로. 주차면의 두 짧은 변 중 포장면이 열려 있는 쪽으로 6m
+    const AISLE = opts.aisle || 6;
+    for (const s of stalls) {
+      const p = s.pts, l01 = Math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1]), l12 = Math.hypot(p[2][0] - p[1][0], p[2][1] - p[1][1]);
+      const ends = l01 <= l12 ? [[p[0], p[1]], [p[2], p[3]]] : [[p[1], p[2]], [p[3], p[0]]];
+      const mid = [(p[0][0] + p[2][0]) / 2, (p[0][1] + p[2][1]) / 2];
+      const scored = ends.map(([a, b]) => {
+        const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], L = Math.hypot(m[0] - mid[0], m[1] - mid[1]) || 1, u = [(m[0] - mid[0]) / L, (m[1] - mid[1]) / L];
+        let sc = 0;
+        for (let t = 0.75; t <= AISLE; t += 0.75) { const i = ix(m[0] + u[0] * t), j = iy(m[1] + u[1] * t); if (!inGrid(i, j) || cls[j * nx + i] !== K.HARD && cls[j * nx + i] !== K.ROAD) break; sc += 1; }
+        return { a, b, u, sc };
+      });
+      const best = Math.max(scored[0].sc, scored[1].sc);
+      if (best < 3) { s.blocked = true; continue; }   // 앞이 2m도 안 열림
+      for (const e of scored) if (e.sc === best) fill([e.a, e.b, [e.b[0] + e.u[0] * AISLE, e.b[1] + e.u[1] * AISLE], [e.a[0] + e.u[0] * AISLE, e.a[1] + e.u[1] * AISLE]], K.ROAD, (c) => c === K.HARD);
+    }
+    const nBlocked = stalls.filter((s) => s.blocked).length;
+    if (nBlocked) issues.push({ rule: 'stall-front', n: nBlocked, msg: `앞 통로가 막힌 주차면 ${nBlocked}칸` });
+
+    // 통로 덩어리 (이어진 ROAD 칸)
+    const comp = new Int32Array(N).fill(-1), comps = [];
+    for (let id = 0; id < N; id++) {
+      if (cls[id] !== K.ROAD || comp[id] >= 0) continue;
+      const c = comps.length, q = [id], cells = []; comp[id] = c;
+      while (q.length) {
+        const u = q.pop(); cells.push(u); const ui = u % nx, uj = (u - ui) / nx;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+          const vi = ui + di, vj = uj + dj; if (!inGrid(vi, vj)) continue; const v = vj * nx + vi;
+          if (comp[v] < 0 && (cls[v] === K.ROAD || cls[v] === K.STALL)) { comp[v] = c; q.push(v); }
+        }
+      }
+      comps.push(cells);
+    }
+
+    // 다익스트라: 포장면 위, 폭이 넓은 가운데를 좋아하고 이미 차도인 칸은 싸게
+    const MINC = opts.minClear || 1.4;
+    const dijkstra = (sources) => {
+      const dist = new Float64Array(N).fill(Infinity), par = new Int32Array(N).fill(-1), h = new Heap();
+      for (const s of sources) { dist[s] = 0; h.push(0, s); }
+      while (h.size) {
+        const u = h.pop(), du = dist[u], ui = u % nx, uj = (u - ui) / nx;
+        for (const [di, dj, w] of [[1, 0, D1], [-1, 0, D1], [0, 1, D1], [0, -1, D1], [1, 1, D2], [1, -1, D2], [-1, 1, D2], [-1, -1, D2]]) {
+          const vi = ui + di, vj = uj + dj; if (!inGrid(vi, vj)) continue; const v = vj * nx + vi, c = cls[v];
+          if (!walk(c) || (c === K.HARD && clear[v] < MINC)) continue;
+          const nd = du + w * (c === K.ROAD ? 0.35 : c === K.STALL ? 3 : 1 + 4 / Math.max(clear[v], 0.5));
+          if (nd < dist[v]) { dist[v] = nd; par[v] = u; h.push(nd, v); }
+        }
+      }
+      return { dist, par };
+    };
+    const edgeCell = (id) => { const i = id % nx, j = (id - i) / nx; return i === 0 || j === 0 || i === nx - 1 || j === ny - 1 || out(cls[id - 1]) || out(cls[id + 1]) || out(cls[id - nx]) || out(cls[id + nx]); };
+    function out(c) { return c === K.OUT || c === K.VERGE; }
+    const snap = (x, y, maxR = 40) => {   // 가장 가까운 넓은 포장 칸
+      let best = -1, bd = maxR * maxR; const ci = ix(x), cj = iy(y), R = Math.ceil(maxR / cell);
+      for (let j = Math.max(0, cj - R); j <= Math.min(ny - 1, cj + R); j++) for (let i = Math.max(0, ci - R); i <= Math.min(nx - 1, ci + R); i++) {
+        const id = j * nx + i; if (!walk(cls[id]) || clear[id] < 2.5) continue;
+        const d = (cx(i) - x) ** 2 + (cy(j) - y) ** 2; if (d < bd) { bd = d; best = id; }
+      }
+      return best;
+    };
+    // 규칙 3: 출입구. 현장 앵커(opts.entrances) → 도면 글자(필로티·정문 등) → 없으면 통로에서 가장 가까운 대지 가장자리
+    let srcs = (opts.entrances || anchors.entrances || []).map((e) => snap(e.x, e.y)).filter((v) => v >= 0), how = 'anchor';
+    if (!srcs.length) { srcs = (model.texts || []).filter((t) => !t.leader && ENTRY_TEXT.test(String(t.s || ''))).map((t) => snap(t.x, t.y)).filter((v) => v >= 0); how = 'text'; }
+    const fromAisle = dijkstra(comps.flat());
+    const toEdge = (from) => {   // 대지 가장자리까지 가장 싼 칸
+      let best = -1, bd = Infinity;
+      for (let id = 0; id < N; id++) if (walk(cls[id]) && clear[id] >= 2.5 && edgeCell(id) && from.dist[id] < bd) { bd = from.dist[id]; best = id; }
+      return best;
+    };
+    if (!srcs.length) { const e = toEdge(fromAisle); if (e >= 0) srcs = [e]; how = 'auto'; }
+    if (!srcs.length) issues.push({ rule: 'no-entrance', msg: '차량 출입구를 찾지 못함: 주차 통로가 대지 가장자리와 이어지지 않음' });
+    else {
+      const tree = dijkstra(srcs), pathCells = new Set();
+      const trace = (from, par) => { const line = []; for (let u = from; u >= 0; u = par[u]) { pathCells.add(u); line.push(u); } return line; };
+      let lost = 0;
+      comps.forEach((cells) => {
+        let best = -1, bd = Infinity; for (const c of cells) if (tree.dist[c] < bd) { bd = tree.dist[c]; best = c; }
+        if (best < 0) { lost += cells.filter((c) => cls[c] === K.STALL).length; return; }
+        routes.push(trace(best, tree.par));
+      });
+      // 앵커 시설의 차량 진입점(entry: 지하주차장 경사로 입구 등)까지 차도를 이음
+      for (const o of anchors.objects || []) {
+        if (!o.entry) continue;
+        const e = snap(o.entry[0], o.entry[1], 4);   // 진입점은 입구 바로 앞: 4m 안에 포장면이 없으면 passages로 포장해야 함
+        if (e < 0 || tree.dist[e] === Infinity) { issues.push({ rule: 'entry-unreachable', msg: `${o.label || o.type} 입구까지 차도를 잇지 못함` }); continue; }
+        routes.push(trace(e, tree.par));
+      }
+      if (lost) issues.push({ rule: 'stall-unreachable', n: lost, msg: `출입구와 차도로 이어지지 않는 주차면 ${Math.round(lost * cell * cell / 11.5)}칸` });
+      // 글자·앵커로 잡은 출입구가 대지 안쪽이면 가장자리까지 잇기
+      if (how !== 'auto') { const out = dijkstra(srcs), e = toEdge(out); if (e >= 0 && out.dist[e] > 0) routes.push(trace(e, out.par)); }
+      for (const s of srcs) entrances.push({ x: cx(s % nx), y: cy((s - (s % nx)) / nx), how });
+      routeCells = [...pathCells];
+      lane = new Float32Array(N).fill(Infinity); { const q = [...pathCells]; for (const c of q) lane[c] = 0;
+        for (let h2 = 0; h2 < q.length; h2++) { const u = q[h2], ui = u % nx, uj = (u - ui) / nx;
+          for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const vi = ui + di, vj = uj + dj; if (!inGrid(vi, vj)) continue; const v = vj * nx + vi; if (lane[v] === Infinity && lane[u] + cell <= 4) { lane[v] = lane[u] + cell; q.push(v); } } } }
+      // 소방차가 들어갈 수 있는 곳: 출입구에서 폭 4m 이상으로 이어진 포장면
+      const mc = MINC; fireReach = (() => { const d = new Float64Array(N).fill(Infinity), q = srcs.slice(); for (const c of q) d[c] = 0;
+        for (let h = 0; h < q.length; h++) { const u = q[h], ui = u % nx, uj = (u - ui) / nx;
+          for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const vi = ui + di, vj = uj + dj; if (!inGrid(vi, vj)) continue; const v = vj * nx + vi; if (d[v] === Infinity && walk(cls[v]) && clear[v] >= Math.max(mc, 2)) { d[v] = d[u] + 1; q.push(v); } } }
+        return d; })();
+      // 경로를 차도 폭(기본 6m)으로 넓힘
+      const HW = (opts.roadWidth || 6) / 2, bd = new Float64Array(N).fill(Infinity), q = [...pathCells];
+      for (const c of q) bd[c] = 0;
+      for (let h = 0; h < q.length; h++) {
+        const u = q[h], ui = u % nx, uj = (u - ui) / nx;
+        for (const [di, dj, w] of [[1, 0, D1], [-1, 0, D1], [0, 1, D1], [0, -1, D1], [1, 1, D2], [1, -1, D2], [-1, 1, D2], [-1, -1, D2]]) {
+          const vi = ui + di, vj = uj + dj; if (!inGrid(vi, vj)) continue; const v = vj * nx + vi;
+          if (!walk(cls[v]) || bd[u] + w > HW || bd[u] + w >= bd[v]) continue;
+          bd[v] = bd[u] + w; q.push(v);
+        }
+      }
+      for (let id = 0; id < N; id++) if (bd[id] <= HW && cls[id] === K.HARD) cls[id] = K.ROAD;
+    }
+    // 규칙 4: 차도 옆에 남은 좁은 띠(여유 1m 이하)는 차도에 붙임
+    for (let pass = 0; pass < 3; pass++) {
+      const add = [];
+      for (let id = nx; id < N - nx; id++) if (cls[id] === K.HARD && clear[id] <= 1.0 && (cls[id - 1] === K.ROAD || cls[id + 1] === K.ROAD || cls[id - nx] === K.ROAD || cls[id + nx] === K.ROAD)) add.push(id);
+      for (const id of add) cls[id] = K.ROAD;
+    }
+
+    // 규칙 5a: 보행로가 차도와 만나는 좁은 길목(2~9m)에 볼라드 1.5m 간격
+    const front = new Uint8Array(N), seen = new Uint8Array(N);
+    for (let id = nx; id < N - nx; id++) if (cls[id] === K.HARD && (cls[id - 1] === K.ROAD || cls[id + 1] === K.ROAD || cls[id - nx] === K.ROAD || cls[id + nx] === K.ROAD)) front[id] = 1;
+    for (let id = 0; id < N; id++) {
+      if (!front[id] || seen[id]) continue;
+      const q = [id], g = []; seen[id] = 1;
+      while (q.length) {
+        const u = q.pop(); g.push(u); const ui = u % nx, uj = (u - ui) / nx;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]]) { const vi = ui + di, vj = uj + dj; if (!inGrid(vi, vj)) continue; const v = vj * nx + vi; if (front[v] && !seen[v]) { seen[v] = 1; q.push(v); } }
+      }
+      const P = g.map((u) => [cx(u % nx), cy((u - (u % nx)) / nx)]);
+      // 길목의 두 끝: 서로 가장 먼 두 칸
+      let a = P[0], b = P[0], far = 0;
+      for (const p of P) { const d = Math.hypot(p[0] - P[0][0], p[1] - P[0][1]); if (d > far) { far = d; a = p; } }
+      far = 0; for (const p of P) { const d = Math.hypot(p[0] - a[0], p[1] - a[1]); if (d > far) { far = d; b = p; } }
+      if (far < 2 || far > 9) continue;                                // 너무 좁거나(틈) 길면(차도 옆 보도) 볼라드 없음
+      if (g.length * cell > far * 1.8) continue;                        // 굽은 경계는 길목이 아님
+      const n = Math.max(2, Math.round(far / 1.5) + 1);
+      for (let k2 = 0; k2 < n; k2++) { const t = n === 1 ? 0.5 : k2 / (n - 1); props.push({ type: 'bollard', x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, rule: 'mouth' }); }
+    }
+  }
+
+  // 규칙 6: 소방자동차 전용구역 (6×12m). 동마다 한 곳: 건물에서 2~10m, 주차면·녹지와 겹치지 않고, 소방차가 닿는 포장면
+  const polyArea = (pts) => { let t = 0; for (let a = 0, b = pts.length - 1; a < pts.length; b = a++) t += pts[b][0] * pts[a][1] - pts[a][0] * pts[b][1]; return Math.abs(t) / 2; };
+  const buildings = model.areas.filter((a) => a.cls === 'building').map((a) => ({ ...a, area: a.area || polyArea(a.pts) }));
+  const haveFire = (model.objects || []).filter((o) => o.type === 'firezone' && !o.deleted).length;
+  if (planted && !haveFire) {
+    const [FW, FD] = LAW.fireZone.v, placed = [];
+    const dSeg = (px, py, a, b) => { const vx = b[0] - a[0], vy = b[1] - a[1], L = vx * vx + vy * vy || 1, t = Math.max(0, Math.min(1, ((px - a[0]) * vx + (py - a[1]) * vy) / L)); return Math.hypot(px - a[0] - vx * t, py - a[1] - vy * t); };
+    const dPoly = (px, py, pts) => { let d = Infinity; for (let a = 0, b = pts.length - 1; a < pts.length; b = a++) d = Math.min(d, dSeg(px, py, pts[a], pts[b])); return d; };
+    for (const bd of buildings) {
+      if ((bd.area || 0) < 150) continue;   // 경비실·부속동 제외
+      const bb = bd.bb || [Math.min(...bd.pts.map((q) => q[0])), Math.min(...bd.pts.map((q) => q[1])), Math.max(...bd.pts.map((q) => q[0])), Math.max(...bd.pts.map((q) => q[1]))];
+      let best = null;
+      for (let y = bb[1] - 14; y <= bb[3] + 14; y += 1) for (let x = bb[0] - 14; x <= bb[2] + 14; x += 1) {
+        const i = ix(x), j = iy(y); if (!inGrid(i, j)) continue; const id = j * nx + i;
+        if ((cls[id] !== K.HARD && cls[id] !== K.ROAD) || clear[id] < FW / 2) continue;
+        if (fireReach && fireReach[id] === Infinity) continue;
+        const db = dPoly(x, y, bd.pts); if (db < FW / 2 + 2 || db > FW / 2 + 10) continue;
+        if (placed.some((q) => Math.hypot(q.x - x, q.y - y) < FD + 2)) continue;
+        for (const rot of [0, 90, 45, 135]) {
+          const a = rot * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a); let ok = true;
+          for (let u = -FD / 2; u <= FD / 2 && ok; u += 1) for (let v = -FW / 2; v <= FW / 2; v += 1) {
+            const qi = ix(x + u * ca - v * sa), qj = iy(y + u * sa + v * ca), c = inGrid(qi, qj) ? cls[qj * nx + qi] : K.OUT;
+            if (c !== K.HARD && c !== K.ROAD) { ok = false; break; }
+            if (lane && lane[qj * nx + qi] <= 3) { ok = false; break; }   // 차로(중심선 3m 안)를 막지 않음
+          }
+          if (!ok) continue;
+          const score = Math.abs(db - (FW / 2 + 4)) + (cls[id] === K.ROAD ? 0 : 1.5);   // 건물에서 4m쯤, 차도 위를 조금 선호
+          if (!best || score < best.score - 1e-9) best = { x, y, rot, score };
+          break;
+        }
+      }
+      if (best) { placed.push(best); props.push({ type: 'firezone', x: best.x, y: best.y, rot: best.rot + 90, w: FW, d: FD, rule: 'fire-per-building', for: bd.name || null }); }
+    }
+    const nb = buildings.filter((b) => (b.area || 0) >= 150).length;
+    if (placed.length < nb) issues.push({ rule: 'fire-zone', n: nb - placed.length, msg: `소방차 전용구역(6×12m)을 놓을 자리가 없는 동 ${nb - placed.length}곳` });
+  }
+  // 현장 앵커 시설: 그대로 놓음. 방음벽은 선을 따라 10m 모듈
+  for (const o of anchors.objects || []) props.push({ type: o.type, x: o.x, y: o.y, rot: o.rot || 0, mirror: !!o.mirror, rule: 'anchor', label: o.label || null });   // mirror: 좌우 반전 (곡선 경사로가 굽는 방향 등)
+  for (const line of anchors.barriers || []) {
+    for (let q = 0; q + 1 < line.length; q++) {
+      const a = line[q], b = line[q + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(L / 10)), rot = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+      for (let m = 0; m < n; m++) { const t = (m + 0.5) / n; props.push({ type: 'barrier', x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t, rot, scale: L / n / 10, rule: 'anchor' }); }
+    }
+  }
+
+  // 규칙 5b: 보안등. 포장면과 맞닿은 녹지 가장자리(0.75m 안쪽)에 20m 간격, 건물에서 3m 이상
+  if (planted && !(model.objects || []).some((o) => o.type === 'lamp' && !o.deleted)) {
+    const GAP = opts.lampGap || 20, B = GAP, bucket = new Map(), key = (x, y) => `${Math.floor(x / B)},${Math.floor(y / B)}`;
+    const near = (x, y) => { const bx = Math.floor(x / B), by = Math.floor(y / B); for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (const p of bucket.get(`${bx + dx},${by + dy}`) || []) if (Math.hypot(p[0] - x, p[1] - y) < GAP) return true; return false; };
+    for (let j = 2; j < ny - 2; j++) for (let i = 2; i < nx - 2; i++) {
+      const id = j * nx + i; if (cls[id] !== K.PLANTING) continue;
+      // 두 칸 건너에 포장면이 있고(가장자리에서 한 칸 안쪽), 바로 옆은 아직 녹지
+      const side = [[2, 0], [-2, 0], [0, 2], [0, -2]].find(([di, dj]) => walk(cls[(j + dj) * nx + i + di]) && cls[(j + dj / 2) * nx + i + di / 2] === K.PLANTING);
+      if (!side) continue;
+      const x = cx(i), y = cy(j);
+      let bldg = false; for (let dj = -6; dj <= 6 && !bldg; dj += 2) for (let di = -6; di <= 6; di += 2) if (inGrid(i + di, j + dj) && cls[(j + dj) * nx + i + di] === K.BUILDING) { bldg = true; break; }
+      if (bldg || near(x, y)) continue;
+      const k2 = key(x, y); if (!bucket.has(k2)) bucket.set(k2, []); bucket.get(k2).push([x, y]);
+      props.push({ type: 'lamp', x, y, rot: Math.atan2(-side[1], side[0]) * 180 / Math.PI, rule: 'path-edge' });
+    }
+  }
+
+  // 법령 점검 (구획 기준). ok: true 충족, false 미달, null 해당 없음·판단 불가
+  if (routeCells && routeCells.length) {
+    const wide = routeCells.filter((c) => clear[c] >= LAW.roadWidth.v / 2).length;
+    checks.push({ id: 'road-width', label: LAW.roadWidth.label, ok: wide / routeCells.length >= 0.9, value: `차도 경로의 ${Math.round(wide / routeCells.length * 100)}%가 폭 7m 이상`, basis: LAW.roadWidth.basis });
+  }
+  const lampN = props.filter((q) => q.type === 'lamp').length + (model.objects || []).filter((o) => o.type === 'lamp' && !o.deleted).length;
+  if (planted) checks.push({ id: 'lamp-gap', label: LAW.lampGap.label, ok: lampN > 0, value: `보안등 ${lampN}개 (규칙 배치 간격 ${opts.lampGap || 20}m ≤ ${LAW.lampGap.v}m)`, basis: LAW.lampGap.basis });
+  const plays = (model.objects || []).filter((o) => o.type === 'play' && !o.deleted);
+  if (plays.length && planted) {
+    let bad = 0;
+    for (const o of plays) {
+      const R = Math.min(o.w || 2, o.d || 2) / 2 + LAW.playSetback.v, r = Math.ceil(R / cell), ci = ix(o.x), cj = iy(o.y); let hit = false;
+      for (let dj = -r; dj <= r && !hit; dj++) for (let di = -r; di <= r; di++) { const i = ci + di, j = cj + dj; if (!inGrid(i, j)) continue; const c = cls[j * nx + i]; if ((c === K.ROAD || c === K.STALL) && Math.hypot(di, dj) * cell <= R) { hit = true; break; } }
+      if (hit) bad += 1;
+    }
+    checks.push({ id: 'play-setback', label: LAW.playSetback.label, ok: bad === 0, value: bad ? `차도·주차장에서 3m 안에 있는 놀이시설 ${bad}개` : `놀이시설 ${plays.length}개 모두 3m 이상`, basis: LAW.playSetback.basis });
+  }
+  if (stalls.length) {
+    const w = Math.min(...stalls.map((q) => q.w || 0));
+    checks.push({ id: 'stall-size', label: LAW.stall.label, ok: w >= LAW.stall.v[0] - 0.01 ? true : null, value: `주차면 ${stalls.length}칸, 너비 ${w}m`, basis: LAW.stall.basis, note: w < LAW.stall.v[0] ? '2019년 3월 전 기준(2.3m)으로 그려진 도면' : null });
+  }
+  const fz = props.filter((q) => q.type === 'firezone').length + haveFire, nbig = buildings.filter((b) => (b.area || 0) >= 150).length;
+  if (planted && nbig) checks.push({ id: 'fire-zone', label: LAW.fireZone.label, ok: fz >= nbig, value: `동 ${nbig}곳 / 전용구역 ${fz}곳${haveFire ? '' : ' (규칙 배치)'}`, basis: LAW.fireZone.basis });
+
+  const area = {}; for (let id = 0; id < N; id++) if (cls[id]) area[cls[id]] = (area[cls[id]] || 0) + cell * cell;
+  const line = (cells) => cells.filter((_, q) => q % 4 === 0 || q === cells.length - 1).map((u) => [cx(u % nx), cy((u - (u % nx)) / nx)]);
+  return {
+    grid: { x0, y0, nx, ny, cell }, cls, planted, stalls, entrances, issues, props, checks,
+    routes: routes.map(line),   // 차도 중심선 (도면 좌표 m)
+    area: Object.fromEntries(Object.entries(area).map(([k, v]) => [KIND_LABEL[k] || k, Math.round(v)])),
+    mask: (kind, onlyForced = false) => { const m = new Uint8Array(N); for (let id = 0; id < N; id++) if (cls[id] === kind && (!onlyForced || forced[id])) m[id] = 1; return m; },
+  };
+}

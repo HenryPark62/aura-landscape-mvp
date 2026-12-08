@@ -42,6 +42,7 @@
   }
 
   // 도면 상태: 여러 장이면 외부참조(배경도)를 같은 좌표에 합침
+  let ANCHORS = null;
   let DOC = null, DOCS = [], FILES = [], MODEL = null, CUR = null, CONF = [], CK = null, ADV = [], viewer = null, view3d = null, msg = null, busyMsg = null;
   function openSet(files, title) {
     const r = C.loadSet(files.map((f) => ({ name: f.name, input: f.input, enc: f.enc })), { layerMap: S.layerMap });
@@ -81,6 +82,7 @@
   const badCount = () => LAW.counts.bad + spacing().filter((i) => i.ok === false).length;
   const advice = () => (ADV = ADV || C.advise(CUR, S.profile, GUIDE));
   async function boot() {
+    try { ANCHORS = (await IDB.get('anchors')) || null; } catch { ANCHORS = null; }   // 현장 앵커도 도면처럼 이 브라우저에 남김
     try {
       if (S.files && S.files.length) {
         const saved = await IDB.get('files');
@@ -114,7 +116,7 @@
           <h1>조경 도면을 올리면<br>3D로 세워 보고, 고친 내용은 도면으로 돌아감</h1>
           <ol class="f-flow"><li><b>1</b>DWG·DXF 도면 올리기</li><li><b>2</b>3D에서 보고 고치기</li><li><b>3</b>수정 도면·준공도면 받기</li></ol>
           <div class="f-drop" id="drop">
-            <input type="file" id="file" accept=".dxf,.dwg" multiple hidden>
+            <input type="file" id="file" accept=".dxf,.dwg,.json" multiple hidden>
             <p><b>DWG·DXF 파일을 여기에 끌어 놓기</b><br><span class="muted small">배경도와 식재·시설 도면을 한 번에 여러 장 · 외부참조로 묶인 도면은 같은 자리에 합침</span></p>
             <div class="f-drop-btns"><button class="btn primary" data-act="pick">파일 고르기</button><button class="btn" data-act="sampleset">예시 단지 묶음 3장</button><button class="btn" data-act="sample">예시 광장 1장</button></div>
           </div>
@@ -140,13 +142,14 @@
     const docs = MODEL.docs || [];
     $app.innerHTML = `<div class="page-title"><div><h1>${esc(S.name || '도면')}</h1><p class="muted">레이어 이름으로 자동 구분한 결과. 맞으면 바로 3D로 넘어가면 됨</p></div>
         <div class="f-title-btns"><button class="btn" data-act="reopen">다른 도면</button><button class="btn" data-act="addfile">도면 더하기</button><button class="btn primary" data-go="2">3D로 보기 →</button></div></div>
-      <input type="file" id="file" accept=".dxf,.dwg" multiple hidden>
+      <input type="file" id="file" accept=".dxf,.dwg,.json" multiple hidden>
       ${msg ? `<p class="f-msg warn">${esc(msg)}</p>` : ''}
       <div class="f-load">
         <div class="f-sheet">${PL.planSvg(CUR, { mode: 'design', title: '원 설계 도면' })}</div>
         <div class="f-recog">
           <dl class="f-facts">
             <div><dt>대지</dt><dd>${CK.site_m2}㎡</dd></div>
+            <div><dt>현장 앵커</dt><dd>${ANCHORS ? `시설 ${(ANCHORS.objects || []).length}·통로 ${(ANCHORS.passages || []).length}·옹벽 ${(ANCHORS.retaining || []).length}` : '없음 (도면 더하기로 .json)'}</dd></div>
             <div><dt>식재지</dt><dd>${CK.planting_m2}㎡</dd></div>
             <div><dt>교목</dt><dd>${CK.trees}주 <small>상록 ${CK.evergreen}</small></dd></div>
             <div><dt>관목</dt><dd>${CK.shrubs}주 <small>관목군 ${CK.shrubmass_m2}㎡</small></dd></div>
@@ -166,6 +169,7 @@
           </details>
         </div>
       </div>`;
+    { const f2 = document.getElementById('file'); if (f2) f2.onchange = () => f2.files.length && readFiles(f2.files, true); }   // 도면 더하기·현장 앵커(.json) 파일
   }
   // 언제 쓰나: 단지 생애 흐름에서 이 서비스를 쓰는 시점
   const WHEN = [
@@ -185,6 +189,17 @@
   // 여러 장: 같은 이름은 새 파일로 바꿈. append면 지금 묶음에 더함
   async function readFiles(list, append = false) {
     msg = null;
+    // 현장 앵커(.json): 도면에서 알 수 없는 출입구·문주·방음벽 위치 (구획 계층 zones.js가 씀). 도면과 함께 올리거나 따로 더함
+    const aj = [...list].find((f) => /\.json$/i.test(f.name));
+    if (aj) {
+      try { ANCHORS = JSON.parse(await aj.text()); await IDB.put('anchors', ANCHORS); } catch (e) { msg = `앵커 파일을 읽지 못함: ${e.message}`; }
+      if ([...list].length === 1) {   // 앵커만 더함: 3D를 새 앵커로 다시 그림
+        if (viewer) { viewer.dispose(); viewer = null; }
+        const st = document.getElementById('stage');
+        if (st && S.step === 2) { st.innerHTML = '<p class="viewer-msg">3D 불러오는 중…</p>'; loadViewer(); } else render();
+        return;
+      }
+    } else if (!append) { ANCHORS = null; try { await IDB.put('anchors', null); } catch { /* 저장 못 해도 이번 화면에서는 씀 */ } }   // 새 도면 묶음: 다른 단지 앵커가 섞이지 않게
     const arr = [...list].filter((f) => /\.(dxf|dwg)$/i.test(f.name));
     if (!arr.length) { msg = 'DWG·DXF 파일만 읽음'; render(); return; }
     const out = append ? FILES.slice() : [];
@@ -256,7 +271,8 @@
       view3d = view3d || await import('./site3d.js');
       if (S.step !== 2 || !document.getElementById('stage')) return;
       box.innerHTML = '';
-      viewer = view3d.mount(box, { model: CUR, conflicts: CONF, selected: S.sel, onPick, onHover, kind: S.profile.kind });
+      viewer = view3d.mount(box, { model: CUR, conflicts: CONF, selected: S.sel, onPick, onHover, kind: S.profile.kind, present: S.present, anchors: ANCHORS });
+      if (S.present) viewer.setPresent(true);
     } catch (e) { box.innerHTML = '<p class="viewer-msg">이 기기에서는 3D를 열 수 없음. 인터넷 연결을 확인해 주세요.</p>'; }
   }
   function refresh(opts = {}) {
@@ -275,7 +291,8 @@
   function renderViews() {
     const el = document.getElementById('views'); if (!el) return;
     const cur = viewer ? viewer.view() : 'oblique';
-    el.innerHTML = [['oblique', '비스듬히'], ['top', '위에서'], ['eye', '사람 눈높이'], ['floor', `${floorOf()}층${S.profile.kind === 'apt' ? ' 창' : ''}에서`]].map(([k, t]) => `<button data-view="${k}" aria-pressed="${cur === k}">${t}</button>`).join('');
+    el.innerHTML = [['oblique', '비스듬히'], ['top', '위에서'], ['eye', '사람 눈높이'], ['floor', `${floorOf()}층${S.profile.kind === 'apt' ? ' 창' : ''}에서`]].map(([k, t]) => `<button data-view="${k}" aria-pressed="${cur === k}">${t}</button>`).join('')
+      + `<button data-act="present" aria-pressed="${!!S.present}" title="충돌·선택 표시를 숨기고 천천히 돌아봄">발표 보기</button>`;
   }
   function renderSide(opts = {}) {
     const el = document.getElementById('side'); if (!el) return;
@@ -634,6 +651,7 @@
     if (d.act === 'sampleset') { await openSampleSet(); return; }
     if (d.act === 'reopen') { MODEL = null; DOC = null; DOCS = []; FILES = []; S.text = null; S.files = null; S.name = null; S.changes = []; S.sel = null; msg = null; IDB.put('files', []).catch(() => {}); render(); return; }
     if (d.act === 'print') { window.print(); return; }
+    if (d.act === 'present') { S.present = !S.present; if (viewer) viewer.setPresent(S.present); renderViews(); save(); return; }
     if (d.view) { if (!viewer) return; d.view === 'floor' ? viewer.setView('floor', floorOf()) : viewer.setView(d.view); setTimeout(renderViews, 0); return; }
     if (d.tab) { S.tab = d.tab; renderSide(); save(); return; }
     if (d.prof) {
@@ -705,7 +723,7 @@
   });
 
   // 시연: #demo 는 예시 도면을 열고 2단계로
-  if (location.hash === '#set') { history.replaceState(null, '', location.pathname); S.step = 1; openSampleSet(); }
-  else if (location.hash === '#demo') { history.replaceState(null, '', location.pathname); S.step = 1; openSample().then(() => go(2)); }
+  if (location.hash === '#set') { history.replaceState(null, '', location.pathname + location.search); S.step = 1; openSampleSet(); }
+  else if (location.hash === '#demo') { history.replaceState(null, '', location.pathname + location.search); S.step = 1; openSample().then(() => go(2)); }
   else { if (S.files && S.files.length) busy('저장한 도면 여는 중'); boot().then(() => { busy(null); render(); }); }
 })();

@@ -73,6 +73,7 @@
     pavilion: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '정자', w: 3.6, d: 3.6, h: 4.2, kinds: ['apt', 'villa'] },
     canopy: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '그늘막', w: 4, d: 4, h: 3, kinds: ALL },
     bench: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '벤치', w: 1.8, d: 0.6, h: 0.5, kinds: ALL },
+    seatwall: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '앉음벽', w: 3, d: 0.5, h: 0.45, kinds: ALL },
     picnic: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '피크닉 테이블', w: 2, d: 1.8, h: 0.8, kinds: ALL },
     parasol: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '파라솔 테이블', w: 2.4, d: 2.4, h: 2.5, kinds: ['mall', 'villa'] },
     swingbench: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '흔들 벤치', w: 2.2, d: 1.4, h: 2.1, kinds: ['apt', 'villa'] },
@@ -83,20 +84,33 @@
     fitness: { cat: 'facility', ui: 'structure', grp: '놀이·운동', label: '운동기구', w: 2, d: 2, h: 2.2, kinds: ['apt'] },
     dogpark: { cat: 'facility', ui: 'structure', grp: '놀이·운동', label: '반려견 놀이터', w: 6, d: 4.5, h: 1.2, kinds: ['apt'] },
     stage: { cat: 'facility', ui: 'structure', grp: '놀이·운동', label: '계단식 스탠드', w: 6, d: 3.6, h: 1.4, kinds: ['apt', 'mall'] },
+    pool: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '반사 수조', w: 25.2, d: 7.2, h: 1.4, kinds: ['apt', 'mall'] },
+    cafe: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '카페 파빌리온', w: 11.6, d: 8.8, h: 3.9, kinds: ['apt', 'mall'] },
+    framebench: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '강관 프레임 평상', w: 2.3, d: 2.3, h: 2.4, kinds: ALL },
     fountain: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '분수', w: 3, d: 3, h: 1.2, kinds: ['apt', 'mall'] },
     waterwall: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '벽천', w: 3, d: 1, h: 2.2, kinds: ['apt', 'mall'] },
     pond: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '연못', w: 4, d: 3, h: 0.3, kinds: ['apt', 'villa'] },
-    garden: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '텃밭 상자', w: 3, d: 1.2, h: 0.5, kinds: ['apt', 'villa'] },
+    garden: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '텃밭 상자', w: 2.1, d: 1.9, h: 0.55, kinds: ['apt', 'villa'] },
     planter: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '플랜터', w: 1.6, d: 1.6, h: 0.8, kinds: ALL },
     arch: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '아치 트렐리스', w: 2.2, d: 0.8, h: 2.7, kinds: ['apt', 'villa'] },
     deck: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '데크', w: 3, d: 2, h: 0.3, kinds: ['mall', 'villa'] },
+    firezone: { cat: 'facility', ui: 'structure', grp: '편의', label: '소방차 전용구역', w: 6, d: 12, h: 0.02, kinds: ['apt'] },
     bike: { cat: 'facility', ui: 'structure', grp: '편의', label: '자전거 보관대', w: 5, d: 2, h: 2.3, kinds: ['apt', 'mall'] },
     recycle: { cat: 'facility', ui: 'structure', grp: '편의', label: '분리수거장', w: 4, d: 2, h: 2.4, kinds: ['apt'] },
+    vent: { cat: 'facility', ui: 'structure', grp: '편의', label: '지하 급배기 박스', w: 2.8, d: 1.5, h: 1.2, kinds: ['apt', 'mall'] },
     drink: { cat: 'facility', ui: 'structure', grp: '편의', label: '음수대', w: 0.6, d: 0.6, h: 1, kinds: ['apt', 'mall'] },
     bbq: { cat: 'facility', ui: 'structure', grp: '편의', label: '바비큐 그릴', w: 1.2, d: 0.7, h: 1, kinds: ['villa'] },
     sculpture: { cat: 'facility', ui: 'art', label: '단지 조형물', w: 1.2, d: 1.2, h: 2.6, kinds: ALL },
     clock: { cat: 'facility', ui: 'art', label: '시계탑', w: 1, d: 1, h: 3.6, kinds: ['apt', 'mall'] },
-    lamp: { cat: 'facility', ui: 'art', label: '보안등', w: 0.4, d: 0.4, h: 3.5, kinds: ALL },
+    lamp: { cat: 'facility', ui: 'art', label: '보안등', w: 0.4, d: 0.4, h: 5, kinds: ALL },
+    bollard: { cat: 'facility', ui: 'art', label: '볼라드', w: 0.2, d: 0.2, h: 0.9, kinds: ALL },
+    // 출입·외곽: 실제 신축 단지 정문·외곽 로드뷰에서 본 형태 (KR-GTE·PRK·WAL 에셋)
+    gate: { cat: 'facility', ui: 'structure', grp: '출입·외곽', label: '차량 문주', w: 31.1, d: 6.1, h: 7.6, kinds: ['apt'] },
+    pedgate: { cat: 'facility', ui: 'structure', grp: '출입·외곽', label: '보행 문주', w: 4.7, d: 3.8, h: 4.4, kinds: ['apt'] },
+    parking: { cat: 'facility', ui: 'structure', grp: '출입·외곽', label: '지하주차장 출입구', w: 14.3, d: 26.1, h: 5.1, kinds: ['apt', 'mall'] },
+    parkwall: { cat: 'facility', ui: 'structure', grp: '출입·외곽', label: '지하주차장 출입구 (옹벽형)', w: 16.1, d: 7.6, h: 5.5, kinds: ['apt', 'mall'] },
+    carbar: { cat: 'facility', ui: 'structure', grp: '출입·외곽', label: '차량 차단기', w: 4.0, d: 0.4, h: 1.8, kinds: ['apt', 'mall'] },
+    barrier: { cat: 'facility', ui: 'structure', grp: '출입·외곽', label: '방음벽', w: 10.3, d: 0.5, h: 6.5, kinds: ['apt'] },
     facility: { cat: 'facility', ui: null, label: '시설물', w: 1.5, d: 1.5, h: 1.5, kinds: [] },
     manhole: { cat: 'obstacle', ui: 'obstacle', label: '맨홀', r: 0.45, kinds: ALL },
     utility: { cat: 'obstacle', ui: 'obstacle', label: '매설관', r: 0.3, kinds: ALL },
@@ -107,6 +121,11 @@
   const PREFIX = { tree: 'T', shrub: 'U', facility: 'F', obstacle: 'O' };
 
   const BLOCK_RULES = [
+    ['pedgate', /보행.*문주|쪽문|PED.*GATE/i],
+    ['gate', /문주|GATE/i],
+    ['parking', /지하.*주차.*(출입|입구)|주차.*(램프|경사로)|PARKING.?(RAMP|ENTR)/i],
+    ['barrier', /방음벽|방음판|NOISE.?(WALL|BARRIER)/i],
+    ['carbar', /차단기|차단봉|BARRIER.?GATE|BOOM/i],
     ['conifer', /소나무|해송|잣나무|주목|측백|향나무|전나무|구상|편백|PINE|CONIFER|상록/i],
     ['tree', /느티|벚|단풍|이팝|산수유|목련|은행|메타|자작|팽나무|층층|TREE|교목|수목/i],
     ['shrub', /관목|SHRUB|회양|철쭉|영산홍|사철|조릿대|화살|산철/i],
@@ -116,19 +135,26 @@
     ['swingbench', /흔들\s*(벤치|의자)|SWING.?BENCH/i],
     ['parasol', /파라솔|PARASOL/i],
     ['picnic', /피크닉|테이블|PICNIC|TABLE/i],
+    ['seatwall', /앉음벽|SEAT.?WALL/i],
     ['bench', /벤치|BENCH|의자|SEAT/i],
     ['dogpark', /반려견|애견|DOG/i],
     ['swing', /그네|SWING/i],
     ['slide', /미끄럼|SLIDE/i],
     ['seesaw', /시소|SEESAW/i],
     ['stage', /무대|스탠드|STAGE|AMPHI/i],
+    ['pool', /수경시설|반사|미러|수조|POOL/i],
+    ['cafe', /카페|CAFE/i],
+    ['framebench', /평상/i],
     ['waterwall', /벽천|WATER.?WALL/i],
     ['pond', /연못|POND/i],
     ['garden', /텃밭|KITCHEN.?GARDEN/i],
     ['planter', /플랜터|화분|PLANTER/i],
     ['arch', /아치|트렐리스|ARCH|TRELLIS/i],
+    ['firezone', /소방.*전용|전용.*소방|FIRE.?LANE/i],
     ['bike', /자전거|BIKE|BICYC/i],
     ['recycle', /분리수거|재활용|쓰레기|RECYCL/i],
+    ['vent', /급배기|환기구|배기탑|VENT/i],
+    ['bollard', /볼라드|BOLLARD|차량진입/i],
     ['drink', /음수|DRINK/i],
     ['bbq', /바비큐|BBQ|GRILL/i],
     ['lamp', /조명|보안등|정원등|가로등|볼라드|LAMP|LIGHT/i],
@@ -459,7 +485,7 @@
     const k = xf ? xf.s : 1, ox = xf ? xf.dx : 0, oy = xf ? xf.dy : 0;
     const S = (v) => v * scale * k, X = (v) => v * scale * k + ox, Y = (v) => v * scale * k + oy;
     const XY = ([x, y]) => [X(x), Y(y)];
-    const out = { scale, areas: [], lines: [], objects: [], texts: [], legend: [], counts: {} };
+    const out = { scale, areas: [], lines: [], objects: [], texts: [], legend: [], stalls: [], counts: {} };
     doc.entities.forEach((e, ei) => {
       const cls = map[e.layer] || 'other';
       out.counts[e.layer] = (out.counts[e.layer] || 0) + 1;
@@ -501,6 +527,16 @@
         if (cls === 'text') return;
         const b = doc.blocks[name];
         if (b && b.xref) return;      // 외부참조는 따로 합침
+        // 주차면: 이름·레이어가 주차(PARK)이고 블록 크기가 주차 한 칸(폭 2~3.5m, 길이 4.5~7m)이면 네 꼭짓점으로 (구획 계층 zones.js가 씀)
+        if (b && b.ext && /park|주차/i.test(plainName(name) + ' ' + plainName(e.layer))) {
+          const sx = e.num(41, 1), sy = e.num(42, 1), bw = S(Math.abs((b.ext[2] - b.ext[0]) * sx)), bd = S(Math.abs((b.ext[3] - b.ext[1]) * sy));
+          if (Math.min(bw, bd) >= 2 && Math.min(bw, bd) <= 3.5 && Math.max(bw, bd) >= 4.5 && Math.max(bw, bd) <= 7) {
+            const a = e.num(50) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), ix = e.num(10), iy = e.num(20);
+            const pts = [[b.ext[0], b.ext[1]], [b.ext[2], b.ext[1]], [b.ext[2], b.ext[3]], [b.ext[0], b.ext[3]]].map(([lx, ly]) => XY([ix + lx * sx * ca - ly * sy * sa, iy + lx * sx * sa + ly * sy * ca]));
+            out.stalls.push({ pts, w: r2(Math.min(bw, bd)), d: r2(Math.max(bw, bd)), ent: ei, layer: e.layer, src });
+            return;
+          }
+        }
         const dong = /(\d{3,4})\s*동/.exec(plainName(name));
         if (dong) { out.texts.push({ x: X(e.num(10)), y: Y(e.num(20)), h: 1, s: `${dong[1]}동`, layer: e.layer }); return; }   // 동 표지
         const type = blockType(name, cls, e.layer);
@@ -545,6 +581,31 @@
     return out;
   }
 
+  // 시설 이름 표기 + 인출선: 블록 없이 선으로만 그린 시설(파고라·의자·앉음벽·수경시설 등)을 화살 끝 자리에 종류 기본 크기로 세움
+  // 같은 종류 시설이 이미 그 근처에 있으면(블록으로 읽힌 것) 더하지 않음. 원본 엔티티가 없어 수정 도면에는 위치 표시만 남음
+  function readFacilityLabels(m, boundary) {
+    const leaders = m.texts.filter((t) => t.leader && t.pts.length >= 2);
+    const labels = m.texts.filter((t) => !t.leader && /[가-힣]{2,}/.test(t.s) && !/_(Name|Size)$/i.test(t.layer) && !/^\d+\s*-/.test(t.s));
+    const typeOf = (name) => { const q = name.replace(/\s+/g, ''); for (const [k, re] of BLOCK_RULES) if (TYPES[k] && TYPES[k].cat === 'facility' && TYPES[k].ui === 'structure' && re.test(q)) return k; return null; };
+    let n = 0;
+    for (const t of labels) {
+      if (/^하부|^상부/.test(t.s)) continue;   // '하부: 평의자'처럼 다른 시설에 딸린 설명
+      const type = typeOf(t.s); if (!type) continue;
+      const x1 = t.x + t.s.length * t.h * 0.9;   // 글자 줄의 끝 (인출선 꼬리는 글자 앞이나 뒤에 붙음)
+      for (const l of leaders) {
+        const tail = l.pts[l.pts.length - 1], tip = l.pts[0];
+        const dx = tail[0] < t.x ? t.x - tail[0] : tail[0] > x1 ? tail[0] - x1 : 0, dy = Math.abs(tail[1] - (t.y + t.h / 2));
+        if (Math.hypot(dx, dy) > Math.max(1.2, t.h * 1.6)) continue;
+        if (boundary && !inPoly(tip, boundary)) continue;
+        const T = TYPES[type];
+        if (m.objects.some((o) => o.type === type && Math.hypot(o.x - tip[0], o.y - tip[1]) < Math.max(5, o.w || 0, o.d || 0))) continue;
+        m.objects.push({ id: '', type, cat: T.cat, label: t.s.replace(/\s+/g, ''), r: T.r, w: T.w, d: T.d, h: T.h, rot: 0, evergreen: false, origin: 'design', x: tip[0], y: tip[1], layer: t.layer, byLabel: true, src: 0 });
+        n += 1;
+      }
+    }
+    return n;
+  }
+
   // 수종명 표기("6-느티나무")와 규격("H4.5xR20")을 인출선으로 수목 블록에 연결 → 블록마다 가장 많이 가리킨 수종
   function readPlantLabels(m) {
     const names = m.texts.filter((t) => !t.leader && /_Name$/i.test(t.layer) && /^\d+\s*-\s*\S/.test(t.s));
@@ -578,8 +639,18 @@
       const v = byBlock[blk];
       byBlock[blk] = { sp: lg.sp, size: lg.sizes.length === 1 ? lg.sizes[0] : v && v.sp === lg.sp && lg.sizes.includes(v.size) ? v.size : lg.sizes[lg.sizes.length - 1] || (v && v.sp === lg.sp ? v.size : '') };
     }
+    // 규격이 여러 줄인데 인출선으로 정해지지 않은 블록: 도면에 그린 크기(블록 배율 → r)가 큰 기호부터 큰 규격을 차례로 (예: 소나무 H6.0·R30 / H5.5·R25 / H5.0·R20)
+    const rankSize = {};
+    for (const [blk, lg] of Object.entries(m.legend || {})) {
+      if (lg.sizes.length < 2) continue;
+      const v = votes[blk] && byBlock[blk]; if (v && Object.keys(votes[blk]).some((k) => k.split('|')[1] && lg.sizes.includes(k.split('|')[1]))) continue;   // 인출선 규격이 있으면 그대로
+      const rs = [...new Set(trees.filter((o) => o.block === blk).map((o) => Math.round((o.r || 0) * 100)))].sort((x, y) => y - x);
+      if (rs.length < 2) continue;
+      const hOf = (z) => +((/H\s*([\d.]+)/i.exec(z) || [0, 0])[1]), sz = lg.sizes.slice().sort((x, y) => hOf(y) - hOf(x));
+      rankSize[blk] = (r) => sz[Math.round(rs.indexOf(Math.round((r || 0) * 100)) * (sz.length - 1) / (rs.length - 1))];
+    }
     for (const o of trees) {
-      const lb = byBlock[o.block];
+      const lb0 = byBlock[o.block], lb = lb0 && rankSize[o.block] ? { ...lb0, size: rankSize[o.block](o.r) } : lb0;
       const ever = /^TE\d/i.test(o.block) || (lb && BLOCK_RULES[0][1].test(lb.sp));
       if (ever && o.type === 'tree') { o.type = 'conifer'; o.evergreen = true; }
       if (lb) {
@@ -626,6 +697,7 @@
     const m = {
       units: parts[0].scale === 0.001 ? 'mm' : parts[0].scale === 1 ? 'm' : `x${parts[0].scale}`, scale: parts[0].scale, layerMap: map,
       areas: parts.flatMap((p) => p.areas), lines: parts.flatMap((p) => p.lines), objects: parts.flatMap((p) => p.objects), texts: parts.flatMap((p) => p.texts),
+      stalls: parts.flatMap((p) => p.stalls),   // 주차면 (네 꼭짓점)
       docs: docs.map((d, i) => ({ name: d.name, scale: parts[i].scale, xf: xf[i], n: parts[i].objects.length })),
       missingXrefs: [...missing],
     };
@@ -639,6 +711,7 @@
       m.objects = m.objects.filter((o) => keep([o.x, o.y]));
       m.lines = m.lines.filter((l) => l.pts.every(keep));
       m.texts = m.texts.filter((t) => keep(t.leader ? t.pts[0] : [t.x, t.y]));
+      m.stalls = m.stalls.filter((q) => keep(q.pts[0]));
     }
     m.docs.forEach((d, i) => { d.n = m.objects.filter((o) => o.src === i).length; d.a = m.areas.filter((q) => q.src === i).length; });   // 대지 안에 남은 객체·구역 수
     m.speciesBlocks = readPlantLabels(m);
@@ -649,6 +722,7 @@
       const nm = m.texts.find((t) => !t.leader && inArea([t.x, t.y], a) && /^\d{2,4}\s*동$/.test(t.s));
       if (nm && m.texts.filter((t) => t.s === nm.s).length === 1) a.name = nm.s.replace(/\s+/g, '');   // 같은 동 이름이 여러 곳이면(기준층 블록) 안 씀
     }
+    m.labelFacilities = readFacilityLabels(m, bnd ? bnd.pts : null);
     // 번호: 종류별 순번 (파일 순서대로)
     const seq = { tree: 0, shrub: 0, facility: 0, obstacle: 0 };
     m.objects.forEach((o) => { seq[o.cat] += 1; o.id = `${PREFIX[o.cat]}${String(seq[o.cat]).padStart(2, '0')}`; });

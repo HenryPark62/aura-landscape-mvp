@@ -1,0 +1,348 @@
+{
+ "fir": {
+  "file": "fir",
+  "names": [
+   "전나무",
+   "구상나무",
+   "가문비",
+   "독일가문비"
+  ],
+  "evergreen": true,
+  "bark": "metasequoia",
+  "card": "pine",
+  "tint": [
+   0.62,
+   0.8,
+   0.66
+  ],
+  "triangles": 4806,
+  "h": 8.25,
+  "w": 5.61
+ },
+ "strobus": {
+  "file": "strobus",
+  "names": [
+   "스트로브잣나무",
+   "잣나무",
+   "섬잣나무",
+   "백송"
+  ],
+  "evergreen": true,
+  "bark": "metasequoia",
+  "card": "pine",
+  "tint": [
+   0.8,
+   0.98,
+   0.92
+  ],
+  "triangles": 3948,
+  "h": 8.47,
+  "w": 7.62
+ },
+ "yew": {
+  "file": "yew",
+  "names": [
+   "선주목",
+   "주목",
+   "측백",
+   "향나무",
+   "에메랄드"
+  ],
+  "evergreen": true,
+  "bark": "pine",
+  "card": "pine",
+  "tint": [
+   0.5,
+   0.68,
+   0.5
+  ],
+  "triangles": 1952,
+  "h": 3.59,
+  "w": 1.81
+ },
+ "pagoda": {
+  "file": "pagoda",
+  "names": [
+   "회화나무",
+   "물푸레",
+   "튤립나무",
+   "대왕참나무",
+   "참나무"
+  ],
+  "evergreen": false,
+  "bark": "hackberry",
+  "card": "multistem",
+  "tint": [
+   0.88,
+   1.0,
+   0.72
+  ],
+  "triangles": 4890,
+  "h": 10.83,
+  "w": 8.13
+ },
+ "cherry": {
+  "file": "cherry",
+  "names": [
+   "왕벚나무",
+   "벚나무",
+   "산벚"
+  ],
+  "evergreen": false,
+  "bark": "hackberry",
+  "card": "hackberry",
+  "tint": [
+   0.86,
+   0.96,
+   0.7
+  ],
+  "triangles": 5388,
+  "h": 8.11,
+  "w": 11.07
+ },
+ "horsechestnut": {
+  "file": "horsechestnut",
+  "names": [
+   "칠엽수",
+   "마로니에",
+   "목련"
+  ],
+  "evergreen": false,
+  "bark": "hackberry",
+  "card": "hackberry",
+  "tint": [
+   0.68,
+   0.85,
+   0.58
+  ],
+  "triangles": 4316,
+  "h": 10.99,
+  "w": 8.2
+ },
+ "fringe": {
+  "file": "fringe",
+  "names": [
+   "이팝나무",
+   "때죽나무",
+   "쪽동백"
+  ],
+  "evergreen": false,
+  "bark": "hackberry",
+  "card": "multistem",
+  "tint": [
+   0.92,
+   1.0,
+   0.84
+  ],
+  "triangles": 3596,
+  "h": 8.72,
+  "w": 7.84
+ },
+ "katsura": {
+  "file": "katsura",
+  "names": [
+   "계수나무",
+   "자작나무",
+   "은행나무"
+  ],
+  "evergreen": false,
+  "bark": "multistem",
+  "card": "multistem",
+  "tint": [
+   0.84,
+   1.0,
+   0.66
+  ],
+  "triangles": 4316,
+  "h": 8.69,
+  "w": 5.62
+ },
+ "acer": {
+  "file": "acer",
+  "names": [
+   "복자기",
+   "중국단풍",
+   "신나무"
+  ],
+  "evergreen": false,
+  "bark": "hackberry",
+  "card": "multistem",
+  "tint": [
+   0.8,
+   0.95,
+   0.6
+  ],
+  "triangles": 3110,
+  "h": 7.85,
+  "w": 5.73
+ },
+ "quince": {
+  "file": "quince",
+  "names": [
+   "모과나무",
+   "감나무",
+   "대추나무"
+  ],
+  "evergreen": false,
+  "bark": "multistem",
+  "card": "hackberry",
+  "tint": [
+   0.8,
+   0.94,
+   0.62
+  ],
+  "triangles": 2732,
+  "h": 6.84,
+  "w": 5.21
+ },
+ "maple": {
+  "file": "maple",
+  "names": [
+   "청단풍",
+   "단풍나무",
+   "당단풍"
+  ],
+  "evergreen": false,
+  "bark": "multistem",
+  "card": "multistem",
+  "tint": [
+   0.86,
+   1.06,
+   0.58
+  ],
+  "triangles": 2700,
+  "h": 5.72,
+  "w": 7.57
+ },
+ "maple_red": {
+  "file": "maple",
+  "names": [
+   "홍단풍",
+   "적단풍",
+   "노무라단풍"
+  ],
+  "evergreen": false,
+  "bark": "multistem",
+  "card": "multistem",
+  "tint": [
+   2.4,
+   0.2,
+   0.3
+  ],
+  "triangles": 2700,
+  "h": 5.72,
+  "w": 7.57
+ },
+ "dogwood": {
+  "file": "dogwood",
+  "names": [
+   "산딸나무",
+   "층층나무",
+   "꽃산딸"
+  ],
+  "evergreen": false,
+  "bark": "multistem",
+  "card": "hackberry",
+  "tint": [
+   0.82,
+   0.98,
+   0.66
+  ],
+  "triangles": 2394,
+  "h": 6.37,
+  "w": 7.61
+ },
+ "cornel": {
+  "file": "cornel",
+  "names": [
+   "산수유",
+   "생강나무"
+  ],
+  "evergreen": false,
+  "bark": "multistem",
+  "card": "hackberry",
+  "tint": [
+   0.84,
+   0.96,
+   0.6
+  ],
+  "triangles": 4194,
+  "h": 5.46,
+  "w": 6.37
+ },
+ "plum": {
+  "file": "plum",
+  "names": [
+   "매화나무",
+   "매실나무",
+   "자두나무"
+  ],
+  "evergreen": false,
+  "bark": "hackberry",
+  "card": "multistem",
+  "tint": [
+   0.86,
+   0.98,
+   0.66
+  ],
+  "triangles": 3660,
+  "h": 5.13,
+  "w": 5.61
+ },
+ "apricot": {
+  "file": "apricot",
+  "names": [
+   "살구나무",
+   "복숭아",
+   "앵두",
+   "꽃사과",
+   "아그배"
+  ],
+  "evergreen": false,
+  "bark": "hackberry",
+  "card": "hackberry",
+  "tint": [
+   0.8,
+   0.95,
+   0.62
+  ],
+  "triangles": 3960,
+  "h": 6.22,
+  "w": 5.6
+ },
+ "pine_tall": {
+  "file": "pine_tall",
+  "names": [
+   "키큰소나무"
+  ],
+  "evergreen": true,
+  "bark": "pine",
+  "card": "pine",
+  "tint": [
+   0.78,
+   0.9,
+   0.72
+  ],
+  "triangles": 2226,
+  "h": 10.96,
+  "w": 6.6
+ },
+ "crape": {
+  "file": "crape",
+  "names": [
+   "배롱나무",
+   "목백일홍"
+  ],
+  "evergreen": false,
+  "bark": "multistem",
+  "card": "multistem",
+  "tint": [
+   0.84,
+   0.98,
+   0.64
+  ],
+  "triangles": 2250,
+  "h": 5.62,
+  "w": 4.53
+ }
+}

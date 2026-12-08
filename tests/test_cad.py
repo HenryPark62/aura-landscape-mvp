@@ -23,7 +23,51 @@ def test_law_rules():
     out = subprocess.run([NODE, str(ROOT / "tests" / "law_check.js")], capture_output=True, text=True,
                          encoding="utf-8", timeout=240, stdin=subprocess.DEVNULL)
     assert out.returncode == 0, out.stderr[-3000:]
-    assert "law ok 9" in out.stdout
+    assert "law ok 10" in out.stdout
+
+
+@pytest.mark.skipif(NODE is None, reason="node 없음")
+def test_zone_rules():
+    """구획 계층(static/zones.js): 포장면 추정, 주차 통로, 출입구까지 차도 연결, 길목 볼라드·보안등, 결정론."""
+    out = subprocess.run([NODE, str(ROOT / "tests" / "zones_check.mjs")], capture_output=True, text=True,
+                         encoding="utf-8", timeout=240, stdin=subprocess.DEVNULL)
+    assert out.returncode == 0, out.stderr[-3000:]
+    assert "zones ok 14" in out.stdout
+
+
+def test_tree_species_files():
+    """수종별 수목 형상(static/models/trees): 목록의 파일·빌릴 재질이 실제로 있고, 도면 이름이 겹치지 않음."""
+    import json
+    import re
+    d = ROOT / "static" / "models" / "trees"
+    sp = json.loads((d / "species.json").read_text(encoding="utf-8"))
+    base = set(re.findall(r"(\w+): 'HD-TRE", (ROOT / "static" / "glb.js").read_text(encoding="utf-8")))
+    assert len(sp) >= 15 and {"pine", "hackberry", "metasequoia", "multistem"} <= base
+    names = [n for e in sp.values() for n in e["names"]]
+    assert len(names) == len(set(names))
+    for key, e in sp.items():
+        assert (d / f"{e['file']}.glb").stat().st_size > 10_000, key
+        assert e["bark"] in base and e["card"] in base and len(e["tint"]) == 3 and e["h"] > 1 and e["w"] > 1, key
+
+
+def test_lod_files():
+    """품질 단계(static/models/lod): 단계 3개가 다 있고, 가리키는 버퍼·공유 텍스처 파일이 실제로 있음."""
+    import json
+    d = ROOT / "static" / "models"
+    index = json.loads((d / "lod" / "index.json").read_text(encoding="utf-8"))
+    assert len(index) >= 10
+    for key, e in index.items():
+        assert len(e["levels"]) == 3, key
+        tris = [lv["tris"] for lv in e["levels"]]
+        assert tris[0] >= tris[1] >= tris[2] > 0, key
+        for i in range(3):
+            g = json.loads((d / "lod" / key / f"lod{i}.gltf").read_text(encoding="utf-8"))
+            for b in g.get("buffers", []):
+                if "uri" not in b:   # meshopt 압축의 대체 버퍼는 파일이 없음
+                    continue
+                assert (d / "lod" / key / b["uri"]).exists(), (key, b["uri"])
+            for im in g.get("images", []):
+                assert im["uri"].startswith("../../tex/") and (d / "tex" / im["uri"][10:]).exists(), (key, im["uri"])
 
 
 def test_main_page_is_drawing_flow():

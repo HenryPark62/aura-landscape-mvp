@@ -1,0 +1,140 @@
+// tests/test_cad.py가 호출: node tests/zones_check.mjs → 실패하면 0이 아닌 종료 코드
+// 구획 계층(static/zones.js) 규칙: 포장면 추정, 주차 통로, 출입구까지 차도 연결, 길목 볼라드, 보안등, 결정론
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+// 브라우저용 ES 모듈(.js)이라 소스를 그대로 불러옴
+const Z = await import('data:text/javascript;base64,' + fs.readFileSync(path.join(ROOT, 'static/zones.js')).toString('base64'));
+let n = 0; const t = (name, fn) => { fn(); n += 1; };
+const rect = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+const stall = (x, y) => ({ pts: rect(x, y, x + 2.3, y + 5), w: 2.3, d: 5 });
+// 100×60m 대지: 가운데 동, 위아래 녹지 띠, 남쪽에 주차면 8칸(뒤는 녹지), 서쪽 가장자리로 열린 포장면
+const site = (extra = {}) => ({
+  ext: [0, 0, 100, 60], boundary: rect(0, 0, 100, 60), texts: [], objects: [],
+  areas: [
+    { cls: 'building', pts: rect(30, 25, 70, 37) },
+    { cls: 'planting', pts: rect(0, 50, 100, 60) },          // 북쪽 녹지
+    { cls: 'planting', pts: rect(20, 0, 100, 4) },           // 주차면 뒤 녹지
+    { cls: 'planting', pts: rect(96, 4, 100, 50) },          // 동쪽 녹지
+  ],
+  stalls: Array.from({ length: 8 }, (_, i) => stall(40 + i * 2.3, 4)),
+  ...extra,
+});
+const at = (z, x, y) => z.cls[Math.floor((y - z.grid.y0) / z.grid.cell) * z.grid.nx + Math.floor((x - z.grid.x0) / z.grid.cell)];
+
+const z = Z.build(site());
+t('건물도 녹지도 아닌 곳은 포장면', () => {
+  assert.equal(at(z, 10, 30), Z.K.HARD);
+  assert.equal(at(z, 50, 30), Z.K.BUILDING);
+  assert.equal(at(z, 50, 55), Z.K.PLANTING);
+  assert.equal(at(z, -1, -1), Z.K.VERGE);
+});
+t('주차면과 그 앞 통로', () => {
+  assert.equal(at(z, 45, 6), Z.K.STALL);
+  assert.equal(at(z, 45, 11), Z.K.ROAD);      // 주차면 앞(북쪽) 6m 통로
+  assert.equal(at(z, 45, 2), Z.K.PLANTING);   // 뒤는 녹지 그대로
+  assert.ok(Math.abs(z.area['주차구획'] - 8 * 11.5) < 6);
+});
+t('모든 주차 통로가 대지 가장자리(출입구)와 차도로 이어짐', () => {
+  assert.equal(z.issues.length, 0);
+  assert.equal(z.entrances.length, 1);
+  assert.equal(z.entrances[0].how, 'auto');
+  assert.ok(z.routes.length >= 1);
+  // 통로에서 출입구까지 ROAD 칸만 밟고 갈 수 있음
+  const { nx, ny, x0, y0, cell } = z.grid, id = (x, y) => Math.floor((y - y0) / cell) * nx + Math.floor((x - x0) / cell);
+  const seen = new Uint8Array(nx * ny), q = [id(45, 11)]; seen[q[0]] = 1;
+  while (q.length) { const u = q.pop(); for (const d of [1, -1, nx, -nx, nx + 1, nx - 1, -nx + 1, -nx - 1]) { const v = u + d; if (v >= 0 && v < nx * ny && !seen[v] && (z.cls[v] === Z.K.ROAD || z.cls[v] === Z.K.STALL)) { seen[v] = 1; q.push(v); } } }
+  assert.ok(seen[id(z.entrances[0].x, z.entrances[0].y)]);
+});
+t('도면 글자(정문·필로티)로 출입구를 잡음', () => {
+  const z2 = Z.build(site({ texts: [{ s: '정문', x: 3, y: 30 }] }));
+  assert.equal(z2.entrances[0].how, 'text');
+  assert.ok(Math.hypot(z2.entrances[0].x - 3, z2.entrances[0].y - 30) < 6);
+  const z3 = Z.build(site(), { entrances: [{ x: 80, y: 45 }] });
+  assert.equal(z3.entrances[0].how, 'anchor');
+});
+t('막힌 주차면·끊긴 주차장은 issues에 남김', () => {
+  const s = site();
+  s.areas.push({ cls: 'planting', pts: rect(38, 9.5, 60, 12) });   // 주차면 바로 앞을 녹지로 막음
+  const zb = Z.build(s);
+  assert.ok(zb.issues.some((q) => q.rule === 'stall-front'));
+});
+t('길목 볼라드와 보안등', () => {
+  // 차도 옆으로 폭 4m 보행 길목 하나: 동(30~70) 서쪽 벽과 녹지 사이
+  const s = site(); s.areas.push({ cls: 'planting', pts: rect(0, 16, 26, 50) });
+  const zb = Z.build(s, { entrances: [{ x: 2, y: 10 }] });
+  const lamps = zb.props.filter((p) => p.type === 'lamp'), bol = zb.props.filter((p) => p.type === 'bollard');
+  assert.ok(lamps.length >= 4);
+  for (let i = 0; i < lamps.length; i++) for (let j = i + 1; j < lamps.length; j++) assert.ok(Math.hypot(lamps[i].x - lamps[j].x, lamps[i].y - lamps[j].y) >= 20 - 1e-6);
+  for (const p of lamps) assert.equal(at(zb, p.x, p.y), Z.K.PLANTING);       // 보안등은 녹지 가장자리에
+  for (const p of bol) assert.notEqual(at(zb, p.x, p.y), Z.K.PLANTING);      // 볼라드는 포장면 위에
+  for (const p of bol) assert.notEqual(at(zb, p.x, p.y), Z.K.BUILDING);
+  // 도면에 보안등이 이미 있으면 규칙으로 더하지 않음
+  const s2 = site({ objects: [{ type: 'lamp', x: 10, y: 10 }] });
+  assert.equal(Z.build(s2).props.filter((p) => p.type === 'lamp').length, 0);
+});
+t('결정론: 같은 도면이면 같은 결과', () => {
+  const a = Z.build(site()), b = Z.build(site());
+  assert.deepEqual(Array.from(a.cls), Array.from(b.cls));
+  assert.deepEqual(a.props, b.props);
+});
+t('녹지 면이 없는 도면은 포장면을 추정하지 않음', () => {
+  const s = site(); s.areas = s.areas.filter((a) => a.cls !== 'planting');
+  const zn = Z.build(s);
+  assert.equal(zn.planted, false);
+  assert.equal(zn.props.length, 0);
+  assert.equal(zn.area['차도'] || 0, 0);
+});
+t('소방차 전용구역: 동마다 한 곳, 포장면 위, 건물에서 떨어짐', () => {
+  const fz = z.props.filter((p) => p.type === 'firezone');
+  assert.equal(fz.length, 1);
+  assert.deepEqual([fz[0].w, fz[0].d], Z.LAW.fireZone.v);
+  assert.ok([Z.K.HARD, Z.K.ROAD].includes(at(z, fz[0].x, fz[0].y)));
+  assert.ok(z.checks.find((c) => c.id === 'fire-zone').ok);
+  // 차로(출입구→주차 통로 중심선 3m 안)를 막지 않음
+  for (const r of z.routes) for (const [x, y] of r) assert.ok(Math.hypot(x - fz[0].x, y - fz[0].y) > 3 + 0.1, '전용구역이 차로 위');
+  // 도면에 전용구역이 이미 있으면 더하지 않음
+  assert.equal(Z.build(site({ objects: [{ type: 'firezone', x: 20, y: 30 }] })).props.filter((p) => p.type === 'firezone').length, 0);
+});
+t('법령 점검: 근거가 붙고, 놀이터가 차도 3m 안이면 미달', () => {
+  for (const c of z.checks) assert.ok(c.basis && c.label);
+  assert.ok(z.checks.find((c) => c.id === 'lamp-gap').ok);
+  const near = Z.build(site({ objects: [{ type: 'play', x: 45, y: 16.5, w: 4, d: 4 }] }));   // 통로(4~15m) 바로 옆
+  assert.equal(near.checks.find((c) => c.id === 'play-setback').ok, false);
+  const far = Z.build(site({ objects: [{ type: 'play', x: 15, y: 42, w: 4, d: 4 }] }));
+  assert.equal(far.checks.find((c) => c.id === 'play-setback').ok, true);
+  assert.equal(z.checks.find((c) => c.id === 'stall-size').ok, null);   // 2.3m: 옛 기준 도면
+  for (const v of Object.values(Z.LAW)) assert.ok(v.basis && typeof v.ok === 'boolean');
+});
+t('현장 앵커: 시설·방음벽·필로티 통로', () => {
+  const za = Z.build(site(), { anchors: { objects: [{ type: 'gate', x: 5, y: 30, rot: 90 }], barriers: [[[0, 59], [50, 59]]], passages: [rect(45, 25, 55, 37)] } });
+  assert.equal(za.props.filter((p) => p.type === 'gate' && p.rule === 'anchor').length, 1);
+  assert.equal(za.props.filter((p) => p.type === 'barrier').length, 5);     // 50m ÷ 10m 모듈
+  assert.equal(at(za, 50, 30), Z.K.HARD);                                     // 건물 아래 통로는 포장면
+  assert.equal(at(za, 35, 30), Z.K.BUILDING);
+  const zr = Z.build(site(), { anchors: { passages: [{ pts: rect(45, 25, 51, 37), road: true }] } });
+  assert.equal(at(zr, 48, 30), Z.K.ROAD);                                   // road: true 통로는 차도
+});
+t('대지 밖 5m 띠', () => {
+  assert.equal(at(z, -3, 30), Z.K.VERGE);
+  assert.equal(at(z, -6.5, 30), Z.K.OUT);
+  assert.equal(at(z, 50, 63), Z.K.VERGE);
+  assert.equal(at(Z.build(site(), { verge: 0 }), -3, 30), Z.K.OUT);
+  for (const p of z.props) if (p.type !== 'barrier') assert.notEqual(at(z, p.x, p.y), Z.K.VERGE);   // 규칙 배치는 대지 안에만
+});
+t('앵커 시설 입구(entry)까지 차도를 이음 (녹지는 passages로 포장)', () => {
+  const anchors = { objects: [{ type: 'parking', x: 60, y: 55, entry: [60, 49] }], passages: [rect(56, 46, 64, 52)] };
+  const ze = Z.build(site(), { anchors });
+  assert.equal(ze.issues.length, 0);
+  assert.equal(at(ze, 60, 49), Z.K.ROAD);
+  const zf = Z.build(site(), { anchors: { objects: [{ type: 'parking', x: 60, y: 55, entry: [60, 57] }] } });   // 녹지 한가운데: 못 이음
+  assert.ok(zf.issues.some((q) => q.rule === 'entry-unreachable'));
+});
+t('식재 섬: 닫힌 지피 외곽선은 차도가 피함', () => {
+  const zb = Z.build(site({ lines: [{ layer: '_지피_Out', closed: true, pts: rect(8, 26, 14, 34) }] }));
+  assert.equal(at(zb, 11, 30), Z.K.BED);
+  assert.equal(at(Z.build(site({ lines: [{ layer: '_지피_Out', closed: false, pts: [[8, 26], [14, 26], [14, 34]] }] })), 11, 30), Z.K.HARD);   // 열린 선은 아님
+});
+console.log('zones ok', n);

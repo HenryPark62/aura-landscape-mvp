@@ -1,0 +1,649 @@
+[
+ {
+  "id": "KR-FAC-001",
+  "key": "KR-FAC-001_cafe_pavilion",
+  "name": "카페 파빌리온",
+  "category": "휴게",
+  "description": "흰 평지붕 + 사방 통유리 + 목재 데크, 안에 원형 테이블·바 테이블·펜던트 조명",
+  "inferred": "평면 9×4.6m·높이 3.2m, 문형 콘크리트 프레임 치수, 실내 가구 배치·개수, 지붕 패널",
+  "size_m": [
+   11.6,
+   8.8,
+   3.91
+  ],
+  "triangles": 39784,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02"
+ },
+ {
+  "id": "KR-FAC-002",
+  "key": "KR-FAC-002_flat_shelter",
+  "name": "평지붕 그늘 쉼터",
+  "category": "휴게",
+  "description": "놀이터 옆 사각 쉼터. 흰 평지붕 테(두꺼운 처마) + 지붕 위 태양광 패널 6장 + 흰 각기둥 4 + 두 면 황토색 세로 널벽 + 안쪽 ㄱ자 목재 벤치 + 목재 데크 바닥",
+  "inferred": "3.9m 정사각, 높이 3m, 처마 두께 0.36m",
+  "size_m": [
+   3.9,
+   3.9,
+   3.0
+  ],
+  "triangles": 15684,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 사진 (인터넷_자료 04 (놀이터 부감), 내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   15684,
+   8268,
+   3512
+  ]
+ },
+ {
+  "id": "KR-FAC-003",
+  "key": "KR-FAC-003_frame_bench",
+  "name": "강관 프레임 평상",
+  "category": "휴게",
+  "description": "흰 각관 기둥 4 + 위 사각 테 + 낮은 목재 평상(흰 강철 테, 널 14장)",
+  "inferred": "2.27m 정사각, 높이 2.42m, 평상 높이 0.45m",
+  "size_m": [
+   2.39,
+   2.39,
+   2.42
+  ],
+  "triangles": 4972,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 사진 (인터넷_자료 11, 내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   4972,
+   2528,
+   962
+  ]
+ },
+ {
+  "id": "KR-FAC-004",
+  "key": "KR-FAC-004_planter_box",
+  "name": "철판 텃밭 상자",
+  "category": "정원",
+  "description": "짙은 회색 철판 텃밭 상자(거의 정사각, 반듯한 상자, 윗면 접은 테) + 짚 멀칭 흙 + 드문드문 풀",
+  "inferred": "2.1×1.9×0.55m (사용자 판독: 폭은 평상 바닥과 비슷, 높이는 평상 바닥보다 조금 높음)",
+  "size_m": [
+   2.1,
+   1.9,
+   0.63
+  ],
+  "triangles": 8722,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 사진 (인터넷_자료 11, 내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   8722,
+   4361,
+   2555
+  ]
+ },
+ {
+  "id": "KR-FAC-005",
+  "key": "KR-FAC-005_recycle_house",
+  "name": "분리수거장",
+  "category": "편의",
+  "description": "짙은 회색 금속 박스, 평지붕 처마, 위 반투명 패널 + 아래 수평 루버, 화강석 기단. 이름판 자리만 (글자 없음)",
+  "inferred": "7.2×3.4×2.75m, 루버 날개 각도·간격, 반투명 패널 색, 수거함 종류",
+  "size_m": [
+   8.3,
+   4.5,
+   2.85
+  ],
+  "triangles": 19576,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02"
+ },
+ {
+  "id": "KR-FAC-006",
+  "key": "KR-FAC-006_vent_box",
+  "name": "지하 급배기 박스",
+  "category": "구조물",
+  "description": "화강석 박스 + 사방으로 내민 화강석 상판 3장 + 앞면 루버 두 칸(멀리언) + 옆면 루버 한 칸",
+  "inferred": "2.6×1.6×1.2m, 루버 간격 5cm",
+  "size_m": [
+   2.71,
+   1.72,
+   1.23
+  ],
+  "triangles": 5852,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 사진 (로드뷰 18, 내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   5852,
+   3220,
+   1534
+  ]
+ },
+ {
+  "id": "KR-FAC-007",
+  "key": "KR-FAC-007_bollard_steel",
+  "name": "볼라드 (검정 강관)",
+  "category": "편의",
+  "description": "검정 강관 + 흰 반사띠 2줄 + 둥근 머리 + 바닥 플랜지",
+  "inferred": "지름 11.4cm, 높이 0.88m",
+  "size_m": [
+   0.17,
+   0.17,
+   0.89
+  ],
+  "triangles": 1342,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 사진 (로드뷰 23, 내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   1342,
+   826,
+   374
+  ]
+ },
+ {
+  "id": "KR-FAC-008",
+  "key": "KR-FAC-008_bollard_stone",
+  "name": "볼라드 (원형 화강석)",
+  "category": "편의",
+  "description": "이음매 없는 원형 버너 마감 석재(베이지), 맷돌 모양: 높이 약 0.7 지점에 둥글게 파인 띠, 위 모서리 둥글게, 가운데 작은 홈",
+  "inferred": "지름 40cm, 높이 0.6m",
+  "size_m": [
+   0.4,
+   0.4,
+   0.6
+  ],
+  "triangles": 2622,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 사진 (로드뷰 08, 내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   2622,
+   1310,
+   470
+  ]
+ },
+ {
+  "id": "KR-FAC-009",
+  "key": "KR-FAC-009_guard_house",
+  "name": "경비실",
+  "category": "출입·외곽",
+  "description": "정문 옆 경비실. 짙은 화강석 상자 + 유리 띠창 + 평지붕 처마",
+  "inferred": "3.4×2.6m, 높이 3m",
+  "size_m": [
+   4.3,
+   3.5,
+   3.22
+  ],
+  "triangles": 22340,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   22340,
+   11320,
+   4134
+  ]
+ },
+ {
+  "id": "KR-FAC-010",
+  "key": "KR-FAC-010_bollard_sleeve",
+  "name": "볼라드 (슬리브형)",
+  "category": "편의",
+  "description": "이 단지 보행로에 쓰인 볼라드: 아래 스테인리스 봉 + 위쪽 굵은 짙은 회색 슬리브(씌운 모양) + 흰 반사띠 2줄. 앱 볼라드 기본형",
+  "inferred": "높이 0.9m, 봉 지름 10cm, 슬리브 지름 16.4cm, 슬리브 시작 0.34m",
+  "size_m": [
+   0.17,
+   0.17,
+   0.9
+  ],
+  "triangles": 1176,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 단지 사진 (사용자 수집 13·14, 내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   1176,
+   890,
+   478
+  ]
+ },
+ {
+  "id": "KR-FAC-011",
+  "key": "KR-FAC-011_table_set",
+  "name": "야외 테이블 세트",
+  "category": "휴게",
+  "description": "목재 상판 + 양쪽에 붙은 의자 + 검은 강철 A형 다리",
+  "inferred": "1.8×1.95m, 상판 높이 0.76m (사진 없음, 일반형)",
+  "size_m": [
+   1.8,
+   1.95,
+   0.77
+  ],
+  "triangles": 2072,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 단지 운동시설 사진 (사용자 수집 06, 로드뷰 24. 내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   2072,
+   1130,
+   400
+  ]
+ },
+ {
+  "id": "KR-FAC-012",
+  "key": "KR-FAC-012_bench_back",
+  "name": "등의자",
+  "category": "휴게",
+  "description": "붉은 목재 널 좌판·등받이 + 검은 강철 옆틀 (사진 06 오른쪽 벤치)",
+  "inferred": "길이 1.8m, 좌판 0.45m",
+  "size_m": [
+   1.8,
+   0.62,
+   0.87
+  ],
+  "triangles": 2512,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 단지 운동시설 사진 (사용자 수집 06, 로드뷰 24. 내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   2512,
+   1256,
+   450
+  ]
+ },
+ {
+  "id": "KR-FAC-013",
+  "key": "KR-FAC-013_seat_wall",
+  "name": "앉음벽",
+  "category": "휴게",
+  "description": "화강석 벽 + 목재 좌판",
+  "inferred": "3.0×0.5×0.45m",
+  "size_m": [
+   2.99,
+   0.5,
+   0.45
+  ],
+  "triangles": 1692,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 단지 운동시설 사진 (사용자 수집 06, 로드뷰 24. 내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   1692,
+   846,
+   302
+  ]
+ },
+ {
+  "id": "KR-FIT-001",
+  "key": "KR-FIT-001_shoulder_wheel",
+  "name": "어깨유연성운동 (바퀴 돌리기)",
+  "category": "운동기구",
+  "description": "짙은 회색 사각 기둥 양옆에 스테인리스 큰 바퀴 둘(연두 축), 손잡이",
+  "inferred": "기둥 높이 2.0m, 바퀴 지름 0.84m",
+  "size_m": [
+   0.86,
+   0.88,
+   2.06
+  ],
+  "triangles": 2640,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 단지 운동시설 사진 (사용자 수집 06, 로드뷰 24. 내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   2640,
+   2124,
+   778
+  ]
+ },
+ {
+  "id": "KR-FIT-002",
+  "key": "KR-FIT-002_waist_twister",
+  "name": "허리돌리기",
+  "category": "운동기구",
+  "description": "기둥 + 연두 손잡이 + 돌아가는 발판 두 자리",
+  "inferred": "발판 지름 0.68m, 손잡이 1.2m",
+  "size_m": [
+   0.68,
+   1.92,
+   1.51
+  ],
+  "triangles": 3556,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 단지 운동시설 사진 (사용자 수집 06, 로드뷰 24. 내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   3556,
+   1830,
+   664
+  ]
+ },
+ {
+  "id": "KR-FIT-003",
+  "key": "KR-FIT-003_chest_press",
+  "name": "역기올리기 (앉아서 밀기)",
+  "category": "운동기구",
+  "description": "연두 강관 틀 + 짙은 회색 좌석·등받이 + 앞으로 미는 양팔 손잡이",
+  "inferred": "좌석 높이 0.47m",
+  "size_m": [
+   1.12,
+   0.91,
+   1.45
+  ],
+  "triangles": 1632,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 단지 운동시설 사진 (사용자 수집 06, 로드뷰 24. 내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   1632,
+   1020,
+   332
+  ]
+ },
+ {
+  "id": "KR-FIT-004",
+  "key": "KR-FIT-004_wave_board",
+  "name": "파도타기",
+  "category": "운동기구",
+  "description": "연두 아치 틀에 매달려 좌우로 흔들리는 발판 + 손잡이",
+  "inferred": "틀 높이 1.5m, 발판 1.0×0.42m",
+  "size_m": [
+   0.58,
+   1.6,
+   1.56
+  ],
+  "triangles": 1528,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 단지 운동시설 사진 (사용자 수집 06, 로드뷰 24. 내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   1528,
+   828,
+   305
+  ]
+ },
+ {
+  "id": "KR-FIT-005",
+  "key": "KR-FIT-005_air_walker",
+  "name": "독립형 달리기운동 (공중 걷기)",
+  "category": "운동기구",
+  "description": "기둥 + 연두 손잡이 + 앞뒤로 흔들리는 스테인리스 다리 둘 + 발판",
+  "inferred": "기둥 1.6m",
+  "size_m": [
+   0.7,
+   0.65,
+   1.66
+  ],
+  "triangles": 1184,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 단지 운동시설 사진 (사용자 수집 06, 로드뷰 24. 내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   1184,
+   664,
+   228
+  ]
+ },
+ {
+  "id": "KR-GTE-001",
+  "key": "KR-GTE-001_vehicle_gate",
+  "name": "차량 문주",
+  "category": "출입·외곽",
+  "description": "단지 정문. 밖(도로 쪽)에서 볼 때 왼쪽 끝 기둥 2x2, 오른쪽 끝 1x2 (모두 6개). 바깥 기둥 면이 보 끝·앞·뒷면과 한 면으로 맞는 베이지 화강석 보. 보 아랫면 선형 조명·매입등. 단지명·로고 없음",
+  "inferred": "통과 높이 5.5m, 보 두께 1.7m(통과 높이의 약 0.3배), 깊이 6m, 길이 31m (로드뷰 02·03·08)",
+  "size_m": [
+   31.04,
+   6.04,
+   7.22
+  ],
+  "triangles": 61740,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   61740,
+   30912,
+   11180
+  ]
+ },
+ {
+  "id": "KR-GTE-002",
+  "key": "KR-GTE-002_pedestrian_gate",
+  "name": "보행 문주",
+  "category": "출입·외곽",
+  "description": "보행자 출입구. 사각 화강석 문틀 + 미닫이 강관 문 + 볼라드",
+  "inferred": "문틀 폭 3.6m, 높이 4.4m",
+  "size_m": [
+   4.74,
+   3.82,
+   4.42
+  ],
+  "triangles": 18668,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   18668,
+   9542,
+   3904
+  ]
+ },
+ {
+  "id": "KR-GTE-003",
+  "key": "KR-GTE-003_car_barrier",
+  "name": "차량 차단기",
+  "category": "출입·외곽",
+  "description": "회색 함체 + 흰·빨강 줄무늬 막대(3.4m) + 번호 인식 카메라 기둥. 필로티 차로 입구 등",
+  "inferred": "함체 0.32×0.28×1.12m, 막대 높이 0.95m",
+  "size_m": [
+   4.04,
+   0.39,
+   1.82
+  ],
+  "triangles": 3096,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 단지 필로티 진입로 (로드뷰 10, 내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   3096,
+   1696,
+   560
+  ]
+ },
+ {
+  "id": "KR-LGT-001",
+  "key": "KR-LGT-001_security_lamp",
+  "name": "보안등",
+  "category": "조명",
+  "description": "짙은 남색·회색 원형 기둥 + 원뿔형 밑동 + 굽은 목 + 타원형 납작 LED 머리",
+  "inferred": "높이 5m, 머리 0.84×0.4m, LED 모듈 수",
+  "size_m": [
+   1.34,
+   0.4,
+   4.99
+  ],
+  "triangles": 4568,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02"
+ },
+ {
+  "id": "KR-PLY-001",
+  "key": "KR-PLY-001_play_tower",
+  "name": "놀이탑 세트 (일반형)",
+  "category": "놀이",
+  "description": "원통 망루 탑 + 은색 튜브 미끄럼틀 + 청록 터널 + 작은 탑. 캐릭터 장식 없는 일반형",
+  "inferred": "탑 높이 4.5m·지름 1.9m, 미끄럼틀 경로, 터널·아치집 크기, 색 배합. 실제 단지의 캐릭터 장식은 넣지 않음",
+  "size_m": [
+   9.79,
+   5.3,
+   4.79
+  ],
+  "triangles": 46492,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02"
+ },
+ {
+  "id": "KR-PLY-002",
+  "key": "KR-PLY-002_boat_play",
+  "name": "배 모양 놀이대",
+  "category": "놀이",
+  "description": "일반형 배 놀이대: 빨간 선체(곡면) + 노란 뱃전 테 + 목재 갑판 + 청록 선실·둥근 창 + 키 + 돛대·돛 + 오르는 발판. 실제 사진의 테마 놀이대(캐릭터 차량)는 따라 만들지 않음",
+  "inferred": "길이 3.3m, 폭 1.6m, 돛대 높이 2.9m",
+  "size_m": [
+   3.34,
+   2.09,
+   2.96
+  ],
+  "triangles": 11479,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 사진 (인터넷_자료 04 (색 계열만), 내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   11479,
+   6292,
+   2495
+  ]
+ },
+ {
+  "id": "KR-PLY-003",
+  "key": "KR-PLY-003_spring_rider",
+  "name": "스프링 흔들놀이",
+  "category": "놀이",
+  "description": "일반형 스프링 흔들놀이: 코일 스프링 + 둥근 옆판 2장 + 좌석·등받이 + 손잡이·발판. 동물·캐릭터 모양 없음",
+  "inferred": "좌석 높이 0.7m",
+  "size_m": [
+   0.88,
+   0.6,
+   1.08
+  ],
+  "triangles": 8412,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 사진 (인터넷_자료 10 (색 계열만), 내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   8412,
+   6234,
+   2186
+  ]
+ },
+ {
+  "id": "KR-PRK-001",
+  "key": "KR-PRK-001_parking_entrance",
+  "name": "지하주차장 출입구",
+  "category": "출입·외곽",
+  "description": "화강석 문틀 + 곡선 경사로(지하 3.2m까지) + 반원 아치 유리 캐노피 + 높이 제한봉. 앱에서는 경사로 자리의 지면을 뚫어(스텐실) 경사로 속이 보임",
+  "inferred": "경사로 폭 6.6m(곡선 2차로 기준 6.5m 이상), 중심 반지름 9.5m → 내변반경 6.2m(기준 6m 이상), 155° 굽음, 깊이 3.2m, 곡선 경사 13.8%(기준 14% 이하). 주차장법 시행규칙 제6조제1항제5호",
+  "size_m": [
+   14.32,
+   26.14,
+   8.39
+  ],
+  "triangles": 66192,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   66192,
+   59571,
+   21516
+  ]
+ },
+ {
+  "id": "KR-PRK-002",
+  "key": "KR-PRK-002_parking_wall_entrance",
+  "name": "지하주차장 출입구 (옹벽형)",
+  "category": "출입·외곽",
+  "description": "단지 데크를 받치는 화강석 옹벽에 뚫린 두 차로 입구 (가운데 분리대, 노랑·검정 보호대, 높이 제한봉 2.4m), 입구 위 검은 띠·파란 주차 표지(글자 없음), 데크 위 유리 난간과 관목",
+  "inferred": "옹벽 16×7m, 높이 4.4m, 입구 폭 7.6m·높이 3.0m (주차장법 시행규칙 제6조: 통로 높이 2.3m 이상, 출입구 5.5m 이상)",
+  "size_m": [
+   16.1,
+   7.57,
+   5.52
+  ],
+  "triangles": 78460,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 단지 정문 뒤 입구 (카카오 로드뷰 2026-07, 로드뷰 03. 내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   78460,
+   39428,
+   14314
+  ]
+ },
+ {
+  "id": "KR-WAL-001",
+  "key": "KR-WAL-001_noise_barrier",
+  "name": "방음벽 (10m 모듈)",
+  "category": "출입·외곽",
+  "description": "도로변 투명 방음벽 한 모듈. 콘크리트 기초 + 회색 강재 기둥·띠 + 투명판",
+  "inferred": "기둥 간격 2m, 높이 6.5m",
+  "size_m": [
+   10.32,
+   0.44,
+   6.55
+  ],
+  "triangles": 4420,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   4420,
+   2390,
+   1206
+  ]
+ },
+ {
+  "id": "KR-WAT-001",
+  "key": "KR-WAT-001_reflecting_pool",
+  "name": "계단식 수경시설 + 경사 낙수벽",
+  "category": "수경시설",
+  "description": "중앙 마당 긴 수경시설. 긴 변 양쪽 7단 화강석 계단(아래 4단은 물에 잠김), 앞쪽 한 모서리가 안으로 꺾인 덩어리 단, 바닥 분수 1줄 10개, 끝 벽은 사다리꼴 단면(바깥 수직, 수조 쪽 경사면으로 물이 흘러내림)",
+  "inferred": "계단 단높이 6.5cm·디딤 24cm, 수심, 낙수벽 높이 1.3m·밑 폭 1.0m, 꺾인 단 길이 4.2m (사진 판독 추정)",
+  "size_m": [
+   25.26,
+   7.26,
+   1.36
+  ],
+  "triangles": 68636,
+  "how_made": "조경 에셋 v3 파이프라인 (trimesh 형상 → Blender 베벨·UV → Poly Haven CC0 2K PBR 재질 → Cycles 렌더 검수 → GLB). 웹용은 meshopt + WebP 압축",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)",
+  "stage": "v3 (디테일·재질·렌더 검수)",
+  "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02",
+  "lod_triangles": [
+   68636,
+   34326,
+   12426
+  ]
+ }
+]
