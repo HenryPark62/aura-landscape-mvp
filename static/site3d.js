@@ -267,8 +267,10 @@ export function mount(el, opts0) {
     const BK = {};
     // 필로티 차도 (앵커 passages 중 road: true): 그 구간은 2개층 높이(PH) 아래를 비움. 화면 좌표 사각형 [X0, X1, Z0, Z1]
     const PH = 2 * K.fh;
+    // 통로마다 비우는 높이 h (기본 2개층), cols: 가운데 기둥 여부 (건물 1층 지하주차장 입구처럼 높이 3m·기둥 없음도 같은 방식)
     const pilotis = ((opts0.anchors && opts0.anchors.passages) || []).filter((q) => q && q.road && q.pts).map((q) => {
-      const W = q.pts.map(([x, y]) => P(x, y)); return [Math.min(...W.map((v) => v[0])), Math.max(...W.map((v) => v[0])), Math.min(...W.map((v) => v[1])), Math.max(...W.map((v) => v[1]))];
+      const W = q.pts.map(([x, y]) => P(x, y)), r = [Math.min(...W.map((v) => v[0])), Math.max(...W.map((v) => v[0])), Math.min(...W.map((v) => v[1])), Math.max(...W.map((v) => v[1]))];
+      r.h = q.h || PH; r.cols = q.cols !== false; return r;
     });
     // 상자에서 사각형을 뺀 나머지 상자들 (XZ 평면, 축 정렬)
     const cutBox = (x0, x1, z0, z1, r) => {
@@ -282,9 +284,10 @@ export function mount(el, opts0) {
       return out;
     };
     const put = (k, x, y, z, sx, sy, sz) => {
-      if (!pilotis.length || y - sy / 2 >= PH) { (BK[k] ||= []).push([x, y, z, sx, sy, sz]); return; }
+      const cut = pilotis.filter((r) => y - sy / 2 < r.h);
+      if (!cut.length) { (BK[k] ||= []).push([x, y, z, sx, sy, sz]); return; }
       let parts = [[x - sx / 2, x + sx / 2, z - sz / 2, z + sz / 2]];
-      for (const r of pilotis) parts = parts.flatMap((q) => cutBox(...q, r));
+      for (const r of cut) parts = parts.flatMap((q) => cutBox(...q, r));
       for (const [a, b, c, d] of parts) if (b - a > 0.01 && d - c > 0.01) (BK[k] ||= []).push([(a + b) / 2, y, (c + d) / 2, b - a, sy, d - c]);
     };
     // 면 기준 배치: side s·n·e·w(남·북·동·서), u = 면 가운데에서 옆으로, y = 높이 중심, du·dy = 크기, out = 벽에서 나온 거리, dep = 두께
@@ -319,18 +322,19 @@ export function mount(el, opts0) {
     const body = (a, color, h) => {
       const mat0 = own(new THREE.MeshStandardMaterial({ color, roughness: 0.95 }));
       // 필로티 차도와 겹치는 동: 아래 PH는 통로를 뺀 조각들, 위는 외곽선 전체
-      const rects = pilotis.map(([X0, X1, Z0, Z1]) => [X0 + cx, X1 + cx, cy - Z1, cy - Z0]);
+      const rects = pilotis.map((q) => { const r = [q[0] + cx, q[1] + cx, cy - q[3], cy - q[2]]; r.h = q.h; r.cols = q.cols; return r; });
       const bb0 = bbox(a.pts), hit = rects.filter((r) => r[0] < bb0.x1 && r[1] > bb0.x0 && r[2] < bb0.y1 && r[3] > bb0.y0);
-      if (!hit.length || h <= PH) { const m = slab(a.pts, color, 0, h); m.material = mat0; m.castShadow = true; return m; }
+      const PHb = hit.length ? Math.max(...hit.map((r) => r.h)) : PH;   // 이 동에서 비우는 높이
+      if (!hit.length || h <= PHb) { const m = slab(a.pts, color, 0, h); m.material = mat0; m.castShadow = true; return m; }
       const BIG = 1e5; let lows = [a.pts];
       for (const [x0, x1, y0, y1] of hit) lows = lows.flatMap((pts) => [clipRect(pts, -BIG, x0, -BIG, BIG), clipRect(pts, x1, BIG, -BIG, BIG), clipRect(pts, x0, x1, -BIG, y0), clipRect(pts, x0, x1, y1, BIG)].filter((q) => q.length >= 3));
-      for (const pts of lows) { const lm = slab(pts, color, 0, PH); lm.material = mat0; lm.castShadow = true; }
+      for (const pts of lows) { const lm = slab(pts, color, 0, PHb); lm.material = mat0; lm.castShadow = true; }
       // 필로티 기둥: 통로 가운데(두 차로 사이), 건물 앞뒤 면 안쪽에 하나씩 (로드뷰 10)
-      for (const [x0, x1, y0, y1] of hit) {
-        const mx = (x0 + x1) / 2; if (mx < bb0.x0 || mx > bb0.x1) continue;
-        for (const yy of [Math.max(y0, bb0.y0) + 0.6, Math.min(y1, bb0.y1) - 0.6]) { const [X, Z] = P(mx, yy); box(0.7, PH, 0.7, PAL.col.c, X, PH / 2, Z); }
+      for (const r of hit) {
+        const [x0, x1, y0, y1] = r, mx = (x0 + x1) / 2; if (!r.cols || mx < bb0.x0 || mx > bb0.x1) continue;
+        for (const yy of [Math.max(y0, bb0.y0) + 0.6, Math.min(y1, bb0.y1) - 0.6]) { const [X, Z] = P(mx, yy); box(0.7, r.h, 0.7, PAL.col.c, X, r.h / 2, Z); }
       }
-      const m = slab(a.pts, color, PH, h - PH); m.material = mat0; m.castShadow = true; return m;
+      const m = slab(a.pts, color, PHb, h - PHb); m.material = mat0; m.castShadow = true; return m;
     };
 
     function apartment(F, a) {

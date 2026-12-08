@@ -118,7 +118,7 @@ export function build(model, opts = {}) {
   }
 
   const issues = [], routes = [], props = [], entrances = [], checks = [];
-  let fireReach = null, routeCells = null;
+  let fireReach = null, routeCells = null, lane = null;   // lane: 차로 중심선에서 거리 (전용구역이 차가 다니는 길을 막지 않게)
   if (planted && stalls.length) {
     // 규칙 2: 주차면 앞 통로. 주차면의 두 짧은 변 중 포장면이 열려 있는 쪽으로 6m
     const AISLE = opts.aisle || 6;
@@ -212,6 +212,9 @@ export function build(model, opts = {}) {
       if (how !== 'auto') { const out = dijkstra(srcs), e = toEdge(out); if (e >= 0 && out.dist[e] > 0) routes.push(trace(e, out.par)); }
       for (const s of srcs) entrances.push({ x: cx(s % nx), y: cy((s - (s % nx)) / nx), how });
       routeCells = [...pathCells];
+      lane = new Float32Array(N).fill(Infinity); { const q = [...pathCells]; for (const c of q) lane[c] = 0;
+        for (let h2 = 0; h2 < q.length; h2++) { const u = q[h2], ui = u % nx, uj = (u - ui) / nx;
+          for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const vi = ui + di, vj = uj + dj; if (!inGrid(vi, vj)) continue; const v = vj * nx + vi; if (lane[v] === Infinity && lane[u] + cell <= 4) { lane[v] = lane[u] + cell; q.push(v); } } } }
       // 소방차가 들어갈 수 있는 곳: 출입구에서 폭 4m 이상으로 이어진 포장면
       const mc = MINC; fireReach = (() => { const d = new Float64Array(N).fill(Infinity), q = srcs.slice(); for (const c of q) d[c] = 0;
         for (let h = 0; h < q.length; h++) { const u = q[h], ui = u % nx, uj = (u - ui) / nx;
@@ -282,6 +285,7 @@ export function build(model, opts = {}) {
           for (let u = -FD / 2; u <= FD / 2 && ok; u += 1) for (let v = -FW / 2; v <= FW / 2; v += 1) {
             const qi = ix(x + u * ca - v * sa), qj = iy(y + u * sa + v * ca), c = inGrid(qi, qj) ? cls[qj * nx + qi] : K.OUT;
             if (c !== K.HARD && c !== K.ROAD) { ok = false; break; }
+            if (lane && lane[qj * nx + qi] <= 3) { ok = false; break; }   // 차로(중심선 3m 안)를 막지 않음
           }
           if (!ok) continue;
           const score = Math.abs(db - (FW / 2 + 4)) + (cls[id] === K.ROAD ? 0 : 1.5);   // 건물에서 4m쯤, 차도 위를 조금 선호

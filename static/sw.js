@@ -1,6 +1,6 @@
 // 오프라인 캐시: 같은 출처 파일은 캐시를 먼저 보여 주고 뒤에서 갱신, 3D 라이브러리(CDN)는 캐시 우선
 // 사이트 맨 위(/sw.js)에 두어야 전체 페이지를 담당함. GitHub Pages 배포와 server.py가 이 파일을 그 위치로 내보냄
-const CACHE = 'aura-v37';
+const CACHE = 'aura-v39';
 const SHELL = ['./', 'static/field.css', 'static/cad.js', 'static/law.js', 'static/cadplot.js', 'static/field.js', 'static/site3d.js', 'static/glb.js', 'static/zones.js', 'static/sample/sample_site.dxf', 'static/sample/preview.svg', 'static/resident.html', 'static/style.css', 'static/plot.js', 'static/local.js', 'static/sandbox.js', 'static/app.js', 'static/tour.js',
   'static/view3d.js', 'static/qr.js', 'static/vote.html', 'static/vote.js', 'static/engine-data.json', 'static/manifest.webmanifest', 'static/icons/icon.svg'];
 

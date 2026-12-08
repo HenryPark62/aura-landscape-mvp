@@ -93,6 +93,8 @@ t('소방차 전용구역: 동마다 한 곳, 포장면 위, 건물에서 떨어
   assert.deepEqual([fz[0].w, fz[0].d], Z.LAW.fireZone.v);
   assert.ok([Z.K.HARD, Z.K.ROAD].includes(at(z, fz[0].x, fz[0].y)));
   assert.ok(z.checks.find((c) => c.id === 'fire-zone').ok);
+  // 차로(출입구→주차 통로 중심선 3m 안)를 막지 않음
+  for (const r of z.routes) for (const [x, y] of r) assert.ok(Math.hypot(x - fz[0].x, y - fz[0].y) > 3 + 0.1, '전용구역이 차로 위');
   // 도면에 전용구역이 이미 있으면 더하지 않음
   assert.equal(Z.build(site({ objects: [{ type: 'firezone', x: 20, y: 30 }] })).props.filter((p) => p.type === 'firezone').length, 0);
 });
