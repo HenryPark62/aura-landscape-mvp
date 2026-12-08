@@ -287,7 +287,7 @@
     const cell = (n, label, cls, tab) => `<button class="f-stat ${cls}" data-tab="${tab}"><b>${n}</b><span>${label}</span></button>`;
     el.innerHTML = cell(hard, '충돌', hard ? 'bad' : 'ok', 'review') + cell(soft, '주의', soft ? 'mid' : 'ok', 'review') + cell(bad, '기준 미달', bad ? 'bad' : 'ok', 'review') + cell(S.changes.length, '현장 변경', S.changes.length ? 'info' : '', 'edit');
     const hint = document.getElementById('hint');
-    if (hint) hint.textContent = S.tool ? `${C.TYPES[S.tool].label}: 놓을 자리를 누름 · 다시 누르면 계속 놓음` : S.moving ? `${S.sel}: 옮길 자리를 누름` : '객체를 누르면 선택 · 끌어서 돌리기, 두 손가락으로 확대';
+    if (hint) hint.textContent = S.tool ? `${C.TYPES[S.tool].label}: 놓을 자리를 누름 · 다시 누르면 계속 놓음` : S.moving ? `${S.sel}: 옮길 자리를 누름` : (matchMedia('(pointer: fine)').matches ? '객체를 누르면 선택 · 끌어서 돌리기, 휠로 확대 · WASD 이동, Q/E 높이, 화살표 둘러보기(고른 객체는 옮기기), Shift 빠르게' : '객체를 누르면 선택 · 끌어서 돌리기, 두 손가락으로 확대');
   }
   function renderViews() {
     const el = document.getElementById('views'); if (!el) return;

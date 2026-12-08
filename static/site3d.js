@@ -1058,6 +1058,58 @@ export function mount(el, opts0) {
   const onMove = (ev) => { if (ev.pointerType === 'mouse' && !ev.buttons && onHover) { onHover(hitAt(ev)); invalidate(); } };
   cv.addEventListener('pointerdown', onDown); cv.addEventListener('pointerup', onUp); cv.addEventListener('pointermove', onMove);
 
+  // ---------- PC 키보드: WASD 이동(보는 방향 기준), Q/E 내려가기·올라가기, 화살표 제자리 둘러보기(←→ 좌우, ↑↓ 올려보기·내려보기), Shift 빠르게
+  // 마우스가 3D 위에 있거나(누르는 순간 :hover로 확인 — 3D가 열릴 때 이미 위에 있어도 됨) 3D를 마지막으로 눌렀을 때만 (옆 패널 스크롤·입력칸은 그대로)
+  const KEYS = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1, KeyQ: 1, KeyE: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1 };
+  const held = new Set(), tap = new Set(); let kbFocus = false, kbT = 0;   // tap: 같은 프레임 안에 눌렀다 뗀 키도 한 걸음은 움직이게
+  const typing = (t) => t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
+  const onKey = (ev) => {
+    if (!KEYS[ev.code]) return;
+    if (ev.type === 'keyup') { held.delete(ev.code); return; }
+    // defaultPrevented: 화면 쪽(field.js)이 먼저 씀 — 객체를 고른 상태의 화살표는 그 객체를 0.5m씩 옮김
+    if (ev.defaultPrevented || ev.ctrlKey || ev.metaKey || ev.altKey || typing(ev.target) || !(el.matches(':hover') || kbFocus) || !el.isConnected) return;
+    ev.preventDefault(); if (!held.has(ev.code)) { held.add(ev.code); tap.add(ev.code); kbT = performance.now(); anim = null; controls.autoRotate = false; invalidate(); }
+  };
+  const onBlur = () => { held.clear(); tap.clear(); };
+  const onDocDown = (ev) => { kbFocus = el.contains(ev.target); };
+  window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKey); window.addEventListener('blur', onBlur); document.addEventListener('pointerdown', onDocDown, true);
+  const kbOff = new THREE.Vector3(), kbSph = new THREE.Spherical(), kbFwd = new THREE.Vector3(), kbRight = new THREE.Vector3();
+  function keyStep(now, shift) {
+    let dt = Math.min(0.05, (now - kbT) / 1000); kbT = now;
+    const tapped = tap.size > 0; if (tapped && dt < 0.08) dt = 0.08;   // 짧게 한 번 누름 = 한 걸음 (약 5°, 눈높이에서 약 0.7m)
+    if ((!held.size && !tapped) || !dt) return false;
+    const on = new Set([...held, ...tap]); tap.clear(); const k = (c) => (on.has(c) ? 1 : 0);
+    kbOff.copy(camera.position).sub(controls.target);
+    const fast = shift ? 2.5 : 1, dist = kbOff.length();
+    const mf = k('KeyW') - k('KeyS'), mr = k('KeyD') - k('KeyA');
+    if (mf || mr) {   // 땅과 나란히 이동: 높이는 그대로 (사람 눈높이에서 걷는 느낌)
+      camera.getWorldDirection(kbFwd); kbFwd.y = 0; if (kbFwd.lengthSq() < 1e-6) kbFwd.set(-kbOff.x, 0, -kbOff.z); kbFwd.normalize();
+      kbRight.set(-kbFwd.z, 0, kbFwd.x);
+      const v = THREE.MathUtils.clamp(dist * 0.9, 4, 60) * fast * dt;
+      const mv = kbFwd.multiplyScalar(mf * v).add(kbRight.multiplyScalar(mr * v));
+      const lim = R * 1.2, nt = controls.target.clone().add(mv);   // 대지에서 너무 멀리 나가지 않게
+      nt.x = THREE.MathUtils.clamp(nt.x, -lim, lim); nt.z = THREE.MathUtils.clamp(nt.z, -lim, lim); mv.subVectors(nt, controls.target);
+      controls.target.add(mv); camera.position.add(mv);
+    }
+    const up = k('KeyE') - k('KeyQ');
+    if (up) {   // 높이만 바꿈: 카메라와 보는 점을 같이 올리고 내림 (보는 각도는 그대로). 땅 밑(눈높이 1.2m 아래)·너무 높은 곳은 막음
+      const v = THREE.MathUtils.clamp(dist * 0.6, 3, 40) * fast * dt * up;
+      const dy = THREE.MathUtils.clamp(camera.position.y + v, 1.2, R * 2) - camera.position.y;
+      camera.position.y += dy; controls.target.y += dy;
+    }
+    const rl = k('ArrowLeft') - k('ArrowRight'), ud = k('ArrowUp') - k('ArrowDown');
+    if (rl || ud) {   // 제자리에서 고개 돌리기: 카메라는 그대로, 보는 점을 카메라 둘레로 돌림 (← 누르면 왼쪽을 봄)
+      kbSph.setFromVector3(kbOff.negate());   // 카메라 → 보는 점
+      kbSph.theta += rl * 1.2 * fast * dt;
+      // 위로는 수평까지만 (보는 점이 카메라보다 높으면 끌기 조작이 카메라를 옮겨 버림), 아래로는 거의 바로 아래까지
+      kbSph.phi = THREE.MathUtils.clamp(kbSph.phi - ud * 0.8 * fast * dt, Math.PI - controls.maxPolarAngle, Math.PI - 0.05);
+      kbOff.setFromSpherical(kbSph); controls.target.copy(camera.position).add(kbOff);
+    }
+    return true;
+  }
+  let kbShift = false; const onShift = (ev) => { kbShift = ev.shiftKey; };
+  window.addEventListener('keydown', onShift); window.addEventListener('keyup', onShift);
+
   let lodT = 0;
   renderer.setAnimationLoop(() => {
     const now = performance.now();
@@ -1067,6 +1119,7 @@ export function mount(el, opts0) {
       if (k >= 1) anim = null;
       lastMove = now; dirty = Math.max(dirty, 2);
     }
+    if ((held.size || tap.size) && keyStep(now, kbShift)) { lastMove = now; dirty = Math.max(dirty, 2); }
     if (controls.update() || controls.autoRotate) { lastMove = now; dirty = Math.max(dirty, 2); }   // 끌기·관성·발표 모드 회전
     if (now - lodT > 400) { lodT = now; GLB.updateLods(camera); }   // 0.4초마다: 가까워진 시설만 더 좋은 단계를 받음
     // AO(구석 음영)는 멈췄을 때만 (움직이는 동안은 장면을 한 번 더 그리는 비용을 아낌). 발표·녹화 단계는 항상
@@ -1241,6 +1294,8 @@ export function mount(el, opts0) {
     dispose() {
       cv.removeEventListener('pointerdown', onDown); cv.removeEventListener('pointerup', onUp); cv.removeEventListener('pointermove', onMove);
       renderer.setAnimationLoop(null); ro.disconnect(); controls.dispose();
+      window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); window.removeEventListener('blur', onBlur); document.removeEventListener('pointerdown', onDocDown, true);
+      window.removeEventListener('keydown', onShift); window.removeEventListener('keyup', onShift);
       dynGeoms.forEach((g) => g.dispose()); geoms.forEach((g) => g.dispose()); ctxGeoms.forEach((g) => g.dispose()); ctxMats.forEach((m) => m.dispose());
       disposed = true;
       if (padMat) { padMat.map.dispose(); padMat.normalMap.dispose(); padMat.dispose(); }
