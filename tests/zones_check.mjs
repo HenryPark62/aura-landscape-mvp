@@ -29,7 +29,7 @@ t('건물도 녹지도 아닌 곳은 포장면', () => {
   assert.equal(at(z, 10, 30), Z.K.HARD);
   assert.equal(at(z, 50, 30), Z.K.BUILDING);
   assert.equal(at(z, 50, 55), Z.K.PLANTING);
-  assert.equal(at(z, -1, -1), Z.K.OUT);
+  assert.equal(at(z, -1, -1), Z.K.VERGE);
 });
 t('주차면과 그 앞 통로', () => {
   assert.equal(at(z, 45, 6), Z.K.STALL);
@@ -112,5 +112,12 @@ t('현장 앵커: 시설·방음벽·필로티 통로', () => {
   assert.equal(za.props.filter((p) => p.type === 'barrier').length, 5);     // 50m ÷ 10m 모듈
   assert.equal(at(za, 50, 30), Z.K.HARD);                                     // 건물 아래 통로는 포장면
   assert.equal(at(za, 35, 30), Z.K.BUILDING);
+});
+t('대지 밖 5m 띠', () => {
+  assert.equal(at(z, -3, 30), Z.K.VERGE);
+  assert.equal(at(z, -6.5, 30), Z.K.OUT);
+  assert.equal(at(z, 50, 63), Z.K.VERGE);
+  assert.equal(at(Z.build(site(), { verge: 0 }), -3, 30), Z.K.OUT);
+  for (const p of z.props) if (p.type !== 'barrier') assert.notEqual(at(z, p.x, p.y), Z.K.VERGE);   // 규칙 배치는 대지 안에만
 });
 console.log('zones ok', n);

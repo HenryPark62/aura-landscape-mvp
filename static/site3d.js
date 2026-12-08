@@ -158,6 +158,7 @@ export function mount(el, opts0) {
     zoneLayers.push({ mesh, key, tex, w: nx * cell, h: ny * cell });
   };
   if (hardBase) {
+    zoneLayer(Zones.K.VERGE, 'ground:block_beige', 0.006, 0xd9d2c4);   // 대지 밖 5m 띠: 도로변 보도 (방음벽·담장이 서는 곳)
     zoneLayer(Zones.K.ROAD, 'ground:asphalt', 0.012, 0x4a4b4f);
     zoneLayer(Zones.K.STALL, 'ground:grassblock', 0.014, 0x6f9a62);
     // 주차선: 주차면 긴 변 두 줄 (흰색 12cm)

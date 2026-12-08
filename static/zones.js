@@ -9,8 +9,8 @@
 //   5. 보행로가 차도와 만나는 좁은 길목(2~9m)에는 볼라드, 보행로 가장자리 녹지에는 보안등
 // AI는 쓰지 않음. 출입구 위치처럼 도면에서 알 수 없는 것만 opts(현장 앵커)로 받음.
 
-export const K = { OUT: 0, HARD: 1, BUILDING: 2, PLANTING: 3, STALL: 4, ROAD: 5 };
-export const KIND_LABEL = { [K.HARD]: '보도·광장', [K.BUILDING]: '건물', [K.PLANTING]: '녹지', [K.STALL]: '주차구획', [K.ROAD]: '차도' };
+export const K = { OUT: 0, HARD: 1, BUILDING: 2, PLANTING: 3, STALL: 4, ROAD: 5, VERGE: 6 };
+export const KIND_LABEL = { [K.HARD]: '보도·광장', [K.BUILDING]: '건물', [K.PLANTING]: '녹지', [K.STALL]: '주차구획', [K.ROAD]: '차도', [K.VERGE]: '대지 밖 띠' };
 
 // 규칙의 법령 근거와 기준값. ok: 조문 원문으로 확인함(2026-12-08), 아니면 '확인 필요'(표·별표를 직접 읽지 못함)
 export const LAW = {
@@ -52,7 +52,8 @@ class Heap {
 }
 
 export function build(model, opts = {}) {
-  const cell = opts.cell || 0.5, pad = 2;
+  // 대지 밖 띠: 경계에서 VERGE m 바깥까지 (방음벽·담장·도로변 보도처럼 경계 바깥에 서는 것을 보여 주려고). 구획 규칙은 대지 안에서만
+  const VERGE = opts.verge ?? 5, cell = opts.cell || 0.5, pad = VERGE + 2;
   const [ex0, ey0, ex1, ey1] = model.ext;
   const x0 = ex0 - pad, y0 = ey0 - pad, nx = Math.ceil((ex1 - ex0 + 2 * pad) / cell), ny = Math.ceil((ey1 - ey0 + 2 * pad) / cell), N = nx * ny;
   const cls = new Uint8Array(N);
@@ -79,6 +80,15 @@ export function build(model, opts = {}) {
     }
   };
   fill(model.boundary, K.HARD);
+  if (VERGE > 0) {   // 대지 칸에서 거리 VERGE m 이내의 바깥 칸 (두 번 훑는 거리 변환)
+    const dv = new Float32Array(N).fill(1e6); for (let id = 0; id < N; id++) if (cls[id]) dv[id] = 0;
+    const a1 = cell, a2 = cell * Math.SQRT2;
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const id = j * nx + i; let d = dv[id];
+      if (i > 0) d = Math.min(d, dv[id - 1] + a1); if (j > 0) { d = Math.min(d, dv[id - nx] + a1); if (i > 0) d = Math.min(d, dv[id - nx - 1] + a2); if (i < nx - 1) d = Math.min(d, dv[id - nx + 1] + a2); } dv[id] = d; }
+    for (let j = ny - 1; j >= 0; j--) for (let i = nx - 1; i >= 0; i--) { const id = j * nx + i; let d = dv[id];
+      if (i < nx - 1) d = Math.min(d, dv[id + 1] + a1); if (j < ny - 1) { d = Math.min(d, dv[id + nx] + a1); if (i < nx - 1) d = Math.min(d, dv[id + nx + 1] + a2); if (i > 0) d = Math.min(d, dv[id + nx - 1] + a2); } dv[id] = d; }
+    for (let id = 0; id < N; id++) if (!cls[id] && dv[id] <= VERGE) cls[id] = K.VERGE;
+  }
   for (const a of model.areas) if (a.cls === 'planting' || a.cls === 'shrubmass') fill(a.pts, K.PLANTING, (c) => c === K.HARD);
   for (const a of model.areas) if (a.cls === 'building') fill(a.pts, K.BUILDING, (c) => c !== K.OUT);
   // 현장 앵커 (opts.anchors, 도면에서 알 수 없는 것): entrances 차량 출입구, passages 필로티 통로(건물 아래를 지나는 길), objects 시설, barriers 방음벽 선
@@ -159,7 +169,8 @@ export function build(model, opts = {}) {
       }
       return { dist, par };
     };
-    const edgeCell = (id) => { const i = id % nx, j = (id - i) / nx; return i === 0 || j === 0 || i === nx - 1 || j === ny - 1 || cls[id - 1] === K.OUT || cls[id + 1] === K.OUT || cls[id - nx] === K.OUT || cls[id + nx] === K.OUT; };
+    const edgeCell = (id) => { const i = id % nx, j = (id - i) / nx; return i === 0 || j === 0 || i === nx - 1 || j === ny - 1 || out(cls[id - 1]) || out(cls[id + 1]) || out(cls[id - nx]) || out(cls[id + nx]); };
+    function out(c) { return c === K.OUT || c === K.VERGE; }
     const snap = (x, y, maxR = 40) => {   // 가장 가까운 넓은 포장 칸
       let best = -1, bd = maxR * maxR; const ci = ix(x), cj = iy(y), R = Math.ceil(maxR / cell);
       for (let j = Math.max(0, cj - R); j <= Math.min(ny - 1, cj + R); j++) for (let i = Math.max(0, ci - R); i <= Math.min(nx - 1, ci + R); i++) {
