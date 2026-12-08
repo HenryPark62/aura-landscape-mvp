@@ -122,4 +122,23 @@ t('자연지반·인공지반, 뿌리 강한 수종, 개구부', () => {
   assert.equal(item(ev, 'localSpecies').value, '1주 (전나무)');               // 용인: 시목 가정
 });
 
+// ---- 시설 이름 표기 + 인출선: 블록 없이 그린 시설을 화살 끝 자리에 세움
+const leader = (l, pts) => ['0', 'LEADER', '8', l, ...pts.flatMap(([x, y]) => ['10', x, '20', y])];
+t('인출선 표기로 시설 세우기', () => {
+  const m = C.load(dxf([
+    rect('L-대지경계', 0, 0, 40, 30), ins('L-시설물', 'BENCH01', 30, 20),
+    txt('L-계획-TEXT', '파고라A', 12, 25, 0.5), leader('L-계획-DIM', [[8, 20], [11.5, 25.2]]),          // 화살 끝 (8, 20), 꼬리는 글자 앞
+    txt('L-계획-TEXT', '앉음벽', 20, 6, 0.5), leader('L-계획-DIM', [[18, 9], [21.6, 6.3]]),             // 꼬리가 글자 뒤
+    txt('L-계획-TEXT', '등의자', 31, 24, 0.5), leader('L-계획-DIM', [[30.5, 20.5], [30.8, 24.2]]),      // 이미 벤치 블록이 있는 자리: 더하지 않음
+    txt('L-계획-TEXT', '하부:평의자', 12, 24, 0.5), leader('L-계획-DIM', [[8, 20], [11.5, 24.2]]),      // 딸린 설명: 건너뜀
+    txt('L-계획-TEXT', '놀이터 예정', 5, 5, 0.5),                                                       // 인출선 없음: 건너뜀
+  ])).model;
+  const by = m.objects.filter((o) => o.byLabel);
+  assert.equal(m.labelFacilities, 2);
+  assert.deepEqual(by.map((o) => [o.type, o.label, o.x, o.y]), [['shelter', '파고라A', 8, 20], ['seatwall', '앉음벽', 18, 9]]);
+  assert.ok(by.every((o) => /^F\d+$/.test(o.id) && o.origin === 'design'));
+  assert.equal(m.objects.filter((o) => o.type === 'bench').length, 1);
+  assert.equal(C.TYPES.seatwall.label, '앉음벽');
+});
+
 console.log(`law ok ${n}`);

@@ -240,7 +240,8 @@
       view3d = view3d || await import('./site3d.js');
       if (S.step !== 2 || !document.getElementById('stage')) return;
       box.innerHTML = '';
-      viewer = view3d.mount(box, { model: CUR, conflicts: CONF, selected: S.sel, onPick, onHover, kind: S.profile.kind });
+      viewer = view3d.mount(box, { model: CUR, conflicts: CONF, selected: S.sel, onPick, onHover, kind: S.profile.kind, present: S.present });
+      if (S.present) viewer.setPresent(true);
     } catch (e) { box.innerHTML = '<p class="viewer-msg">이 기기에서는 3D를 열 수 없음. 인터넷 연결을 확인해 주세요.</p>'; }
   }
   function refresh(opts = {}) {
@@ -258,7 +259,8 @@
   function renderViews() {
     const el = document.getElementById('views'); if (!el) return;
     const cur = viewer ? viewer.view() : 'oblique';
-    el.innerHTML = [['oblique', '비스듬히'], ['top', '위에서'], ['eye', '사람 눈높이'], ['floor', `${floorOf()}층${S.profile.kind === 'apt' ? ' 창' : ''}에서`]].map(([k, t]) => `<button data-view="${k}" aria-pressed="${cur === k}">${t}</button>`).join('');
+    el.innerHTML = [['oblique', '비스듬히'], ['top', '위에서'], ['eye', '사람 눈높이'], ['floor', `${floorOf()}층${S.profile.kind === 'apt' ? ' 창' : ''}에서`]].map(([k, t]) => `<button data-view="${k}" aria-pressed="${cur === k}">${t}</button>`).join('')
+      + `<button data-act="present" aria-pressed="${!!S.present}" title="충돌·선택 표시를 숨기고 천천히 돌아봄">발표 보기</button>`;
   }
   function renderSide(opts = {}) {
     const el = document.getElementById('side'); if (!el) return;
@@ -524,6 +526,7 @@
     if (d.act === 'sampleset') { await openSampleSet(); return; }
     if (d.act === 'reopen') { MODEL = null; DOC = null; DOCS = []; FILES = []; S.text = null; S.files = null; S.name = null; S.changes = []; S.sel = null; msg = null; IDB.put('files', []).catch(() => {}); render(); return; }
     if (d.act === 'print') { window.print(); return; }
+    if (d.act === 'present') { S.present = !S.present; if (viewer) viewer.setPresent(S.present); renderViews(); save(); return; }
     if (d.view) { if (!viewer) return; d.view === 'floor' ? viewer.setView('floor', floorOf()) : viewer.setView(d.view); setTimeout(renderViews, 0); return; }
     if (d.tab) { S.tab = d.tab; renderSide(); save(); return; }
     if (d.prof) {

@@ -26,17 +26,50 @@ const pending = new Map();
 const ready = new Map();   // key → { obj, size } (불러온 뒤 바로 꺼내 쓰기)
 
 // 바닥 중앙을 원점으로 옮기고 크기를 잼. 메시는 그림자를 켜고 공유 표시(정리할 때 지우지 않게)
-function prep(gltf) {
+// keepOrigin: 원점(줄기 밑동)을 그대로 두고, 폭은 원점에서 가장 먼 가지까지의 두 배로 잼 (수목 형상)
+function prep(gltf, keepOrigin = false) {
   const root = gltf.scene;
   root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
-  root.position.sub(new THREE.Vector3(c.x, box.min.y, c.z));
+  if (keepOrigin) { size.x = size.z = 2 * Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z); size.y = box.max.y; }
+  else root.position.sub(new THREE.Vector3(c.x, box.min.y, c.z));
   const obj = new THREE.Group(); obj.add(root);
   obj.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; m.userData.glb = true; } });
   return { obj, size };
 }
 
+// ---------- 수종별 형상 (tools/make_trees.py): 형상만 있는 GLB + 위 수목 4종에서 빌린 재질. 키는 'tree:<수종>'
+const TREE_BASE = new URL('./models/trees/', import.meta.url).href;
+let species = null, speciesP = null;
+export function loadSpecies() {
+  speciesP = speciesP || fetch(`${TREE_BASE}species.json`).then((r) => r.json()).then((j) => { species = j; return j; }).catch((e) => { console.warn('수종 목록을 못 읽음', e); species = {}; return species; });
+  return speciesP;
+}
+// 도면 수종 이름 → 'tree:<수종>' (목록을 아직 못 읽었거나 없는 수종이면 null)
+export function speciesKey(label) {
+  if (!species || !label) return null;
+  for (const [k, e] of Object.entries(species)) if (e.names.some((n) => label.includes(n))) return `tree:${k}`;
+  return null;
+}
+const matOf = (asset, re) => { let m = null; asset.obj.traverse((q) => { if (!m && q.isMesh && re.test(q.material.name || q.name)) m = q.material; }); return m; };
+async function loadTree(key) {
+  const sp = (await loadSpecies())[key.slice(5)]; if (!sp) return null;
+  const [g, bark, card] = await Promise.all([loader.loadAsync(`${TREE_BASE}${sp.file}.glb`), load(sp.bark), load(sp.card)]);
+  if (!bark || !card) return null;
+  const leaf = matOf(card, /card/i).clone(); leaf.color.setRGB(sp.tint[0], sp.tint[1], sp.tint[2]); leaf.name = `card_${key.slice(5)}`;
+  const wood = matOf(bark, /bark/i);
+  g.scene.traverse((m) => { if (m.isMesh) m.material = /card/i.test(m.name) ? leaf : wood; });
+  return prep(g, true);
+}
+
 export function load(key) {
+  if (key.startsWith('tree:')) {
+    if (!pending.has(key)) {
+      loader = loader || new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+      pending.set(key, loadTree(key).then((a) => { if (a) ready.set(key, a); return a; }).catch((e) => { console.warn('수종 형상 불러오기 실패', key, e); return null; }));
+    }
+    return pending.get(key);
+  }
   if (!FILES[key]) return Promise.resolve(null);
   if (!pending.has(key)) {
     loader = loader || new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -83,4 +116,25 @@ export function surface(key) {
   }
   m.side = THREE.FrontSide;
   return m;
+}
+
+// 같은 모형 여러 개를 한 번에 그림 (수목). items: [{ x, z, r 수관 반지름, h 높이, yaw }] → InstancedMesh 묶음
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _p = new THREE.Vector3(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+export function instanced(key, items, { shadow = true } = {}) {
+  const a = get(key); if (!a || !items.length) return null;
+  const g = new THREE.Group(), span = Math.max(a.size.x, a.size.z);
+  a.obj.updateMatrixWorld(true);
+  a.obj.traverse((src) => {
+    if (!src.isMesh) return;
+    const im = new THREE.InstancedMesh(src.geometry, src.material, items.length);
+    items.forEach((it, i) => {
+      const k = (2 * it.r) / span;
+      _m.compose(_p.set(it.x, 0, it.z), _q.setFromAxisAngle(_up, it.yaw || 0), _s.set(k, it.h / a.size.y, k)).multiply(src.matrixWorld);
+      im.setMatrixAt(i, _m);
+    });
+    im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere();
+    im.castShadow = shadow; im.receiveShadow = true; im.userData.glb = true;
+    g.add(im);
+  });
+  return g;
 }

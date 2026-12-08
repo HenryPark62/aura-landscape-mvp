@@ -303,6 +303,7 @@ export function mount(el, opts0) {
   const trunkG = new THREE.CylinderGeometry(0.75, 1, 1, 8); geoms.push(trunkG);
   const coneG = new THREE.CylinderGeometry(0, 1, 1, 12); geoms.push(coneG);
   let heavy = false;   // 객체가 많으면 수목 그림자 끔
+  const pickG = new THREE.CylinderGeometry(1, 1, 1, 10), pickMat = new THREE.MeshBasicMaterial(); geoms.push(pickG);
   const shared = (g, color, x, y, z, sx, sy, sz) => { const m = new THREE.Mesh(g, mat(color)); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = !heavy; m.receiveShadow = !heavy; parent.add(m); return m; };
   const maxFloors = Math.max(KIND.apt.floors, ...buildings.map((a) => a.floors || 0));
   let pickables = [];
@@ -312,8 +313,9 @@ export function mount(el, opts0) {
   const glbKey = (o) => {
     const lb = o.label || '';
     switch (o.type) {
-      case 'tree': return /메타|낙우송/.test(lb) ? 'metasequoia' : treeTop(o) >= 7 ? 'hackberry' : 'multistem';
-      case 'conifer': return /메타|낙우송/.test(lb) ? 'metasequoia' : 'pine';
+      // 수목: 도면 수종 이름으로 수종별 형상(tree:*)을 먼저 찾고, 없으면 기본 4종
+      case 'tree': return /메타|낙우송/.test(lb) ? 'metasequoia' : /느티|팽나무|푸조/.test(lb) ? 'hackberry' : GLB.speciesKey(lb) || (treeTop(o) >= 7 ? 'hackberry' : 'multistem');
+      case 'conifer': return /메타|낙우송/.test(lb) ? 'metasequoia' : /소나무|해송|곰솔|반송/.test(lb) ? 'pine' : GLB.speciesKey(lb) || 'pine';
       case 'shrub': return /억새|수크령|그라스|그래스|갈대|사초|띠/.test(lb) ? 'grass' : null;
       case 'shelter': return 'slatPavilion';
       case 'canopy': return 'shadeSail';
@@ -365,7 +367,7 @@ export function mount(el, opts0) {
       if (opt.sign) box(Math.min(W * 0.6, 3), 0.45, 0.06, 0x2f6b3d, 0, h - 0.45, D / 2 + 0.05, false);
       if (name) tag(name, h + 1.2);
     };
-    const gk = glbKey(o), gm = gk && GLB.get(gk) ? glbModel(o, gk) : null;
+    const gk = glbKey(o), gm = gk && GLB.get(gk) && o.cat !== 'tree' ? glbModel(o, gk) : null;   // 수목은 draw()에서 수종별로 묶어 그림
     if (gm) { g.add(gm); parent = pb; return g; }
     switch (o.type) {
       case 'tree': {   // 도면 규격 H(수고)가 있으면 그 높이
@@ -387,6 +389,7 @@ export function mount(el, opts0) {
         for (let k = -3; k <= 3; k++) box(0.08, 0.14, d, C.wood, k * (w / 7), 2.7, 0);
         box(w, 0.12, 0.12, C.post, 0, 2.6, -(d / 2 - 0.2)); box(w, 0.12, 0.12, C.post, 0, 2.6, d / 2 - 0.2);
         box(w * 0.6, 0.08, 0.45, C.wood, 0, 0.45, 0); break;
+      case 'seatwall': box(w, 0.38, d, 0xbdb7aa, 0, 0.19, 0); box(w + 0.04, 0.05, d + 0.06, C.wood, 0, 0.405, 0); break;   // 앉음벽: 석재 벽 + 목재 좌판
       case 'bench': box(w, 0.08, d, C.wood, 0, 0.45, 0); box(w, 0.4, 0.06, C.wood, 0, 0.7, -d / 2 + 0.05); box(0.08, 0.42, d * 0.8, C.metal, -w / 2 + 0.2, 0.21, 0); box(0.08, 0.42, d * 0.8, C.metal, w / 2 - 0.2, 0.21, 0); break;
       // ---- 쉼터·휴게
       case 'pavilion': {   // 정자: 마루 + 기둥 4 + 단청 띠 + 기와 모임지붕
@@ -549,11 +552,13 @@ export function mount(el, opts0) {
   }
 
   let lastConf = conflicts, lastSel = selected;
+  let present = !!opts0.present;   // 발표 보기: 충돌 고리·선택·이동 표시를 숨기고 천천히 돌아봄
   function draw(m, conf, sel) {
     lastConf = conf; lastSel = sel;
     dynGeoms.forEach((g) => g.dispose());
-    dyn.traverse((o) => { if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } if (o.material && o.material.isMeshBasicMaterial) o.material.dispose(); });
+    dyn.traverse((o) => { if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } if (o.isInstancedMesh) o.dispose(); else if (o.material && o.material.isMeshBasicMaterial) o.material.dispose(); });
     dyn.clear(); dynGeoms = []; pickables = [];
+    const batches = new Map();
     heavy = m.objects.length > 300;
     const pb = parent, gb = gl; parent = dyn; gl = dynGeoms;
     for (const o of m.objects) {
@@ -565,22 +570,40 @@ export function mount(el, opts0) {
         dynGeoms.push(tube); const mm = new THREE.Mesh(tube, mat(C.obstacle)); mm.userData.id = o.id; dyn.add(mm); pickables.push(mm);
         continue;
       }
-      const g = model3d(o, X, Z);
-      g.userData.id = o.id; g.traverse((q) => { q.userData.id = o.id; });
-      dyn.add(g); pickables.push(g);
-      if (o.moved) {
+      const tk = o.cat === 'tree' ? glbKey(o) : null;
+      if (tk && GLB.get(tk)) {   // 수목: 수종별로 모아 한 번에 그림 (아래). 좌표 시드로 방향·크기(0.9~1배)를 조금씩 다르게
+        const k = 0.9 + hash(o.x, o.y) * 0.1;
+        (batches.get(tk) || batches.set(tk, []).get(tk)).push({ id: o.id, x: X, z: Z, r: (o.r || 1.5) * k, h: treeTop(o) * k, yaw: hash(o.y, o.x) * Math.PI * 2 });
+      } else {
+        const g = model3d(o, X, Z);
+        g.userData.id = o.id; g.traverse((q) => { q.userData.id = o.id; });
+        dyn.add(g); pickables.push(g);
+      }
+      if (o.moved && !present) {
         const [ox, oz] = P(o.x0, o.y0);
         ring(ox, oz, (o.r || Math.max(o.w, o.d) / 2), C.ghost, 0.07, 0.1, true);
         const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(ox, 0.12, oz), new THREE.Vector3(X, 0.12, Z)]); dynGeoms.push(lg);
         dyn.add(new THREE.Line(lg, new THREE.LineBasicMaterial({ color: C.conflict })));
       }
     }
-    for (const c of conf) {
+    // 수목 묶음: 수종마다 InstancedMesh. 누르기는 보이지 않는 원기둥(수관 범위)으로 받음
+    const picks = [];
+    for (const [tk, items] of batches) {
+      const g = GLB.instanced(tk, items, { shadow: !heavy || HQ }); if (!g) continue;
+      dyn.add(g); picks.push(...items);
+    }
+    if (picks.length) {
+      const pm = new THREE.InstancedMesh(pickG, pickMat, picks.length), mx = new THREE.Matrix4();
+      picks.forEach((it, i) => pm.setMatrixAt(i, mx.makeScale(it.r, it.h, it.r).setPosition(it.x, it.h / 2, it.z)));
+      pm.instanceMatrix.needsUpdate = true; pm.computeBoundingSphere(); pm.visible = false; pm.userData.ids = picks.map((it) => it.id);
+      dyn.add(pm); pickables.push(pm);
+    }
+    for (const c of present ? [] : conf) {
       const o = m.objects.find((q) => q.id === c.a); if (!o || o.deleted) continue;
       const [X, Z] = P(o.x, o.y);
       ring(X, Z, (o.r || Math.max(o.w, o.d) / 2) + 0.4, c.sev === '충돌' ? C.conflict : 0xe8b43a, 0.09, 0.18);
     }
-    if (sel) {
+    if (sel && !present) {
       const o = m.objects.find((q) => q.id === sel);
       if (o && !o.deleted) { const [X, Z] = P(o.x, o.y); ring(X, Z, (o.r || Math.max(o.w, o.d) / 2) + 0.15, C.select, 0.1, 0.22); }
     }
@@ -621,13 +644,38 @@ export function mount(el, opts0) {
     oblique: () => { const tall = kind === 'apt' && (R > 120 || buildings.some((a) => a.floors));   // 큰 단지·층수 표기 도면: 고층 동이 조경을 가리지 않게 더 위에서
       const dir = new THREE.Vector3(-0.3, tall ? 2.6 : 1.15, tall ? 0.7 : 0.85), d = fit(SW + 6, SH + 6) * (camera.aspect < 1 ? 1.15 : 1.12); return { pos: dir.normalize().multiplyScalar(d).add(new THREE.Vector3(0, 0, 3)).toArray(), target: [0, 0, 3] }; },
     top: () => ({ pos: [0, fit(SW + 2, SH + 2) + 1, 0.01], target: [0, 0, 0] }),
-    eye: () => ({ pos: [0, 1.6, SH / 2 + (kind === 'villa' ? -1 : 2)], target: [0, 1.4, 0] }),   // 주택은 울타리 안쪽에서
+    eye: () => eyeSpot() || { pos: [0, 1.6, SH / 2 + (kind === 'villa' ? -1 : 2)], target: [0, 1.4, 0] },   // 주택은 울타리 안쪽에서
     floor: (n = 3) => {
       const K = KIND[kind], y = Math.max(1.6, Math.min(n, kind === 'apt' ? maxFloors : K.floors) * K.fh - 1.4), front = frontAt();
       if (!front) return { pos: [0, y, -SH / 2], target: [0, 0, SH / 4] };
       return { pos: [front[0], y, front[1] + 1.2], target: [front[0] * 0.3, 0, front[1] + Math.min(SH * 0.7, 18 + y * 0.3)] };
     },
   };
+  // 사람 눈높이 자리 찾기: 포장 면 위(건물에서 3m 이상)에 서서 8방향 가운데 수목·시설이 가장 많이 보이고 건물에 막히지 않는 쪽
+  // 넓은 단지에서 대지 가장자리 벽 앞에 서지 않게 함. 포장 면이 없으면 기본 자리
+  function eyeSpot() {
+    const pav = curModel.areas.filter((a) => a.cls === 'paving' && a.area > 12), objs = curModel.objects.filter((o) => !o.deleted && o.cat !== 'obstacle');
+    if (!pav.length || objs.length < 4) return null;
+    const dist = (x, y, pts) => { let d = Infinity; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [ax, ay] = pts[j], [bx, by] = pts[i], dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / L)) : 0; d = Math.min(d, Math.hypot(x - ax - t * dx, y - ay - t * dy)); } return d; };
+    const blocked = (x, y) => buildings.some((b) => ptIn([x, y], b.pts) || dist(x, y, b.pts) < 3);
+    let best = null;
+    for (const a of pav) {
+      const cx0 = a.pts.reduce((s, p) => s + p[0], 0) / a.pts.length, cy0 = a.pts.reduce((s, p) => s + p[1], 0) / a.pts.length;
+      for (const [x, y] of [[cx0, cy0], ...a.pts.filter((_, i) => i % Math.max(1, Math.floor(a.pts.length / 6)) === 0).map((p) => [(p[0] + cx0) / 2, (p[1] + cy0) / 2])]) {
+        if (!ptIn([x, y], a.pts) || blocked(x, y) || objs.some((o) => Math.hypot(o.x - x, o.y - y) < (o.r || 1) + 1)) continue;
+        for (let k = 0; k < 8; k++) {
+          const ux = Math.cos(k * Math.PI / 4), uy = Math.sin(k * Math.PI / 4);
+          if ([4, 8, 12].some((t) => blocked(x + ux * t, y + uy * t))) continue;   // 바로 앞이 건물이면 제외
+          let sc = 0;
+          for (const o of objs) { const dx = o.x - x, dy = o.y - y, d = Math.hypot(dx, dy); if (d < 4 || d > 45) continue; const c = (dx * ux + dy * uy) / d; if (c > 0.82) sc += (o.cat === 'facility' ? 2.5 : 1) * (d < 25 ? 1 : 0.5); }
+          if (!best || sc > best.sc) best = { sc, x, y, ux, uy };
+        }
+      }
+    }
+    if (!best) return null;
+    const [X, Z] = P(best.x, best.y), [TX, TZ] = P(best.x + best.ux * 18, best.y + best.uy * 18);
+    return { pos: [X, 1.6, Z], target: [TX, 1.9, TZ] };
+  }
   let anim = null, last = 'oblique', lastArg = null;
   function setView(name, arg, instant) {
     if (!views[name]) return; last = name; lastArg = arg;
@@ -657,8 +705,8 @@ export function mount(el, opts0) {
     const b = renderer.domElement.getBoundingClientRect();
     ndc.set(((ev.clientX - b.left) / b.width) * 2 - 1, -((ev.clientY - b.top) / b.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
-    const objs = ray.intersectObjects(pickables, true);
-    const id = objs.length ? objs[0].object.userData.id : null;
+    const objs = ray.intersectObjects(pickables, true), hit = objs[0];
+    const id = !hit ? null : hit.instanceId != null && hit.object.userData.ids ? hit.object.userData.ids[hit.instanceId] : hit.object.userData.id;
     const g = new THREE.Vector3();
     const pt = ray.ray.intersectPlane(floor, g) ? { x: g.x + cx, y: cy - g.z } : null;
     return { id, pt };
@@ -694,15 +742,20 @@ export function mount(el, opts0) {
     }
   }
   function ensure(m) {
-    const keys = [...surfs.map((q) => q[1]), ...m.objects.filter((o) => !o.deleted).map(glbKey).filter(Boolean)];
-    if (keys.every((k) => GLB.get(k))) { applySurfaces(); return; }
-    GLB.preload(keys).then(() => { if (disposed) return; applySurfaces(); draw(curModel, lastConf, lastSel); el.__glbReady = true; });
+    GLB.loadSpecies().then(() => {   // 수종 목록을 읽은 뒤에 필요한 모형을 정함
+      if (disposed) return;
+      const keys = [...surfs.map((q) => q[1]), ...m.objects.filter((o) => !o.deleted).map(glbKey).filter(Boolean)];
+      if (keys.every((k) => GLB.get(k))) { applySurfaces(); if (!el.__glbReady) { el.__glbReady = true; draw(curModel, lastConf, lastSel); } return; }   // 처음 한 번은 수종 형상으로 다시 그림
+      GLB.preload(keys).then(() => { if (disposed) return; applySurfaces(); draw(curModel, lastConf, lastSel); el.__glbReady = true; });
+    });
   }
   ensure(model);
 
   return {
     update(m, opts = {}) { curModel = m; draw(m, opts.conflicts || [], opts.selected || null); ensure(m); },
     setView, focus, setGhost,
+    setPresent(on) { present = !!on; controls.autoRotate = present; controls.autoRotateSpeed = 0.45; draw(curModel, lastConf, lastSel); },
+    presenting: () => present,
     setKind(k) { if (!KIND[k] || k === kind) return; kind = k; buildContext(); ctx.scale.y = last === 'top' && kind === 'apt' ? 0.08 : 1; if (last === 'floor') setView('floor', lastArg); },
     view: () => last,
     snapshot: () => renderer.domElement.toDataURL('image/png'),

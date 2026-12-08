@@ -73,6 +73,7 @@
     pavilion: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '정자', w: 3.6, d: 3.6, h: 4.2, kinds: ['apt', 'villa'] },
     canopy: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '그늘막', w: 4, d: 4, h: 3, kinds: ALL },
     bench: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '벤치', w: 1.8, d: 0.6, h: 0.5, kinds: ALL },
+    seatwall: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '앉음벽', w: 3, d: 0.5, h: 0.45, kinds: ALL },
     picnic: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '피크닉 테이블', w: 2, d: 1.8, h: 0.8, kinds: ALL },
     parasol: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '파라솔 테이블', w: 2.4, d: 2.4, h: 2.5, kinds: ['mall', 'villa'] },
     swingbench: { cat: 'facility', ui: 'structure', grp: '쉼터·휴게', label: '흔들 벤치', w: 2.2, d: 1.4, h: 2.1, kinds: ['apt', 'villa'] },
@@ -116,6 +117,7 @@
     ['swingbench', /흔들\s*(벤치|의자)|SWING.?BENCH/i],
     ['parasol', /파라솔|PARASOL/i],
     ['picnic', /피크닉|테이블|PICNIC|TABLE/i],
+    ['seatwall', /앉음벽|SEAT.?WALL/i],
     ['bench', /벤치|BENCH|의자|SEAT/i],
     ['dogpark', /반려견|애견|DOG/i],
     ['swing', /그네|SWING/i],
@@ -545,6 +547,31 @@
     return out;
   }
 
+  // 시설 이름 표기 + 인출선: 블록 없이 선으로만 그린 시설(파고라·의자·앉음벽·수경시설 등)을 화살 끝 자리에 종류 기본 크기로 세움
+  // 같은 종류 시설이 이미 그 근처에 있으면(블록으로 읽힌 것) 더하지 않음. 원본 엔티티가 없어 수정 도면에는 위치 표시만 남음
+  function readFacilityLabels(m, boundary) {
+    const leaders = m.texts.filter((t) => t.leader && t.pts.length >= 2);
+    const labels = m.texts.filter((t) => !t.leader && /[가-힣]{2,}/.test(t.s) && !/_(Name|Size)$/i.test(t.layer) && !/^\d+\s*-/.test(t.s));
+    const typeOf = (name) => { const q = name.replace(/\s+/g, ''); for (const [k, re] of BLOCK_RULES) if (TYPES[k] && TYPES[k].cat === 'facility' && TYPES[k].ui === 'structure' && re.test(q)) return k; return null; };
+    let n = 0;
+    for (const t of labels) {
+      if (/^하부|^상부/.test(t.s)) continue;   // '하부: 평의자'처럼 다른 시설에 딸린 설명
+      const type = typeOf(t.s); if (!type) continue;
+      const x1 = t.x + t.s.length * t.h * 0.9;   // 글자 줄의 끝 (인출선 꼬리는 글자 앞이나 뒤에 붙음)
+      for (const l of leaders) {
+        const tail = l.pts[l.pts.length - 1], tip = l.pts[0];
+        const dx = tail[0] < t.x ? t.x - tail[0] : tail[0] > x1 ? tail[0] - x1 : 0, dy = Math.abs(tail[1] - (t.y + t.h / 2));
+        if (Math.hypot(dx, dy) > Math.max(1.2, t.h * 1.6)) continue;
+        if (boundary && !inPoly(tip, boundary)) continue;
+        const T = TYPES[type];
+        if (m.objects.some((o) => o.type === type && Math.hypot(o.x - tip[0], o.y - tip[1]) < Math.max(5, o.w || 0, o.d || 0))) continue;
+        m.objects.push({ id: '', type, cat: T.cat, label: t.s.replace(/\s+/g, ''), r: T.r, w: T.w, d: T.d, h: T.h, rot: 0, evergreen: false, origin: 'design', x: tip[0], y: tip[1], layer: t.layer, byLabel: true, src: 0 });
+        n += 1;
+      }
+    }
+    return n;
+  }
+
   // 수종명 표기("6-느티나무")와 규격("H4.5xR20")을 인출선으로 수목 블록에 연결 → 블록마다 가장 많이 가리킨 수종
   function readPlantLabels(m) {
     const names = m.texts.filter((t) => !t.leader && /_Name$/i.test(t.layer) && /^\d+\s*-\s*\S/.test(t.s));
@@ -649,6 +676,7 @@
       const nm = m.texts.find((t) => !t.leader && inArea([t.x, t.y], a) && /^\d{2,4}\s*동$/.test(t.s));
       if (nm && m.texts.filter((t) => t.s === nm.s).length === 1) a.name = nm.s.replace(/\s+/g, '');   // 같은 동 이름이 여러 곳이면(기준층 블록) 안 씀
     }
+    m.labelFacilities = readFacilityLabels(m, bnd ? bnd.pts : null);
     // 번호: 종류별 순번 (파일 순서대로)
     const seq = { tree: 0, shrub: 0, facility: 0, obstacle: 0 };
     m.objects.forEach((o) => { seq[o.cat] += 1; o.id = `${PREFIX[o.cat]}${String(seq[o.cat]).padStart(2, '0')}`; });
