@@ -104,6 +104,11 @@
     clock: { cat: 'facility', ui: 'art', label: '시계탑', w: 1, d: 1, h: 3.6, kinds: ['apt', 'mall'] },
     lamp: { cat: 'facility', ui: 'art', label: '보안등', w: 0.4, d: 0.4, h: 5, kinds: ALL },
     bollard: { cat: 'facility', ui: 'art', label: '볼라드', w: 0.2, d: 0.2, h: 0.9, kinds: ALL },
+    // 출입·외곽: 실제 신축 단지 정문·외곽 로드뷰에서 본 형태 (KR-GTE·PRK·WAL 에셋)
+    gate: { cat: 'facility', ui: 'structure', grp: '출입·외곽', label: '차량 문주', w: 31.1, d: 6.1, h: 7.6, kinds: ['apt'] },
+    pedgate: { cat: 'facility', ui: 'structure', grp: '출입·외곽', label: '보행 문주', w: 4.7, d: 3.8, h: 4.4, kinds: ['apt'] },
+    parking: { cat: 'facility', ui: 'structure', grp: '출입·외곽', label: '지하주차장 출입구', w: 13.7, d: 18.8, h: 4.9, kinds: ['apt', 'mall'] },
+    barrier: { cat: 'facility', ui: 'structure', grp: '출입·외곽', label: '방음벽', w: 10.3, d: 0.5, h: 6.5, kinds: ['apt'] },
     facility: { cat: 'facility', ui: null, label: '시설물', w: 1.5, d: 1.5, h: 1.5, kinds: [] },
     manhole: { cat: 'obstacle', ui: 'obstacle', label: '맨홀', r: 0.45, kinds: ALL },
     utility: { cat: 'obstacle', ui: 'obstacle', label: '매설관', r: 0.3, kinds: ALL },
@@ -114,6 +119,10 @@
   const PREFIX = { tree: 'T', shrub: 'U', facility: 'F', obstacle: 'O' };
 
   const BLOCK_RULES = [
+    ['pedgate', /보행.*문주|쪽문|PED.*GATE/i],
+    ['gate', /문주|GATE/i],
+    ['parking', /지하.*주차.*(출입|입구)|주차.*(램프|경사로)|PARKING.?(RAMP|ENTR)/i],
+    ['barrier', /방음벽|방음판|NOISE.?(WALL|BARRIER)/i],
     ['conifer', /소나무|해송|잣나무|주목|측백|향나무|전나무|구상|편백|PINE|CONIFER|상록/i],
     ['tree', /느티|벚|단풍|이팝|산수유|목련|은행|메타|자작|팽나무|층층|TREE|교목|수목/i],
     ['shrub', /관목|SHRUB|회양|철쭉|영산홍|사철|조릿대|화살|산철/i],

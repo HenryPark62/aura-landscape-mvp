@@ -57,15 +57,27 @@ function best(key) { for (const lv of [0, 1, 2]) { const a = ready.get(`${key}#$
 
 // 바닥 중앙을 원점으로 옮기고 크기를 잼. 메시는 그림자를 켜고 공유 표시(정리할 때 지우지 않게)
 // keepOrigin: 원점(줄기 밑동)을 그대로 두고, 폭은 원점에서 가장 먼 가지까지의 두 배로 잼 (수목 형상)
+// 지면 구멍: 재질 이름이 kr_hole인 판(지하주차장 경사로 등)은 보이지 않게 스텐실에 1만 씀. 지면판은 1인 곳을 그리지 않음 (site3d holeTest)
+// 구멍이 있는 모형은 땅 밑으로 내려가는 부분이 있으므로 높이 원점(지면 0)을 그대로 둠
+export const HOLE_REF = 1;
+let holeMat = null;
+const holeMaterial = () => holeMat || (holeMat = new THREE.MeshBasicMaterial({
+  colorWrite: false, depthWrite: false, stencilWrite: true, stencilRef: HOLE_REF,
+  stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp,
+}));
 function prep(gltf, keepOrigin = false) {
   const root = gltf.scene;
+  let hole = false;
+  root.traverse((m) => { if (m.isMesh && m.material && m.material.name === 'kr_hole') { m.material = holeMaterial(); m.renderOrder = -10; m.userData.hole = true; hole = true; } });
   root.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  const box = new THREE.Box3(); root.traverse((m) => { if (m.isMesh && !m.userData.hole) box.expandByObject(m); });
+  const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
   if (keepOrigin) { size.x = size.z = 2 * Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z); size.y = box.max.y; }
-  else root.position.sub(new THREE.Vector3(c.x, box.min.y, c.z));
+  else root.position.sub(new THREE.Vector3(c.x, hole ? 0 : box.min.y, c.z));
+  if (hole) size.y = box.max.y;   // 땅 위 높이만
   const obj = new THREE.Group(); obj.add(root);
-  obj.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; m.userData.glb = true; } });
-  return { obj, size };
+  obj.traverse((m) => { if (m.isMesh) { m.castShadow = !m.userData.hole; m.receiveShadow = !m.userData.hole; m.userData.glb = true; } });
+  return { obj, size, hole };
 }
 
 // ---------- 수종별 형상 (tools/make_trees.py): 형상만 있는 GLB + 위 수목 4종에서 빌린 재질. 키는 'tree:<수종>'

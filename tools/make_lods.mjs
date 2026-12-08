@@ -29,6 +29,7 @@ const LEVELS = [{ ratio: 1, px: 2048 }, { ratio: 0.5, px: 1024 }, { ratio: 0.18,
 // 앱이 쓰는 에셋만 (키: 마스터 파일 이름에서 .glb를 뺀 것)
 const USED = new Set([
   'KR-PLY-001_play_tower', 'KR-WAT-001_reflecting_pool', 'KR-FAC-001_cafe_pavilion', 'KR-LGT-001_security_lamp', 'KR-FAC-005_recycle_house',
+  'KR-GTE-001_vehicle_gate', 'KR-GTE-002_pedestrian_gate', 'KR-FAC-009_guard_house', 'KR-PRK-001_parking_entrance', 'KR-WAL-001_noise_barrier',
   'HD-TRE-001_pine_specimen', 'HD-TRE-002_hackberry_specimen', 'HD-TRE-003_metasequoia', 'HD-TRE-004_multistem_tree', 'HD-GRD-001_ornamental_grass_clump',
   'HD-SHD-001_shade_sail', 'HD-WAT-001_mirror_pond', 'HD-ROC-001_boulder', 'HD-PAV-002_granite_paving_tile', 'HD-PAV-003_lawn_tile', 'HD-PAV-005_wood_deck_tile',
 ]);

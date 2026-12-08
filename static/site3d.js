@@ -63,7 +63,7 @@ export function mount(el, opts0) {
   const HQ = highQuality();
   GLB.setQuality(HQ);
   let disposed = false;
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, stencil: true })   // 스텐실: 지하주차장 경사로 자리의 지면 구멍;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -100,7 +100,7 @@ export function mount(el, opts0) {
     ]).then(([{ EffectComposer }, { RenderPass }, { GTAOPass }, { OutputPass }]) => {
       if (disposed) return;
       const w = el.clientWidth || 1, h = el.clientHeight || 1;
-      const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
+      const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4, stencilBuffer: true });
       const c = new EffectComposer(renderer, rt);
       c.addPass(new RenderPass(scene, camera));
       aoPass = new GTAOPass(scene, camera, w, h);
@@ -128,7 +128,10 @@ export function mount(el, opts0) {
   };
 
   // ---------- 고정: 땅, 대지, 포장, 식재지, 건물
-  box(R * 24, 0.1, R * 24, 0xc4c8bc, 0, -0.1, 0, false);   // 안개 끝(R*9)보다 넓게: 지평선까지 땅
+  // 지면판은 스텐실이 구멍(GLB.HOLE_REF)인 곳을 그리지 않음: 경사로처럼 땅 밑으로 내려가는 에셋 속이 보이게 (구멍 판은 glb.js prep)
+  const holeTest = (m) => Object.assign(m, { stencilWrite: true, stencilRef: GLB.HOLE_REF, stencilFunc: THREE.NotEqualStencilFunc, stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilZPass: THREE.KeepStencilOp });
+  const baseGround = box(R * 24, 0.1, R * 24, 0xc4c8bc, 0, -0.1, 0, false);   // 안개 끝(R*9)보다 넓게: 지평선까지 땅
+  baseGround.material = holeTest(baseGround.material.clone());
   const surfs = [];   // [바닥 메시, 포장 재질 키, 밝기]: 재질 GLB를 불러오면 색 대신 텍스처로 바꿈
   surfs.push([slab(model.boundary, C.site, 0.0), 'lawn', 1]);   // 대지 바탕: 잔디
   // 포장 재질: 레이어 이름으로 고르고, 이름에 단서가 없으면 넓은 광장(300㎡ 넘는 한 덩어리)은 화강석 판석, 나머지 보도는 베이지·연분홍 블록
@@ -156,6 +159,7 @@ export function mount(el, opts0) {
   }
   // 관목 군식: 불러오기 전에는 상자, 재질이 오면 둥글게 다듬은 관목 덩어리로 바꿈 (buildShrubs)
   const hedgeAreas = model.areas.filter((q) => q.cls === 'shrubmass');
+  for (const q of surfs) q[0].material = holeTest(q[0].material.clone());   // 평평한 바닥만 (생울타리 덩어리는 아래에서 추가)
   const hedgeSlabs = hedgeAreas.map((a) => { const m = slab(a.pts, C.hedge, 0.03, 0.9); surfs.push([m, 'lawn', 0.55]); return m; });
   const pavingAreas = model.areas.filter((a) => a.cls === 'paving');
   const buildings = model.areas.filter((a) => a.cls === 'building');
@@ -395,6 +399,11 @@ export function mount(el, opts0) {
       case 'recycle': return 'kr:KR-FAC-005_recycle_house';
       case 'vent': return 'kr:KR-FAC-006_vent_box';
       case 'bollard': return /화강|석재|STONE/i.test(lb) ? 'kr:KR-FAC-008_bollard_stone' : 'kr:KR-FAC-007_bollard_steel';
+      case 'guard': return 'kr:KR-FAC-009_guard_house';
+      case 'gate': return 'kr:KR-GTE-001_vehicle_gate';
+      case 'pedgate': return 'kr:KR-GTE-002_pedestrian_gate';
+      case 'parking': return 'kr:KR-PRK-001_parking_entrance';
+      case 'barrier': return 'kr:KR-WAL-001_noise_barrier';
       case 'pond': return 'mirrorPond';
       case 'rock': return 'boulder';
       default: return null;
@@ -898,7 +907,7 @@ export function mount(el, opts0) {
   function applySurfaces() {
     for (const [mesh, key, tint = 1] of surfs) {
       const k = `${key}|${tint}`;
-      if (!surfMats.has(k)) { const sm = GLB.surface(key); if (!sm) continue; sm.color.multiplyScalar(tint); surfMats.set(k, sm); }
+      if (!surfMats.has(k)) { const sm = GLB.surface(key); if (!sm) continue; sm.color.multiplyScalar(tint); if (tint === 1) holeTest(sm); surfMats.set(k, sm); }
       mesh.material = surfMats.get(k);
     }
   }

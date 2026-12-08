@@ -141,45 +141,45 @@
  "KR-WAT-001_reflecting_pool": {
   "levels": [
    {
-    "tris": 14654,
-    "kb": 182,
+    "tris": 68636,
+    "kb": 819,
     "tex": [
      "9329ccebc641fb90.webp",
      "9705cd7282b27fd5.webp",
      "b3e5c51ab53b8dbe.webp",
      "a61e6e6c85f57ee8.webp",
      "54770d4ff63960f8.webp",
-     "7af09e54589f7a21.webp",
-     "93a72ac1ee4122ee.webp",
-     "8d4def9783fcc0ad.webp"
+     "1574f28a44cf5a6f.webp",
+     "d78411ac7d401a33.webp",
+     "34662e920956dc71.webp"
     ]
    },
    {
-    "tris": 7344,
-    "kb": 114,
+    "tris": 34326,
+    "kb": 498,
     "tex": [
      "b6504aa7f53b8080.webp",
      "0640404e3cbf6ad6.webp",
      "6dced7b8ec1e8e84.webp",
      "ffb925f26bea3127.webp",
      "087706db584ee082.webp",
-     "dfaad8dace20c57c.webp",
-     "44d3cb46d3a17bbe.webp",
-     "33cb6ebf091d8f6c.webp"
+     "15bec351bdeb5168.webp",
+     "ac48d8203d6a82dd.webp",
+     "75d954aba797cf97.webp"
     ]
    },
    {
-    "tris": 2682,
-    "kb": 58,
+    "tris": 12426,
+    "kb": 242,
     "tex": [
      "499d4dbf903bb6d7.webp",
      "861ed186324b71cb.webp",
      "017e346b386cec9e.webp",
      "503ccd4d849a7fac.webp",
      "7f50459c5eb0040b.webp",
-     "e626938ca56ce479.webp",
-     "9d788259571f0149.webp",
-     "45c258b034b6155c.webp"
+     "9da9e8868a94da31.webp",
+     "3c4ee40a05f69df7.webp",
+     "9bccb368e9826a4a.webp"
     ]
    }
   ]
@@ -524,6 +524,218 @@
      "e626938ca56ce479.webp",
      "dbb305962a9b30c3.webp",
      "2b1ad10fc87e8e98.webp"
+    ]
+   }
+  ]
+ },
+ "KR-FAC-009_guard_house": {
+  "levels": [
+   {
+    "tris": 22340,
+    "kb": 302,
+    "tex": [
+     "32485a803cc2b001.webp",
+     "856c580043b4d86d.webp",
+     "696e02fe308bfabb.webp",
+     "9329ccebc641fb90.webp",
+     "9705cd7282b27fd5.webp",
+     "b3e5c51ab53b8dbe.webp",
+     "a61e6e6c85f57ee8.webp",
+     "54770d4ff63960f8.webp"
+    ]
+   },
+   {
+    "tris": 11320,
+    "kb": 187,
+    "tex": [
+     "91f69d3b15186d0d.webp",
+     "dd935e49fb589a40.webp",
+     "6101cf7351296177.webp",
+     "b6504aa7f53b8080.webp",
+     "0640404e3cbf6ad6.webp",
+     "6dced7b8ec1e8e84.webp",
+     "ffb925f26bea3127.webp",
+     "087706db584ee082.webp"
+    ]
+   },
+   {
+    "tris": 4134,
+    "kb": 94,
+    "tex": [
+     "1b22c8f75b6047d9.webp",
+     "bb88b91fa4861373.webp",
+     "7cc7928124be27c9.webp",
+     "499d4dbf903bb6d7.webp",
+     "861ed186324b71cb.webp",
+     "017e346b386cec9e.webp",
+     "503ccd4d849a7fac.webp",
+     "7f50459c5eb0040b.webp"
+    ]
+   }
+  ]
+ },
+ "KR-GTE-001_vehicle_gate": {
+  "levels": [
+   {
+    "tris": 40184,
+    "kb": 507,
+    "tex": [
+     "32485a803cc2b001.webp",
+     "856c580043b4d86d.webp",
+     "696e02fe308bfabb.webp",
+     "9329ccebc641fb90.webp",
+     "9705cd7282b27fd5.webp",
+     "b3e5c51ab53b8dbe.webp",
+     "a61e6e6c85f57ee8.webp",
+     "54770d4ff63960f8.webp",
+     "5dde376e0ec19a9f.webp",
+     "370716852d48f145.webp",
+     "db0caee70a05a436.webp"
+    ]
+   },
+   {
+    "tris": 20278,
+    "kb": 313,
+    "tex": [
+     "91f69d3b15186d0d.webp",
+     "dd935e49fb589a40.webp",
+     "6101cf7351296177.webp",
+     "b6504aa7f53b8080.webp",
+     "0640404e3cbf6ad6.webp",
+     "6dced7b8ec1e8e84.webp",
+     "ffb925f26bea3127.webp",
+     "087706db584ee082.webp",
+     "d4cfbdd0b737ce26.webp",
+     "77390886e15b7c8d.webp",
+     "77adbe8b5d49730d.webp"
+    ]
+   },
+   {
+    "tris": 7536,
+    "kb": 152,
+    "tex": [
+     "1b22c8f75b6047d9.webp",
+     "bb88b91fa4861373.webp",
+     "7cc7928124be27c9.webp",
+     "499d4dbf903bb6d7.webp",
+     "861ed186324b71cb.webp",
+     "017e346b386cec9e.webp",
+     "503ccd4d849a7fac.webp",
+     "7f50459c5eb0040b.webp",
+     "05544eead9ddfd99.webp",
+     "e0120d6993537904.webp",
+     "2d436763b29deda3.webp"
+    ]
+   }
+  ]
+ },
+ "KR-GTE-002_pedestrian_gate": {
+  "levels": [
+   {
+    "tris": 18668,
+    "kb": 246,
+    "tex": [
+     "32485a803cc2b001.webp",
+     "856c580043b4d86d.webp",
+     "696e02fe308bfabb.webp",
+     "9329ccebc641fb90.webp",
+     "9705cd7282b27fd5.webp",
+     "b3e5c51ab53b8dbe.webp"
+    ]
+   },
+   {
+    "tris": 9542,
+    "kb": 153,
+    "tex": [
+     "91f69d3b15186d0d.webp",
+     "dd935e49fb589a40.webp",
+     "6101cf7351296177.webp",
+     "b6504aa7f53b8080.webp",
+     "0640404e3cbf6ad6.webp",
+     "6dced7b8ec1e8e84.webp"
+    ]
+   },
+   {
+    "tris": 3904,
+    "kb": 81,
+    "tex": [
+     "1b22c8f75b6047d9.webp",
+     "bb88b91fa4861373.webp",
+     "7cc7928124be27c9.webp",
+     "499d4dbf903bb6d7.webp",
+     "861ed186324b71cb.webp",
+     "017e346b386cec9e.webp"
+    ]
+   }
+  ]
+ },
+ "KR-PRK-001_parking_entrance": {
+  "levels": [
+   {
+    "tris": 57192,
+    "kb": 648,
+    "tex": [
+     "32485a803cc2b001.webp",
+     "856c580043b4d86d.webp",
+     "696e02fe308bfabb.webp",
+     "9329ccebc641fb90.webp",
+     "9705cd7282b27fd5.webp",
+     "b3e5c51ab53b8dbe.webp"
+    ]
+   },
+   {
+    "tris": 51470,
+    "kb": 596,
+    "tex": [
+     "91f69d3b15186d0d.webp",
+     "dd935e49fb589a40.webp",
+     "6101cf7351296177.webp",
+     "b6504aa7f53b8080.webp",
+     "0640404e3cbf6ad6.webp",
+     "6dced7b8ec1e8e84.webp"
+    ]
+   },
+   {
+    "tris": 18567,
+    "kb": 297,
+    "tex": [
+     "1b22c8f75b6047d9.webp",
+     "bb88b91fa4861373.webp",
+     "7cc7928124be27c9.webp",
+     "499d4dbf903bb6d7.webp",
+     "861ed186324b71cb.webp",
+     "017e346b386cec9e.webp"
+    ]
+   }
+  ]
+ },
+ "KR-WAL-001_noise_barrier": {
+  "levels": [
+   {
+    "tris": 4420,
+    "kb": 58,
+    "tex": [
+     "32485a803cc2b001.webp",
+     "856c580043b4d86d.webp",
+     "696e02fe308bfabb.webp"
+    ]
+   },
+   {
+    "tris": 2390,
+    "kb": 39,
+    "tex": [
+     "91f69d3b15186d0d.webp",
+     "dd935e49fb589a40.webp",
+     "6101cf7351296177.webp"
+    ]
+   },
+   {
+    "tris": 1206,
+    "kb": 24,
+    "tex": [
+     "1b22c8f75b6047d9.webp",
+     "bb88b91fa4861373.webp",
+     "7cc7928124be27c9.webp"
     ]
    }
   ]
