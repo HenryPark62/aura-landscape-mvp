@@ -219,7 +219,7 @@
       $app.innerHTML = `<div class="f-work">
         <section class="f-stage">
           <div class="f-kindbar" id="kindbar" role="group" aria-label="단지 종류"></div>
-          <div class="f-status" id="status"></div>
+          <div class="f-stats" id="status"></div>
           <div class="f-canvas-wrap"><div class="f-canvas" id="stage"><p class="viewer-msg">3D 불러오는 중…</p></div>
           <div class="f-views" id="views"></div></div>
           <p class="f-hint" id="hint"></p>
@@ -251,7 +251,8 @@
   function renderStatus() {
     const el = document.getElementById('status'); if (!el) return;
     const hard = CONF.filter((c) => c.sev === '충돌').length, soft = CONF.length - hard, bad = badCount();
-    el.innerHTML = `<button class="f-chip ${hard ? 'bad' : 'ok'}" data-tab="review">충돌 ${hard}</button><button class="f-chip ${soft ? 'mid' : 'ok'}" data-tab="review">주의 ${soft}</button><button class="f-chip ${bad ? 'bad' : 'ok'}" data-tab="review">기준 미달 ${bad}</button><button class="f-chip" data-tab="edit">현장 변경 ${S.changes.length}건</button>`;
+    const cell = (n, label, cls, tab) => `<button class="f-stat ${cls}" data-tab="${tab}"><b>${n}</b><span>${label}</span></button>`;
+    el.innerHTML = cell(hard, '충돌', hard ? 'bad' : 'ok', 'review') + cell(soft, '주의', soft ? 'mid' : 'ok', 'review') + cell(bad, '기준 미달', bad ? 'bad' : 'ok', 'review') + cell(S.changes.length, '현장 변경', S.changes.length ? 'info' : '', 'edit');
     const hint = document.getElementById('hint');
     if (hint) hint.textContent = S.tool ? `${C.TYPES[S.tool].label}: 놓을 자리를 누름 · 다시 누르면 계속 놓음` : S.moving ? `${S.sel}: 옮길 자리를 누름` : '객체를 누르면 선택 · 끌어서 돌리기, 두 손가락으로 확대';
   }
@@ -263,7 +264,7 @@
   function renderSide(opts = {}) {
     const el = document.getElementById('side'); if (!el) return;
     const tabs = [['option', '옵션'], ['edit', '고치기'], ['review', '검토']];
-    el.innerHTML = `<div class="f-tabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${t}${k === 'review' && CONF.length ? ` <span class="dot">${CONF.length}</span>` : ''}</button>`).join('')}</div>
+    el.innerHTML = `${selCard()}<div class="f-tabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${t}${k === 'review' && CONF.length ? ` <span class="dot">${CONF.length}</span>` : ''}</button>`).join('')}</div>
       <div class="f-pane">${S.tab === 'option' ? optionPane() : S.tab === 'edit' ? editPane() : reviewPane()}</div>
       <div class="f-next"><button class="btn primary big" data-go="3">도면 받기 →</button></div>`;
     if (opts.focusReason) { const r = el.querySelector('#reason'); if (r) r.focus(); }
@@ -287,36 +288,57 @@
         : '<p class="small muted">위 옵션을 고르면 이 도면에 맞춘 추천이 나옴</p>'}
       </div>`;
   }
-  // 고치기: 팔레트, 선택한 객체, 변경 기록
+  // 객체 분류 색: 3D·2D와 같은 계열
+  const SW = { tree: 'tree', shrub: 'shrub', facility: 'fac', obstacle: 'obs', building: 'bld', structure: 'fac', art: 'art' };
+  const swOf = (t, cat) => (cat === 'shrub' ? 'shrub' : SW[t.ui] || SW[cat] || 'fac');
+  const sizeOf = (t) => (t.r && !t.w ? `ø${r1(t.r * 2)}m` : `${r1(t.w)}×${r1(t.d)}m`);
+  // 고치기: 추가 목록과 변경 기록 (선택한 객체는 패널 맨 위 카드)
   function editPane() {
     const items = Object.entries(C.TYPES).filter(([, t]) => t.ui === S.ui && t.kinds.includes(S.profile.kind));
-    const o = S.sel && CUR.objects.find((q) => q.id === S.sel && !q.deleted);
-    const last = o && [...S.changes].reverse().find((c) => c.id === o.id);
-    const sc = o ? CONF.filter((c) => c.a === o.id || c.b === o.id) : [];
-    return `<div class="f-group"><h3>추가하기</h3>
-        <div class="f-cats" role="tablist">${C.UI_CATS.map((c) => `<button role="tab" data-ui="${c.key}" aria-selected="${S.ui === c.key}">${c.label}</button>`).join('')}</div>
+    return `<div class="f-group"><h3>추가하기 <small>고른 뒤 3D에서 놓을 자리를 누름</small></h3>
+        <div class="f-cats" role="tablist">${C.UI_CATS.map((c) => `<button role="tab" data-ui="${c.key}" aria-selected="${S.ui === c.key}"><i class="f-sw ${SW[c.key] || 'fac'}"></i>${c.label}</button>`).join('')}</div>
         ${(() => {
-          const btn = ([k, t]) => `<button data-tool="${k}" aria-pressed="${S.tool === k}"><b>${t.label}</b><small>${t.r ? `ø${r1(t.r * 2)}m` : `${t.w}×${t.d}m`}</small></button>`;
+          const btn = ([k, t]) => `<button data-tool="${k}" aria-pressed="${S.tool === k}"><i class="f-sw ${swOf(t, t.cat)}"></i><span><b>${t.label}</b><small>${sizeOf(t)}</small></span></button>`;
           if (!items.length) return '<div class="f-items"><span class="small muted">이 단지 종류에서 쓰는 항목 없음</span></div>';
           const grps = [...new Set(items.map(([, t]) => t.grp || ''))];
           return grps.map((gname) => `${gname ? `<p class="f-grp">${gname}</p>` : ''}<div class="f-items">${items.filter(([, t]) => (t.grp || '') === gname).map(btn).join('')}</div>`).join('');
         })()}
-        ${S.tool ? '<button class="btn sm ghost" data-tool="">놓기 그만</button>' : ''}
-      </div>
-      <div class="f-group f-selbox">${o ? `<h3>${esc(o.id)} ${esc(o.label)} <small>${o.origin === 'field' ? '현장 추가' : o.moved ? `원 설계에서 ${r1(Math.hypot(o.x - o.x0, o.y - o.y0))}m 이동` : '원 설계 위치'}</small></h3>
-          <p class="small muted">위치 (${r1(o.x)}, ${r1(o.y)}) m</p>
-          ${sc.map((c) => `<p class="f-msg ${c.sev === '충돌' ? 'warn' : ''} small">${esc(c.msg)}</p>`).join('')}
-          ${whatIf(o)}
-          ${sc.length && o.cat !== 'obstacle' ? (() => { const nc = C.nearestClear(CUR, o.id); return nc ? `<button class="btn sm primary f-fix" data-fix="${nc.x},${nc.y}">충돌 없는 가까운 자리로 ${nc.d}m 옮기기</button>` : '<p class="small muted">5m 안에 충돌 없는 자리 없음</p>'; })() : ''}
-          <div class="f-nudge"><button data-nudge="-0.5,0" aria-label="서쪽으로 0.5m">←</button><button data-nudge="0,0.5" aria-label="북쪽으로 0.5m">↑</button><button data-nudge="0,-0.5" aria-label="남쪽으로 0.5m">↓</button><button data-nudge="0.5,0" aria-label="동쪽으로 0.5m">→</button><span class="small muted">0.5m씩</span></div>
-          <div class="f-sel-btns"><button class="btn sm ${S.moving ? 'primary' : ''}" data-act="moving">${S.moving ? '옮길 자리 누르는 중' : '눌러서 옮기기'}</button>${o.origin === 'design' && (o.moved) ? '<button class="btn sm" data-act="restore">원위치</button>' : ''}<button class="btn sm" data-act="del">빼기</button></div>
-          ${last ? `<label class="f-reason">변경 사유 (R${last.n})<input id="reason" value="${esc(last.reason || '')}" placeholder="예: 현장 맨홀 확인, 배수 경사"></label>` : ''}`
-        : '<h3>선택한 객체 없음</h3><p class="small muted">3D에서 나무·시설·맨홀을 누르면 여기서 옮기거나 뺄 수 있음</p>'}
+        ${S.tool ? `<div class="f-toolbar"><span><b>${esc(C.TYPES[S.tool].label)}</b> 놓는 중 · 3D에서 자리를 누름</span><button class="btn sm" data-tool="">그만</button></div>` : ''}
       </div>
       <div class="f-group"><h3>현장 변경 ${S.changes.length}건</h3>${changeList(true)}</div>`;
   }
+  // 선택한 객체 카드: 상태 → 문제 → 바로 고치기 → 옮기기·빼기
+  function selCard() {
+    const o = S.sel && CUR && CUR.objects.find((q) => q.id === S.sel && !q.deleted);
+    if (!o) return '';
+    const t = C.TYPES[o.type] || {};
+    const last = [...S.changes].reverse().find((c) => c.id === o.id);
+    const sc = CONF.filter((c) => c.a === o.id || c.b === o.id);
+    const moved = o.moved ? r1(Math.hypot(o.x - o.x0, o.y - o.y0)) : 0;
+    const badge = o.origin === 'field' ? ['field', '현장 추가'] : moved ? ['moved', `${moved}m 이동`] : ['design', '원 설계'];
+    const name = o.label && o.label !== t.label ? o.label : t.label || o.label;
+    const meta = [o.label && o.label !== t.label ? t.label : null, o.spec, o.cat === 'tree' || o.cat === 'shrub' ? `수관 ø${r1(o.r ? o.r * 2 : o.w)}m` : o.w ? `${r1(o.w)}×${r1(o.d)}m` : o.r ? `ø${r1(o.r * 2)}m` : null].filter(Boolean).join(' · ');
+    const nc = sc.length && o.cat !== 'obstacle' ? C.nearestClear(CUR, o.id) : null;
+    return `<section class="f-selcard ${sc.some((c) => c.sev === '충돌') ? 'bad' : sc.length ? 'mid' : ''}" aria-label="선택한 객체">
+      <header><i class="f-sw ${swOf(t, o.cat)}"></i><div class="f-selname"><b>${esc(name)}</b><span>${esc(o.id)}${meta ? ` · ${esc(meta)}` : ''}</span></div>
+        <span class="f-badge ${badge[0]}">${badge[1]}</span><button class="f-x" data-act="unsel" aria-label="선택 해제">×</button></header>
+      ${sc.length ? `<ul class="f-issues">${sc.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}"><b>${esc(c.kind)}</b> ${esc(c.msg.replace(/^[^:]*: /, ''))}</li>`).join('')}</ul>` : '<p class="f-ok">충돌 없음</p>'}
+      ${whatIf(o)}
+      ${nc ? `<button class="btn primary f-fix" data-fix="${nc.x},${nc.y}">충돌 없는 자리로 ${nc.d}m 옮기기</button>` : sc.length && o.cat !== 'obstacle' ? '<p class="small muted">5m 안에 충돌 없는 자리 없음 · 직접 옮기거나 빼기</p>' : ''}
+      <div class="f-move">
+        <div class="f-pad" role="group" aria-label="0.5m씩 옮기기"><button data-nudge="-0.5,0" aria-label="서쪽으로 0.5m">←</button><button data-nudge="0,0.5" aria-label="북쪽으로 0.5m">↑</button><button data-nudge="0,-0.5" aria-label="남쪽으로 0.5m">↓</button><button data-nudge="0.5,0" aria-label="동쪽으로 0.5m">→</button></div>
+        <span class="f-step">0.5m씩</span>
+      </div>
+      <div class="f-acts">
+        <button class="btn sm ${S.moving ? 'primary' : ''}" data-act="moving">${S.moving ? '3D에서 자리 누르기…' : '눌러서 옮기기'}</button>
+        ${o.origin === 'design' && moved ? '<button class="btn sm" data-act="restore">원위치</button>' : ''}
+        <button class="btn sm danger" data-act="del">빼기</button>
+      </div>
+      ${last ? `<label class="f-reason">변경 사유 · R${last.n}<input id="reason" value="${esc(last.reason || '')}" placeholder="예: 현장 맨홀 확인, 배수 경사"></label>` : ''}
+    </section>`;
+  }
   function changeList(compact) {
-    if (!S.changes.length) return '<p class="small muted">아직 없음</p>';
+    if (!S.changes.length) return '<p class="f-empty">3D에서 객체를 옮기거나 더하면 R1, R2 … 순서로 여기에 남음</p>';
     const rows = C.changeRows(MODEL, S.changes);
     return `<ol class="f-log">${rows.map((r) => `<li><button class="link" data-selid="${esc(r.id)}">R${r.n} ${esc(r.id)}</button> ${esc(r.what)}${r.reason ? ` · <span class="muted">${esc(r.reason)}</span>` : ''}${compact ? '' : ` · ${esc(r.by)}`} <span class="status ${r.approved ? 'good' : 'gray'}">${r.approved ? '승인' : '검토중'}</span></li>`).join('')}</ol>`;
   }
@@ -420,8 +442,16 @@
       return;
     }
     S.sel = id || null;
-    if (id && S.tab === 'option') S.tab = 'edit';
     refresh();
+    if (id) showCard();
+  }
+  // 휴대폰: 카드가 화면 밖이면 보이게
+  function showCard() {
+    requestAnimationFrame(() => {
+      const c = document.querySelector('.f-selcard'); if (!c) return;
+      const r = c.getBoundingClientRect();
+      if (r.top < 70 || r.top > innerHeight - 140) c.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   }
   function onHover({ pt }) {
     if (!viewer) return;
@@ -444,9 +474,11 @@
     const rows = C.changeRows(MODEL, S.changes);
     const hard = CONF.filter((c) => c.sev === '충돌').length, bad = badCount(), pend = rows.filter((r) => !r.approved).length;
     const lh = S.role === 'lh';
-    $app.innerHTML = `<div class="page-title ${hard || bad ? 'bad' : 'ok'}"><div><h1>현장 변경 ${rows.length}건 · 충돌 ${hard} · 기준 미달 ${bad}</h1>
-        <p class="muted">${hard || bad ? '남은 충돌·미달은 보고서에 그대로 표시됨' : '충돌과 기준 미달 없음'}${pend ? ` · 승인 대기 ${pend}건` : ''}</p></div>
-        <div class="f-title-btns"><button class="btn" data-go="2">← 3D로 돌아가기</button></div></div>
+    const cell = (n, label, cls) => `<div class="f-stat ${cls}"><b>${n}</b><span>${label}</span></div>`;
+    $app.innerHTML = `<div class="f-head3"><button class="f-back" data-go="2">← 3D로 돌아가기</button>
+        <h1>도면 받기</h1>
+        <div class="f-stats">${cell(rows.length, '현장 변경', rows.length ? 'info' : '')}${cell(hard, '충돌', hard ? 'bad' : 'ok')}${cell(bad, '기준 미달', bad ? 'bad' : 'ok')}${cell(pend, '승인 대기', pend ? 'mid' : 'ok')}</div>
+        <p class="small muted">${hard || bad ? '남은 충돌·미달은 보고서에 그대로 표시됨' : '충돌과 기준 미달 없음'}</p></div>
       <div class="f-out">
         <section class="f-out-plot">
           <div class="seg" role="group" aria-label="도면">${[['design', '원 설계'], ['revised', '수정 도면'], ['asbuilt', '준공도면']].map(([k, t]) => `<button data-plot="${k}" aria-pressed="${S.plot === k}">${t}</button>`).join('')}</div>
@@ -550,10 +582,10 @@
     if (d.ui) { S.ui = d.ui; S.tool = null; renderSide(); renderStatus(); return; }
     if (d.tool != null) { S.tool = d.tool || null; S.moving = false; if (!S.tool && viewer) viewer.setGhost(null); renderSide(); renderStatus(); return; }
     if (d.selid) {
-      S.sel = d.selid; S.tab = S.step === 2 ? 'edit' : S.tab;
+      S.sel = d.selid;
       const o = CUR.objects.find((q) => q.id === d.selid);
-      if (viewer && o) viewer.focus(o.x, o.y);
-      refresh(); return;
+      if (viewer && o) { viewer.focus(o.x, o.y); setTimeout(renderViews, 0); }
+      refresh(); if (S.step === 2) showCard(); return;
     }
     if (d.nudge && S.sel) {
       const [dx, dy] = d.nudge.split(',').map(Number), o = CUR.objects.find((q) => q.id === S.sel);
@@ -563,6 +595,7 @@
     if (d.act === 'moving') { S.moving = !S.moving; S.tool = null; renderSide(); renderStatus(); return; }
     if (d.act === 'restore' && S.sel) { S.changes = S.changes.filter((c) => !(c.id === S.sel && c.op === 'move')); refresh(); return; }
     if (d.act === 'del') { removeSel(); refresh(); return; }
+    if (d.act === 'unsel') { S.sel = null; S.moving = false; if (viewer) viewer.setGhost(null); refresh(); return; }
     if (d.plot) { S.plot = d.plot; render(); return; }
     if (d.dl) { exportFile(d.dl); return; }
     if (d.act === 'approve-all') { S.changes.forEach((c) => { c.approved = true; }); render(); return; }

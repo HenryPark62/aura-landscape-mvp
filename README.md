@@ -25,7 +25,7 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 AI 기반 조경 설계·현�
 <tr>
 <td align="center" width="25%"><img src="docs/screens/fm-1-load.png" width="200" alt="휴대폰 도면 인식 화면"><br><sub>① 도면 올리기</sub></td>
 <td align="center" width="25%"><img src="docs/screens/fm-2-3d.png" width="200" alt="휴대폰 3D 화면"><br><sub>② 3D에서 보기</sub></td>
-<td align="center" width="25%"><img src="docs/screens/fm-2-sel2.png" width="200" alt="휴대폰 충돌 확인 화면"><br><sub>③ 현장에서 고치기</sub></td>
+<td align="center" width="25%"><img src="docs/screens/fm-2-sel2.png" width="200" alt="휴대폰 선택 카드 화면"><br><sub>③ 현장에서 고치기</sub></td>
 <td align="center" width="25%"><img src="docs/screens/fm-3-out.png" width="200" alt="휴대폰 도면 받기 화면"><br><sub>④ 수정 도면 받기</sub></td>
 </tr>
 </table>
@@ -201,17 +201,21 @@ SVC Seoul AI 해커톤 × 현대건설 · 과제 2 AI 기반 조경 설계·현�
 <img src="docs/screens/fm-structures.png" width="260" alt="휴대폰 구조물 목록">
 
 </details>
-- 누른 객체: 0.5m씩 옮기기(방향키도 됨), 누른 자리로 옮기기, 원위치, 빼기, 변경 사유
-- 충돌이 있으면 **충돌 없는 가까운 자리로 옮기기** (5m 안, 0.5m 간격으로 찾음)
+
+- **선택 카드**: 3D에서 누른 객체가 오른쪽 패널(휴대폰은 3D 아래) 맨 위에 뜸. 수종·규격·상태(원 설계 / 이동 / 현장 추가), 충돌·주의 내용, 빼면 바뀌는 기준을 한 카드에 보여 줌
+- 충돌이 있으면 카드의 **충돌 없는 자리로 옮기기** 버튼 하나로 해결 (5m 안, 0.5m 간격으로 찾음)
+- 0.5m 방향키, 누른 자리로 옮기기, 원위치, 빼기(빨간 버튼), 변경 사유
+- 위쪽 숫자 칸(충돌·주의·기준 미달·현장 변경)이 고칠 때마다 바로 바뀜
 - PC에서는 놓기 전에 마우스 위치에 초록(가능)·빨강(충돌) 미리보기
 
 **검토**: 충돌을 "현장 변경으로 생김 / 원 설계에 있던 것"으로 나누고, 기준 검토 표(충족·미달·확인)를 함께 보여 줌
 
 <table>
 <tr>
-<td align="center" width="33%"><img src="docs/screens/fm-2-sel2.png" width="220" alt="충돌 객체 → 가까운 자리로 옮기기"><br><sub>충돌 객체 → 가까운 자리로 옮기기</sub></td>
-<td align="center" width="33%"><img src="docs/screens/fm-structures.png" width="220" alt="추가 목록: 구조물"><br><sub>추가 목록: 구조물</sub></td>
-<td align="center" width="33%"><img src="docs/screens/fm-3-out.png" width="220" alt="도면 받기"><br><sub>도면 받기</sub></td>
+<td align="center" width="25%"><img src="docs/screens/fm-2-sel2.png" width="190" alt="선택 카드: 충돌 내용과 해결 버튼"><br><sub>선택 카드: 충돌 → 해결 버튼</sub></td>
+<td align="center" width="25%"><img src="docs/screens/fm-2-fixed.png" width="190" alt="옮긴 뒤: 충돌 없음, 변경 R1"><br><sub>옮긴 뒤: 충돌 없음 · R1</sub></td>
+<td align="center" width="25%"><img src="docs/screens/fm-structures.png" width="190" alt="추가 목록: 구조물"><br><sub>추가 목록: 구조물</sub></td>
+<td align="center" width="25%"><img src="docs/screens/fm-3-out.png" width="190" alt="도면 받기"><br><sub>도면 받기</sub></td>
 </tr>
 </table>
 
