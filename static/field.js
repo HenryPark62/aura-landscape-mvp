@@ -1,4 +1,4 @@
-/* 같은공간 · 조경 도면 현장 연계
+/* 같은공간 · 공동주택 조경 설계·개선 의사결정 지원 (도면 → 3D → 수정 도면)
  * 1 도면 올리기 (DXF·DWG, 여러 장 묶음 자동 인식) → 2 3D에서 보고 고치기 (거주자 옵션·현장 변경·충돌 실시간) → 3 도면 받기 (수정 DXF·준공 DXF)
  * 도면 파일은 이 브라우저 안에서만 읽고 저장함 (IndexedDB). 서버로 보내지 않음
  * 계산은 static/cad.js, 3D는 static/site3d.js, 2D는 static/cadplot.js
@@ -13,9 +13,9 @@
   const today = () => new Date().toISOString().slice(0, 10);
   const stamp = () => new Date().toLocaleString('ko-KR', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
-  // 주요 사용자: 입주자(리모델링 조합) · 시공사 조경 담당
-  const ROLES = [['resident', '입주자·조합'], ['lh', '시공사 조경 담당']];
-  const ROLE_FULL = { resident: '입주자(리모델링 조합)', lh: '시공사 조경 담당' };
+  // 핵심 사용자: 조경 설계·시공 담당 / 의사결정 참여: 입주자대표회의·관리주체 / 최종 수혜: 입주민
+  const ROLES = [['resident', '입주자대표·관리주체'], ['lh', '조경 설계·시공 담당']];
+  const ROLE_FULL = { resident: '입주자대표회의·관리주체', lh: '조경 설계·시공 담당' };
   const STEPS = [[1, '도면 올리기'], [2, '3D에서 보고 고치기'], [3, '도면 받기']];
   const blankProfile = () => ({ kind: 'apt', age: null, region: null, floor: null, near: [], life: [] });
   const S = Object.assign({ step: 1, role: 'lh', name: null, files: null, text: null, enc: null, layerMap: {}, changes: [], profile: blankProfile(), site: {}, tab: 'option', ui: 'tree', tool: null, sel: null, moving: false, plot: 'revised' }, load());
@@ -169,17 +169,17 @@
   }
   // 언제 쓰나: 단지 생애 흐름에서 이 서비스를 쓰는 시점
   const WHEN = [
-    ['설계', 'off', '설계사·시공사 내부 검토'],
+    ['신축 · 설계·시공 이전', 'on', '설계 대안 비교, 입주 예정자·고객 의견(VoC) 반영'],
     ['분양설명회', 'ask', '입주민 의견 반영 절차 확인 중'],
-    ['시공', 'on', '현장 변경을 3D로 보고 도면에 반영'],
+    ['시공', 'also', '현장 변경을 3D로 보고 도면에 반영 · 준공도면'],
     ['입주 직후', 'off', '하자 보수 단계'],
-    ['입주 5·10년 후', 'on', '리모델링·재건축: 기존 입주민 의견을 받아 조경 설계 검토'],
+    ['기존 단지 · 개선·리모델링', 'on', '노후 조경 개선 의사결정: 입주자대표회의·관리주체와 입주민 의견'],
   ];
   function whenStrip() {
-    const tag = { on: '쓰는 시점', ask: '확인 중', off: '' };
+    const tag = { on: '쓰는 시점', also: '함께 씀', ask: '확인 중', off: '' };
     return `<section class="f-when" aria-label="쓰는 시점"><h2>언제 쓰나</h2>
       <ol>${WHEN.map(([t, k, d]) => `<li class="${k}"><b>${t}</b>${tag[k] ? `<span class="f-when-tag">${tag[k]}</span>` : ''}<small>${d}</small></li>`).join('')}</ol>
-      <p class="small muted">주요 사용자: 입주자(리모델링 조합) · 시공사 조경 담당. 신축은 분양 시점에 설계가 대부분 끝나 있어 기존 입주민이 있는 리모델링·재건축을 먼저 가정함</p></section>`;
+      <p class="small muted">핵심 사용자: 조경 설계·시공 담당 · 의사결정 참여: 입주자대표회의·관리주체 · 최종 수혜: 입주민</p></section>`;
   }
 
   // 여러 장: 같은 이름은 새 파일로 바꿈. append면 지금 묶음에 더함
@@ -504,9 +504,9 @@
         </section>
         <section class="f-out-side">
           <ol class="f-hand" aria-label="전달 흐름">
-            <li class="${rows.length ? 'done' : ''}"><b>1 현장 변경 기록</b><span>입주자·조합 요청, 시공사 현장 확인</span><em>${rows.length}건</em></li>
-            <li class="${rows.length && !pend ? 'done' : rows.length ? 'now' : ''}"><b>2 검토·승인</b><span>시공사 조경 담당</span><em>${rows.length ? `${rows.length - pend}/${rows.length} 승인` : '—'}</em></li>
-            <li class="${rows.length && !pend ? 'now' : ''}"><b>3 CAD 반영</b><span>설계사: 수정 DXF의 REV-현장변경 레이어를 원 도면에 반영 → 준공도면 확정</span><em>${rows.length && !pend ? '전달 가능' : '승인 후'}</em></li>
+            <li class="${rows.length ? 'done' : ''}"><b>1 변경·요청 기록</b><span>입주자대표회의·관리주체 요청, 현장 확인</span><em>${rows.length}건</em></li>
+            <li class="${rows.length && !pend ? 'done' : rows.length ? 'now' : ''}"><b>2 검토·승인</b><span>조경 설계·시공 담당</span><em>${rows.length ? `${rows.length - pend}/${rows.length} 승인` : '—'}</em></li>
+            <li class="${rows.length && !pend ? 'now' : ''}"><b>3 CAD 반영</b><span>조경 설계 담당: 수정 DXF의 REV-현장변경 레이어를 원 도면에 반영 → 준공도면 확정</span><em>${rows.length && !pend ? '전달 가능' : '승인 후'}</em></li>
           </ol>
           <div class="f-dl">
             <button class="btn primary big" data-dl="revised">수정 도면 DXF</button>
@@ -514,7 +514,8 @@
             <div class="f-dl-row"><button class="btn" data-dl="csv">변경 내역 CSV</button><button class="btn" data-dl="md">검토 보고서</button><button class="btn" data-dl="cover">전달 표지</button><button class="btn" data-act="print">인쇄</button></div>
             <p class="small muted">원본은 그대로 두고 바뀐 객체만 고침. 수정 도면에는 REV-현장변경 레이어로 변경 표시·내역을 추가함${DOCS.length > 1 ? ' · 여러 장이면 바뀐 도면마다 한 장씩 받음' : ''}</p>
           </div>
-          <h2 class="f-h2">변경 내역 ${lh ? '' : '<small class="muted">입주자 요청은 시공사 조경 담당이 승인</small>'}</h2>
+          ${voiceBox()}
+          <h2 class="f-h2">변경 내역 ${lh ? '' : '<small class="muted">입주자대표회의·관리주체 요청은 조경 설계·시공 담당이 승인</small>'}</h2>
           ${rows.length ? `<table class="f-table"><thead><tr><th>번호</th><th>내용</th><th>작성</th><th>승인</th></tr></thead><tbody>
             ${rows.map((r, i) => `<tr><td>R${r.n}</td><td>${esc(r.id)} ${esc(r.what)}${r.reason ? `<br><span class="small muted">${esc(r.reason)}</span>` : ''}</td><td class="small">${esc(r.by)}<br><span class="muted">${esc(r.at)}</span></td>
               <td><label class="f-ap"><input type="checkbox" data-approve="${i}" ${r.approved ? 'checked' : ''} ${lh ? '' : 'disabled'}> ${r.approved ? '승인' : '검토중'}</label></td></tr>`).join('')}
@@ -551,6 +552,41 @@
     else if (kind === 'cover') download(`${base}_전달표지_${d}.md`, coverMd(), 'text/markdown');
   }
   function alertMsg(text) { const el = document.querySelector('.f-dl'); if (!el) return; let p = el.querySelector('.f-msg'); if (!p) { p = document.createElement('p'); p.className = 'f-msg small'; el.appendChild(p); } p.textContent = text; }
+  // 입주민 의견: 주민 의견 수렴 화면(resident.html)이 이 브라우저에 남긴 최근 투표·선호안
+  const VOTE_LAB = { A: 'A안 선호', B: 'B안 선호', more: '추가 정보 필요', none: '둘 다 비선호' };
+  const AGE_LAB = { young: '청년·신혼', family: '자녀 양육', middle: '중장년', senior: '고령' };
+  function residentVoice() {
+    let R; try { R = JSON.parse(localStorage.getItem('aura-mvp-v1')); } catch { R = null; }
+    if (!R) return null;
+    const pd = R.poll && R.pollData;
+    const counts = pd ? pd.counts : (R.votes || []).reduce((c, v) => ((c[v.k] = (c[v.k] || 0) + 1), c), { A: 0, B: 0, more: 0, none: 0 });
+    const n = pd ? pd.n : (R.votes || []).length;
+    if (!n && !R.chosen) return null;
+    const ages = pd && pd.groups ? Object.entries(pd.groups.age || {}).map(([k, g]) => {
+      const top = Object.keys(VOTE_LAB).sort((a, b) => g[b] - g[a])[0];
+      return { label: AGE_LAB[k] || k, n: g.n, top: VOTE_LAB[top], pct: Math.round((g[top] / g.n) * 100) };
+    }) : [];
+    const req = ((R.messages || []).find((m) => m.who === 'me') || {}).text || '';
+    return { n, counts, ages, closed: pd && pd.closed, poll: R.poll && R.poll.id, chosen: R.chosen ? `${R.chosen.key}안 ${R.chosen.title || ''}`.trim() : null, req };
+  }
+  function voiceBox() {
+    const V = residentVoice();
+    if (!V) return `<div class="f-voice empty"><b>입주민 의견</b><p class="small muted">주민 의견 수렴 화면에서 요청을 정리하고 휴대폰 투표를 받으면 여기와 보고서에 함께 남음</p><a class="btn sm" href="static/resident.html">주민 의견 수렴 →</a></div>`;
+    const pct = (k) => (V.n ? Math.round((V.counts[k] / V.n) * 100) : 0);
+    return `<div class="f-voice"><b>입주민 의견</b> <span class="small muted">${V.poll ? `휴대폰 투표 ${esc(V.poll)}${V.closed ? ' · 마감' : ' · 진행 중'}` : '이 기기 집계'} · ${V.n}명</span>
+      ${V.req ? `<p class="small">요청: “${esc(V.req)}”</p>` : ''}
+      <div class="f-voice-bars">${Object.keys(VOTE_LAB).map((k) => `<span><i style="width:${pct(k)}%"></i></span><em>${VOTE_LAB[k]} ${V.counts[k] || 0}</em>`).join('')}</div>
+      ${V.ages.length ? `<p class="small">연령대별 많이 고른 선택: ${V.ages.map((a) => `${esc(a.label)} ${esc(a.top)} ${a.pct}% (${a.n}명)`).join(' · ')}</p>` : ''}
+      ${V.chosen ? `<p class="small">고른 배치안: <b>${esc(V.chosen)}</b></p>` : ''}
+      <a class="small" href="static/resident.html">주민 의견 수렴 화면에서 보기 →</a></div>`;
+  }
+  const voiceMd = () => {
+    const V = residentVoice(); if (!V) return ['- 주민 의견 수렴 기록 없음'];
+    return [`- ${V.poll ? `휴대폰 투표 ${V.poll}${V.closed ? ' (마감)' : ' (진행 중)'}` : '이 기기 집계'} · ${V.n}명`, ...(V.req ? [`- 요청: “${V.req}”`] : []),
+      `- ${Object.keys(VOTE_LAB).map((k) => `${VOTE_LAB[k]} ${V.counts[k] || 0}`).join(' · ')}`,
+      ...(V.ages.length ? [`- 연령대별 많이 고른 선택: ${V.ages.map((a) => `${a.label} ${a.top} ${a.pct}% (${a.n}명)`).join(' · ')}`] : []),
+      ...(V.chosen ? [`- 고른 배치안: ${V.chosen}`] : []), '- 선호도 집계는 참고 자료이며 법정 의결이 아님'];
+  };
   // 전달 표지: 설계사에게 수정 도면을 넘길 때 함께 보내는 한 장
   function coverMd() {
     const rows = C.changeRows(MODEL, S.changes), d = today(), base = (S.name || '도면').replace(/[\\/:*?"<>|]/g, '_');
@@ -559,11 +595,12 @@
     const pend = rows.filter((r) => !r.approved).length, hard = CONF.filter((c) => c.sev === '충돌').length;
     return [`# 조경 도면 현장 변경 전달 표지`, '',
       `| 항목 | 내용 |`, `|---|---|`,
-      `| 단지·도면 | ${S.name} |`, `| 보내는 쪽 | 시공사 조경 담당 |`, `| 받는 쪽 | 설계사 (CAD 반영) |`, `| 작성일 | ${d} |`,
+      `| 단지·도면 | ${S.name} |`, `| 보내는 쪽 | 조경 시공 담당 |`, `| 받는 쪽 | 조경 설계 담당 (CAD 반영) |`, `| 작성일 | ${d} |`,
       `| 현장 변경 | ${rows.length}건 (승인 ${rows.length - pend} · 검토중 ${pend}) |`, `| 남은 충돌 · 기준 미달 | ${hard} · ${badCount()} |`, '',
       '## 함께 보내는 파일', '',
       ...(docs.length ? docs.map((n) => `- ${n}_수정_${d}.dxf — 바뀐 객체만 고친 도면, REV-현장변경 레이어에 R번호 표시`) : ['- 수정 도면 없음 (현장 변경 없음)']),
       `- ${base}_변경내역_${d}.csv — R번호별 객체·내용·사유·작성·승인`, `- ${base}_검토보고서_${d}.md — 충돌·법령 기준·변경 절차`, '',
+      '## 입주민 의견', '', ...voiceMd(), '',
       '## 요청', '', '1. REV-현장변경 레이어의 R번호 위치를 원 CAD 도면에 반영', '2. 반영 뒤 REV 레이어는 끄거나 지우고 준공도면으로 확정', '3. 검토중 항목은 승인 뒤 반영', '',
       '## 변경 목록', '', '| 번호 | 내용 | 사유 | 승인 |', '|---|---|---|---|',
       ...rows.map((r) => `| R${r.n} | ${r.id} ${r.what} | ${r.reason || '—'} | ${r.approved ? '승인' : '검토중'} |`), ''].join('\n');
@@ -572,6 +609,7 @@
     const rows = C.changeRows(MODEL, S.changes);
     return [`# ${S.name} 현장 변경 검토 보고서`, '', `- 작성: ${today()} · ${roleName()}`, `- 도면: ${(S.files || [S.name]).join(', ')} (단위 ${MODEL.units}, 대지 ${CK.site_m2}㎡, 식재지 ${CK.planting_m2}㎡)`, `- 거주자 옵션: ${profileText()}`, '',
       `## 현장 변경 ${rows.length}건`, '', '| 번호 | 내용 | 사유 | 작성 | 승인 |', '|---|---|---|---|---|', ...rows.map((r) => `| R${r.n} | ${r.id} ${r.what} | ${r.reason || '—'} | ${r.by} ${r.at} | ${r.approved ? '승인' : '검토중'} |`), '',
+      '## 입주민 의견', '', ...voiceMd(), '',
       `## 충돌 ${CONF.length}건`, '', ...(CONF.length ? CONF.map((c) => `- [${c.sev}·${c.cause === 'field' ? '현장 변경' : '원 설계'}] ${c.msg}`) : ['- 없음']), '',
       '## 변경 절차 (공동주택관리법)', '', ...(PROC.tier === 'none' ? ['- 변경 없음'] : [`- 판정: **${PROC.label}** · ${PROC.how}`, ...PROC.reasons.map((r) => `- ${r}`), `- 근거: ${PROC.basis}`]), '',
       '## 법령 기준', '', `- 단지 설정: ${L.REGIONS[LAW.site.region].label}, ${L.ZONES[LAW.site.zone].label}, ${LAW.site.households ? `${LAW.site.households}세대` : '세대수 미입력'}, 대지 ${LAW.site_m2}㎡, 의무 조경면적 ${LAW.duty_m2}㎡ (${Math.round(LAW.ratio * 1000) / 10}%)`, '',

@@ -290,3 +290,15 @@ button.f-stat:hover{border-color:var(--hair-strong)}
   .f-when li small{flex-basis:100%}
   .f-dl-row{display:grid;grid-template-columns:1fr 1fr}
 }
+.f-when li.also{border-color:var(--accent-line);border-style:dashed}
+.f-when li.also .f-when-tag{background:#fff;border:1px solid var(--accent-line);color:var(--accent-text)}
+/* 입주민 의견 (3단계) */
+.f-voice{margin:18px 0 0;padding:12px 14px;border:1px solid var(--hair);border-radius:10px;background:var(--tint-gray)}
+.f-voice p{margin:6px 0 0}
+.f-voice.empty .btn{margin-top:8px}
+.f-voice-bars{display:grid;grid-template-columns:90px 1fr;gap:4px 10px;align-items:center;margin-top:8px;font-size:13px}
+.f-voice-bars span{display:block;height:8px;border-radius:4px;background:#fff;overflow:hidden}
+.f-voice-bars i{display:block;height:100%;background:var(--accent-line)}
+.f-voice-bars em{grid-column:2;grid-row:auto;font-style:normal;color:var(--muted);margin-top:-2px}
+.f-voice a{color:var(--accent-text);font-weight:600}
+.f-voice a.btn{color:var(--ink);text-decoration:none;display:inline-flex}
