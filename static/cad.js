@@ -90,7 +90,7 @@
     fountain: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '분수', w: 3, d: 3, h: 1.2, kinds: ['apt', 'mall'] },
     waterwall: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '벽천', w: 3, d: 1, h: 2.2, kinds: ['apt', 'mall'] },
     pond: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '연못', w: 4, d: 3, h: 0.3, kinds: ['apt', 'villa'] },
-    garden: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '텃밭 상자', w: 3, d: 1.2, h: 0.5, kinds: ['apt', 'villa'] },
+    garden: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '텃밭 상자', w: 2.1, d: 1.9, h: 0.55, kinds: ['apt', 'villa'] },
     planter: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '플랜터', w: 1.6, d: 1.6, h: 0.8, kinds: ALL },
     arch: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '아치 트렐리스', w: 2.2, d: 0.8, h: 2.7, kinds: ['apt', 'villa'] },
     deck: { cat: 'facility', ui: 'structure', grp: '수경·정원', label: '데크', w: 3, d: 2, h: 0.3, kinds: ['mall', 'villa'] },

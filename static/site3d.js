@@ -398,7 +398,8 @@ export function mount(el, opts0) {
       case 'lamp': return 'kr:KR-LGT-001_security_lamp';
       case 'recycle': return 'kr:KR-FAC-005_recycle_house';
       case 'vent': return 'kr:KR-FAC-006_vent_box';
-      case 'bollard': return /화강|석재|STONE/i.test(lb) ? 'kr:KR-FAC-008_bollard_stone' : 'kr:KR-FAC-007_bollard_steel';
+      // 볼라드: 이름에 화강·석재 → 원형 석재, 강관·반사띠 → 단순 강관, 그 밖에는 이 단지에 쓰인 슬리브형 (스테인리스 봉 + 굵은 슬리브)
+      case 'bollard': return /화강|석재|STONE/i.test(lb) ? 'kr:KR-FAC-008_bollard_stone' : /강관|반사띠|PIPE/i.test(lb) ? 'kr:KR-FAC-007_bollard_steel' : 'kr:KR-FAC-010_bollard_sleeve';
       case 'guard': return 'kr:KR-FAC-009_guard_house';
       case 'gate': return 'kr:KR-GTE-001_vehicle_gate';
       case 'pedgate': return 'kr:KR-GTE-002_pedestrian_gate';
@@ -416,7 +417,7 @@ export function mount(el, opts0) {
       return m;
     }
     if (o.r && !o.w) return GLB.place(key, { w: 2 * o.r, d: 2 * o.r, shadow: !heavy });
-    if (/^kr:KR-(LGT|FAC-00[78])/.test(key)) return GLB.place(key, { fit: 'native' });   // 보안등·볼라드: 실제 크기
+    if (/^kr:KR-(LGT|FAC-00[78]|FAC-010)/.test(key)) return GLB.place(key, { fit: 'native' });   // 보안등·볼라드: 실제 크기
     // KR 에셋은 실제 크기로 만든 모형이라 높이로 줄이지 않고 바닥 크기 안에만 맞춤 (키우는 것은 15%까지)
     return GLB.place(key, { w: o.w, d: o.d, h: o.type === 'pond' || key.startsWith('kr:') ? 0 : o.h, fit: o.type === 'pond' ? 'stretch' : 'footprint', maxScale: key.startsWith('kr:') ? 1.15 : Infinity });
   };

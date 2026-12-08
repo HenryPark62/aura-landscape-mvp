@@ -577,8 +577,8 @@
  "KR-GTE-001_vehicle_gate": {
   "levels": [
    {
-    "tris": 61980,
-    "kb": 776,
+    "tris": 61740,
+    "kb": 773,
     "tex": [
      "32485a803cc2b001.webp",
      "856c580043b4d86d.webp",
@@ -589,8 +589,8 @@
     ]
    },
    {
-    "tris": 31032,
-    "kb": 471,
+    "tris": 30912,
+    "kb": 470,
     "tex": [
      "91f69d3b15186d0d.webp",
      "dd935e49fb589a40.webp",
@@ -601,7 +601,7 @@
     ]
    },
    {
-    "tris": 11224,
+    "tris": 11180,
     "kb": 217,
     "tex": [
      "1b22c8f75b6047d9.webp",
@@ -811,8 +811,8 @@
  "KR-FAC-004_planter_box": {
   "levels": [
    {
-    "tris": 8218,
-    "kb": 97,
+    "tris": 8722,
+    "kb": 105,
     "tex": [
      "6ef34015304274c6.webp",
      "43a01a9c569bd799.webp",
@@ -820,8 +820,8 @@
     ]
    },
    {
-    "tris": 4108,
-    "kb": 67,
+    "tris": 4361,
+    "kb": 71,
     "tex": [
      "ce8a762de9664d35.webp",
      "73a81b106df336d3.webp",
@@ -829,8 +829,8 @@
     ]
    },
    {
-    "tris": 2380,
-    "kb": 51,
+    "tris": 2555,
+    "kb": 54,
     "tex": [
      "ff44bc65f1a3b22a.webp",
      "e21162fdecf62d90.webp",
@@ -892,8 +892,8 @@
  "KR-FAC-008_bollard_stone": {
   "levels": [
    {
-    "tris": 1342,
-    "kb": 18,
+    "tris": 2622,
+    "kb": 34,
     "tex": [
      "32485a803cc2b001.webp",
      "d88738a03d0ab83a.webp",
@@ -901,8 +901,8 @@
     ]
    },
    {
-    "tris": 670,
-    "kb": 11,
+    "tris": 1310,
+    "kb": 20,
     "tex": [
      "91f69d3b15186d0d.webp",
      "a8921166aa7cc91f.webp",
@@ -910,8 +910,8 @@
     ]
    },
    {
-    "tris": 240,
-    "kb": 7,
+    "tris": 470,
+    "kb": 11,
     "tex": [
      "1b22c8f75b6047d9.webp",
      "f473115c1c09c822.webp",
@@ -969,6 +969,25 @@
    {
     "tris": 2186,
     "kb": 29,
+    "tex": []
+   }
+  ]
+ },
+ "KR-FAC-010_bollard_sleeve": {
+  "levels": [
+   {
+    "tris": 1176,
+    "kb": 14,
+    "tex": []
+   },
+   {
+    "tris": 890,
+    "kb": 12,
+    "tex": []
+   },
+   {
+    "tris": 478,
+    "kb": 9,
     "tex": []
    }
   ]
