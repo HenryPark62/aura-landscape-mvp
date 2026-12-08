@@ -1,6 +1,8 @@
 """한국 아파트 단지 바닥·식재 재질 만들기 (코드로 그린 텍스처, 사진 없음).
 
   python tools/make_ground.py      →  static/models/ground/<key>_c.webp(색), <key>_n.webp(노멀), ground.json
+                                     + 휴대폰용 512px 판 <key>_c_s.webp, <key>_n_s.webp (1K 판을 줄인 것)
+  python tools/make_ground.py --small   휴대폰용 판만 다시 만듦
 
 - 모두 이음매 없이 반복되는 타일. 크기(m)는 ground.json의 tile에 있음
 - 난수 시드 고정: 다시 만들어도 같은 그림
@@ -51,6 +53,13 @@ def normal_from_height(h, strength=4.0):
     nz = np.ones_like(h); L = np.sqrt(gx * gx + gy * gy + nz * nz)
     nrm = np.stack([-gx / L, gy / L, nz / L], -1)
     return ((nrm * 0.5 + 0.5) * 255).astype(np.uint8)
+
+
+def small(px=512):
+    """휴대폰용 작은 판: 1K 판을 줄임 (첫 3D 데이터를 줄이려고. 휴대폰 화면에서는 512px로 충분)"""
+    for f in sorted(OUT.glob("*_[cn].webp")):
+        im = Image.open(f); im = im.resize((px, px), Image.LANCZOS)
+        im.save(f.with_name(f.stem + "_s.webp"), quality=86 if f.stem.endswith("_c") else 88, method=6)
 
 
 def save(key, color, height, tile, strength=4.0, rough=0.9, **meta):
@@ -249,6 +258,7 @@ def main(only=None) -> None:
     # 바크 멀칭·흙 (수목 밑, 신규 식재지)
     c, h = chips(31, (88, 64, 44), [(120, 88, 60), (60, 44, 32), (140, 110, 80)], tile=1.0, size=0.008, density=0.6, dark=0.2)
     meta["mulch"] = save("mulch", c, h, 1.0, strength=2.5, rough=0.95, label="바크 멀칭")
+    small()
     (OUT / "ground.json").write_text(json.dumps(meta, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     tot = sum(p.stat().st_size for p in OUT.glob("*.webp"))
     print(f"{len(meta)}종 → {OUT.relative_to(ROOT)} ({tot // 1024} KB)")
@@ -256,4 +266,7 @@ def main(only=None) -> None:
 
 if __name__ == "__main__":
     import sys
-    main(set(sys.argv[1:]) or None)   # 키를 주면 그것만 다시 만듦: python tools/make_ground.py block_beige turf
+    if sys.argv[1:] == ["--small"]:
+        small()
+    else:
+        main(set(sys.argv[1:]) or None)   # 키를 주면 그것만 다시 만듦: python tools/make_ground.py block_beige turf
