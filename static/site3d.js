@@ -572,6 +572,11 @@ export function mount(el, opts0) {
       case 'parking': return 'kr:KR-PRK-001_parking_entrance';
       case 'parkwall': return 'kr:KR-PRK-002_parking_wall_entrance';
       case 'carbar': return 'kr:KR-GTE-003_car_barrier';
+      case 'picnic': return 'kr:KR-FAC-011_table_set';
+      case 'bench': return 'kr:KR-FAC-012_bench_back';
+      case 'seatwall': return 'kr:KR-FAC-013_seat_wall';
+      // 운동기구: 도면 이름으로 (주민운동시설 블록 이름: 역기올리기·어깨유연성운동·허리돌리기·파도타기·독립형 달리기운동)
+      case 'fitness': return /역기|가슴|밀기|PRESS/i.test(lb) ? 'kr:KR-FIT-003_chest_press' : /허리|트위스트|TWIST/i.test(lb) ? 'kr:KR-FIT-002_waist_twister' : /파도|흔들|WAVE|SURF/i.test(lb) ? 'kr:KR-FIT-004_wave_board' : /달리기|걷기|WALK/i.test(lb) ? 'kr:KR-FIT-005_air_walker' : 'kr:KR-FIT-001_shoulder_wheel';
       case 'barrier': return 'kr:KR-WAL-001_noise_barrier';
       case 'pond': return 'mirrorPond';
       case 'rock': return 'boulder';
@@ -588,7 +593,7 @@ export function mount(el, opts0) {
       return m;
     }
     if (o.r && !o.w) return GLB.place(key, { w: 2 * o.r, d: 2 * o.r, shadow: !heavy });
-    if (/^kr:KR-(LGT|FAC-00[78]|FAC-010|GTE-003)/.test(key)) return GLB.place(key, { fit: 'native' });   // 보안등·볼라드: 실제 크기
+    if (/^kr:KR-(LGT|FAC-00[78]|FAC-01[0-3]|GTE-003|FIT)/.test(key)) return GLB.place(key, { fit: 'native' });   // 보안등·볼라드: 실제 크기
     // KR 에셋은 실제 크기로 만든 모형이라 높이로 줄이지 않고 바닥 크기 안에만 맞춤 (키우는 것은 15%까지)
     return GLB.place(key, { w: o.w, d: o.d, h: o.type === 'pond' || key.startsWith('kr:') ? 0 : o.h, fit: o.type === 'pond' ? 'stretch' : 'footprint', maxScale: key.startsWith('kr:') ? 1.15 : Infinity });
   };

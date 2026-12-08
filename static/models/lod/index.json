@@ -1068,5 +1068,202 @@
     ]
    }
   ]
+ },
+ "KR-FAC-011_table_set": {
+  "levels": [
+   {
+    "tris": 2072,
+    "kb": 28,
+    "tex": [
+     "af42ce5389c003c6.webp",
+     "b4caec4c4ae500d4.webp",
+     "a0780a35808961e2.webp"
+    ]
+   },
+   {
+    "tris": 1130,
+    "kb": 19,
+    "tex": [
+     "da58c424239fadb4.webp",
+     "ca769ee242749057.webp",
+     "9738783be08bfe3f.webp"
+    ]
+   },
+   {
+    "tris": 400,
+    "kb": 11,
+    "tex": [
+     "86dabc8af0fe81b7.webp",
+     "96857bf009eb07a2.webp",
+     "834d2b2bd5de56a5.webp"
+    ]
+   }
+  ]
+ },
+ "KR-FAC-012_bench_back": {
+  "levels": [
+   {
+    "tris": 2512,
+    "kb": 33,
+    "tex": [
+     "ee79e8acdf2af55d.webp",
+     "2a95b0ebdec53bbc.webp",
+     "c203e42e8f1405c9.webp"
+    ]
+   },
+   {
+    "tris": 1256,
+    "kb": 21,
+    "tex": [
+     "0d0dd19aafcc0781.webp",
+     "f5ec154eac9aa015.webp",
+     "1e8433ef4a376cc8.webp"
+    ]
+   },
+   {
+    "tris": 450,
+    "kb": 12,
+    "tex": [
+     "8e9585076566ed0e.webp",
+     "06a68b40e3a4ef72.webp",
+     "113f8b1f9a161811.webp"
+    ]
+   }
+  ]
+ },
+ "KR-FAC-013_seat_wall": {
+  "levels": [
+   {
+    "tris": 1692,
+    "kb": 26,
+    "tex": [
+     "ee79e8acdf2af55d.webp",
+     "2a95b0ebdec53bbc.webp",
+     "c203e42e8f1405c9.webp",
+     "9329ccebc641fb90.webp",
+     "9705cd7282b27fd5.webp",
+     "b3e5c51ab53b8dbe.webp"
+    ]
+   },
+   {
+    "tris": 846,
+    "kb": 17,
+    "tex": [
+     "0d0dd19aafcc0781.webp",
+     "f5ec154eac9aa015.webp",
+     "1e8433ef4a376cc8.webp",
+     "b6504aa7f53b8080.webp",
+     "0640404e3cbf6ad6.webp",
+     "6dced7b8ec1e8e84.webp"
+    ]
+   },
+   {
+    "tris": 302,
+    "kb": 10,
+    "tex": [
+     "8e9585076566ed0e.webp",
+     "06a68b40e3a4ef72.webp",
+     "113f8b1f9a161811.webp",
+     "499d4dbf903bb6d7.webp",
+     "861ed186324b71cb.webp",
+     "017e346b386cec9e.webp"
+    ]
+   }
+  ]
+ },
+ "KR-FIT-001_shoulder_wheel": {
+  "levels": [
+   {
+    "tris": 2640,
+    "kb": 30,
+    "tex": []
+   },
+   {
+    "tris": 2124,
+    "kb": 26,
+    "tex": []
+   },
+   {
+    "tris": 778,
+    "kb": 16,
+    "tex": []
+   }
+  ]
+ },
+ "KR-FIT-002_waist_twister": {
+  "levels": [
+   {
+    "tris": 3556,
+    "kb": 35,
+    "tex": []
+   },
+   {
+    "tris": 1830,
+    "kb": 24,
+    "tex": []
+   },
+   {
+    "tris": 664,
+    "kb": 15,
+    "tex": []
+   }
+  ]
+ },
+ "KR-FIT-003_chest_press": {
+  "levels": [
+   {
+    "tris": 1632,
+    "kb": 20,
+    "tex": []
+   },
+   {
+    "tris": 1020,
+    "kb": 16,
+    "tex": []
+   },
+   {
+    "tris": 332,
+    "kb": 10,
+    "tex": []
+   }
+  ]
+ },
+ "KR-FIT-004_wave_board": {
+  "levels": [
+   {
+    "tris": 1528,
+    "kb": 19,
+    "tex": []
+   },
+   {
+    "tris": 828,
+    "kb": 15,
+    "tex": []
+   },
+   {
+    "tris": 305,
+    "kb": 11,
+    "tex": []
+   }
+  ]
+ },
+ "KR-FIT-005_air_walker": {
+  "levels": [
+   {
+    "tris": 1184,
+    "kb": 17,
+    "tex": []
+   },
+   {
+    "tris": 664,
+    "kb": 13,
+    "tex": []
+   },
+   {
+    "tris": 228,
+    "kb": 9,
+    "tex": []
+   }
+  ]
  }
 }
