@@ -18,7 +18,7 @@
   // ------------------------------------------------------------ 기준값
   const GUIDE = {
     landscapeRatio: { value: 0.15, label: '조경면적 비율', unit: '%', basis: '건축법 제42조·시행령 제27조, 지자체 건축조례 (대지·연면적 규모에 따라 다름)', level: '프로젝트별 확인' },
-    treePerM2: { value: 0.2, label: '교목 수량', unit: '주/㎡', basis: '조경기준(국토교통부 고시) 식재수량: 조경면적 ㎡당 교목', level: '원문 확인 필요' },
+    treePerM2: { value: 0.2, label: '교목 수량', unit: '주/㎡', basis: '조경기준(국토교통부 고시) 식재수량: 조경면적 ㎡당 교목. 큰 나무는 규격에 따라 2·4·8주로 인정 (같은 고시 교목 산정 기준)', level: '원문 확인 필요' },
     shrubPerM2: { value: 1.0, label: '관목 수량', unit: '주/㎡', basis: '조경기준(국토교통부 고시) 식재수량: 조경면적 ㎡당 관목', level: '원문 확인 필요' },
     evergreenRatio: { value: 0.2, label: '상록 교목 비율', unit: '%', basis: '조경기준 수종 비율', level: '원문 확인 필요' },
     walkWidth: { value: 1.2, label: '보행 유효폭', unit: 'm', basis: '장애인·노인·임산부 등의 편의증진 보장에 관한 법률 시행규칙 별표 1 (접근로 유효폭 1.2m 이상)', level: '법령 원문 확인' },
@@ -27,6 +27,33 @@
     treeSpacing: { value: 1.5, label: '교목 간격', unit: 'm', basis: '사내 설계 가이드 예시값', level: '사내 기준' },
     shrubDensity: { value: 3, label: '관목군 식재 밀도', unit: '주/㎡', basis: '관목군 면적으로 수량을 셀 때 쓰는 값', level: '도면 표기 우선' },
   };
+
+  // ------------------------------------------------------------ 수목 규격 → 인정 수량
+  // 규격 표기 "H4.0xR15" "H3.5xB12" "H2.5xW1.5": H 수고(m), B 흉고직경(cm), R 근원직경(cm), W 수관폭(m)
+  function parseSpec(spec) {
+    const out = {};
+    String(spec || '').toUpperCase().replace(/×/g, 'X').split(/[X*\s]+/).forEach((t) => {
+      const m = /^([HBRW])\s*([0-9]+(?:\.[0-9]+)?)/.exec(t.trim());
+      if (m) out[m[1]] = parseFloat(m[2]);
+    });
+    return out;
+  }
+  // 조경기준 교목 산정: 낙엽 H4·B12(R15) → 2주, H5·B18(R20) → 4주, B25(R30) → 8주
+  //                    상록 H4·W2 → 2주, H5·W3 → 4주, W5 → 8주. 규격 표기가 없으면 1주
+  function creditOf(o) {
+    if (o.cat !== 'tree' || !o.spec) return 1;
+    const { H = 0, B = 0, R = 0, W = 0 } = parseSpec(o.spec);
+    if (o.evergreen) {
+      if (W >= 5) return 8;
+      if (H >= 5 && W >= 3) return 4;
+      if (H >= 4 && W >= 2) return 2;
+      return 1;
+    }
+    if (B >= 25 || R >= 30) return 8;
+    if (H >= 5 && (B >= 18 || R >= 20)) return 4;
+    if (H >= 4 && (B >= 12 || R >= 15)) return 2;
+    return 1;
+  }
 
   // ------------------------------------------------------------ 객체 종류
   // ui: 현장 변경 팔레트 분류 (건물·나무·구조물·단지 조형물·장애물), kinds: 이 단지 종류에서 쓰는 항목
@@ -295,7 +322,52 @@
       e.pts = xs.map((x, k) => [x, ys[k]]);
       e.closed = (e.num(70) & 1) === 1;
     } else if (type === 'POLYLINE') { e.pts = verts; e.closed = (e.num(70) & 1) === 1; }
+    else if (type === 'HATCH') {
+      const loops = hatchLoops(codes);
+      if (loops.length) { e.pts = loops.reduce((a, b) => (Math.abs(area(b)) > Math.abs(area(a)) ? b : a)); e.closed = true; e.hatch = true; }
+    }
     return e;
+  }
+  // 해치 경계: 폴리선 경계(92 & 2)와 선·호 경계를 점 목록으로 (가장 큰 고리 = 바깥 경계)
+  function hatchLoops(codes) {
+    const out = [];
+    let i = codes.findIndex((q) => q.c === 91);
+    if (i < 0) return out;
+    const nLoops = +codes[i].v; i++;
+    const v = () => +codes[i].v;
+    const want = (c) => { while (i < codes.length && codes[i].c !== c) i++; return i < codes.length; };
+    for (let L = 0; L < nLoops; L++) {
+      if (!want(92)) break;
+      const flag = v(); i++;
+      const pts = [];
+      if (flag & 2) {
+        if (!want(72)) break; const bulge = v() === 1; i++;
+        want(93); const n = v(); i++;
+        for (let k = 0; k < n; k++) {
+          if (!want(10)) break; const x = v(); i++;
+          want(20); const y = v(); i++;
+          if (bulge && i < codes.length && codes[i].c === 42) i++;
+          pts.push([x, y]);
+        }
+      } else {
+        if (!want(93)) break; const ne = v(); i++;
+        for (let k = 0; k < ne; k++) {
+          if (!want(72)) break; const et = v(); i++;
+          if (et === 1) { want(10); const x = v(); i++; want(20); const y = v(); i++; want(11); const x2 = v(); i++; want(21); const y2 = v(); i++; pts.push([x, y], [x2, y2]); }
+          else if (et === 2) {
+            want(10); const cx = v(); i++; want(20); const cy = v(); i++; want(40); const r = v(); i++;
+            want(50); let a0 = v(); i++; want(51); let a1 = v(); i++; want(73); const ccw = v() !== 0; i++;
+            if (!ccw) { [a0, a1] = [-a0, -a1]; }
+            if (a1 < a0) a1 += 360;
+            const st = Math.max(2, Math.ceil((a1 - a0) / 15));
+            for (let q = 0; q <= st; q++) { const a = ((a0 + (a1 - a0) * q / st) * Math.PI) / 180; pts.push([cx + r * Math.cos(a), cy + r * (ccw ? Math.sin(a) : -Math.sin(a))]); }
+          } else break;   // 타원·스플라인 경계는 건너뜀
+        }
+      }
+      const clean = pts.filter((q, k) => !k || Math.hypot(q[0] - pts[k - 1][0], q[1] - pts[k - 1][1]) > 1e-9);
+      if (clean.length >= 3) out.push(clean);
+    }
+    return out;
   }
   function extend(b, e) {
     const add = (x, y) => {
@@ -391,6 +463,13 @@
     doc.entities.forEach((e, ei) => {
       const cls = map[e.layer] || 'other';
       out.counts[e.layer] = (out.counts[e.layer] || 0) + 1;
+      if (e.hatch) {   // 해치는 포장 면으로만 씀 (식재지는 경계선과 겹쳐 면적이 두 번 셈)
+        if (cls !== 'paving') return;
+        const pts = e.pts.map(XY), bb = bbOf(pts);
+        if (!out.areas.some((a) => a.cls === 'paving' && Math.abs(a.bb[0] - bb[0]) + Math.abs(a.bb[1] - bb[1]) + Math.abs(a.bb[2] - bb[2]) + Math.abs(a.bb[3] - bb[3]) < 0.2))
+          out.areas.push({ cls, layer: e.layer, pts, ent: ei, src, area: area(pts), bb, hatch: true });
+        return;
+      }
       if (e.pts && e.pts.length >= 2) {
         const pts = e.pts.map(XY);
         const shut = e.closed || (pts.length >= 4 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.01);
@@ -681,28 +760,78 @@
   }
 
   // ------------------------------------------------------------ 기준 검토
+  // 선으로 그린 포장(닫히지 않은 경계선): 길이 2m 넘는 선분마다 마주 보는 평행 선분(각도 차 8° 이내, 겹침 2m 이상)까지 거리
+  // 0.9~6m 사이에서 가장 가까운 값 = 그 자리 통로 폭. 연석·줄눈 같은 0.9m 미만 간격은 통로로 보지 않음
+  const lineWCache = new WeakMap();
+  function lineWalkWidths(lines) {
+    if (lineWCache.has(lines)) return lineWCache.get(lines);
+    const segs = [];
+    lines.filter((l) => l.cls === 'paving').forEach((l) => {
+      for (let i = 0; i + 1 < l.pts.length; i++) {
+        const [a, b] = [l.pts[i], l.pts[i + 1]], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (len >= 2) segs.push({ a, b, len, ux: (b[0] - a[0]) / len, uy: (b[1] - a[1]) / len });
+      }
+    });
+    const G = 6, grid = new Map(), key = (i, j) => i * 100003 + j;
+    segs.forEach((sg, k) => {
+      const i0 = Math.floor(Math.min(sg.a[0], sg.b[0]) / G), i1 = Math.floor(Math.max(sg.a[0], sg.b[0]) / G);
+      const j0 = Math.floor(Math.min(sg.a[1], sg.b[1]) / G), j1 = Math.floor(Math.max(sg.a[1], sg.b[1]) / G);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const q = key(i, j); if (!grid.has(q)) grid.set(q, []); grid.get(q).push(k); }
+    });
+    const res = [];
+    segs.forEach((sa, ka) => {
+      const seen = new Set(); let best = Infinity, at = null;
+      const i0 = Math.floor(Math.min(sa.a[0], sa.b[0]) / G) - 1, i1 = Math.floor(Math.max(sa.a[0], sa.b[0]) / G) + 1;
+      const j0 = Math.floor(Math.min(sa.a[1], sa.b[1]) / G) - 1, j1 = Math.floor(Math.max(sa.a[1], sa.b[1]) / G) + 1;
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) (grid.get(key(i, j)) || []).forEach((kb) => {
+        if (kb === ka || seen.has(kb)) return; seen.add(kb);
+        const sb = segs[kb];
+        if (Math.abs(sa.ux * sb.uy - sa.uy * sb.ux) > 0.14) return;          // 평행 아님
+        const nx = -sa.uy, ny = sa.ux;
+        const d1 = (sb.a[0] - sa.a[0]) * nx + (sb.a[1] - sa.a[1]) * ny, d2 = (sb.b[0] - sa.a[0]) * nx + (sb.b[1] - sa.a[1]) * ny;
+        if (Math.sign(d1) !== Math.sign(d2) && Math.abs(d1 - d2) > 0.05) return;
+        const d = Math.abs((d1 + d2) / 2);
+        if (d < 0.9 || d > 6 || d >= best) return;
+        const t1 = (sb.a[0] - sa.a[0]) * sa.ux + (sb.a[1] - sa.a[1]) * sa.uy, t2 = (sb.b[0] - sa.a[0]) * sa.ux + (sb.b[1] - sa.a[1]) * sa.uy;
+        const ov = Math.min(sa.len, Math.max(t1, t2)) - Math.max(0, Math.min(t1, t2));
+        if (ov < 2) return;
+        best = d; at = [(sa.a[0] + sa.b[0]) / 2 + nx * (d1 + d2) / 4, (sa.a[1] + sa.b[1]) / 2 + ny * (d1 + d2) / 4];
+      });
+      if (at) res.push({ w: best, x: at[0], y: at[1] });
+    });
+    const out = { n: segs.length, pairs: res };
+    lineWCache.set(lines, out);
+    return out;
+  }
+
   function checks(m, guide = GUIDE) {
     const live = m.objects.filter((o) => !o.deleted);
     const site = area(m.boundary);
     const plantA = m.areas.filter((a) => a.cls === 'planting').reduce((s, a) => s + a.area, 0);
     const shrubA = m.areas.filter((a) => a.cls === 'shrubmass').reduce((s, a) => s + a.area, 0);
     const trees = live.filter((o) => o.cat === 'tree'), ever = trees.filter((o) => o.evergreen).length;
+    const credit = trees.reduce((s, o) => s + creditOf(o), 0), big = trees.filter((o) => creditOf(o) > 1).length;
     const hedges = m.areas.filter((a) => a.cls === 'shrubmass'), labeled = hedges.filter((a) => a.count).length;
     const shrubs = live.filter((o) => o.cat === 'shrub').length + hedges.reduce((s, a) => s + (a.count || Math.round(a.area * guide.shrubDensity.value)), 0);
     const needT = Math.ceil(plantA * guide.treePerM2.value - 1e-9), needS = Math.ceil(plantA * guide.shrubPerM2.value - 1e-9);
     const pav = m.areas.filter((a) => a.cls === 'paving' && a.area >= 2).map((a) => stripWidth(a.pts));
-    const minW = pav.length ? Math.min(...pav) : null;
+    const lw = lineWalkWidths(m.lines || []), lineW = lw.pairs.map((q) => q.w);
+    const narrow = lw.pairs.filter((q) => q.w < guide.walkWidth.value - 1e-9);
+    const minA = pav.length ? Math.min(...pav) : null, minL = lineW.length ? Math.min(...lineW) : null;
+    // 면(폴리선·해치)으로 그린 포장으로 판정. 선만 있으면 마주 보는 선 사이 거리로 추정하고 '확인'으로 둠 (경계석·줄눈 선이 섞일 수 있음)
     const cf = conflicts(m, guide);
     const cnt = (kind) => cf.filter((c) => c.kind === kind).length;
+    const walkOk = cnt('보행 유효폭') ? false : minA != null ? minA >= guide.walkWidth.value - 1e-9 : narrow.length ? null : true;
     const row = (key, value, need, ok, detail) => ({ key, label: guide[key].label, value, need, ok, detail, basis: guide[key].basis, level: guide[key].level });
     return {
-      site_m2: r1(site), planting_m2: r1(plantA), shrubmass_m2: r1(shrubA), trees: trees.length, evergreen: ever, shrubs,
+      site_m2: r1(site), planting_m2: r1(plantA), shrubmass_m2: r1(shrubA), trees: trees.length, treeCredit: credit, evergreen: ever, shrubs,
+      narrowWalks: narrow.map((q) => ({ w: r1(q.w), x: q.x, y: q.y })),
       items: [
         row('landscapeRatio', `${r1(plantA / site * 100)}%`, `${guide.landscapeRatio.value * 100}% 이상`, plantA / site >= guide.landscapeRatio.value, `식재지 ${r1(plantA)}㎡ / 대지 ${r1(site)}㎡${m.boundaryGuessed ? ' (대지 경계 레이어 없음: 도면 범위로 계산)' : ''}`),
-        row('treePerM2', `${trees.length}주`, `${needT}주 이상`, trees.length >= needT, `식재지 ${r1(plantA)}㎡ × ${guide.treePerM2.value}주${trees.length < needT ? ` · ${needT - trees.length}주 부족 (규격 환산 전)` : ''}`),
+        row('treePerM2', credit > trees.length ? `인정 ${credit}주` : `${trees.length}주`, `${needT}주 이상`, credit >= needT, `식재지 ${r1(plantA)}㎡ × ${guide.treePerM2.value}주 · 실수량 ${trees.length}주${big ? `, 큰 나무 ${big}주를 규격으로 2·4·8주 인정` : ''}${credit < needT ? ` · ${needT - credit}주 부족` : ''}${trees.some((o) => !o.spec) ? ` · 규격 표기 없는 ${trees.filter((o) => !o.spec).length}주는 1주로 셈` : ''}`),
         row('shrubPerM2', `${shrubs}주`, `${needS}주 이상`, shrubs >= needS, `${labeled ? `도면 수량 표기 ${labeled}곳` : ''}${labeled && labeled < hedges.length ? ' + ' : ''}${labeled < hedges.length ? `관목군 ${r1(hedges.filter((a) => !a.count).reduce((s, a) => s + a.area, 0))}㎡ × ${guide.shrubDensity.value}주/㎡ 추정` : ''} + 개별 관목${shrubs < needS ? ` · ${needS - shrubs}주 부족` : ''}`),
         row('evergreenRatio', trees.length ? `${r1(ever / trees.length * 100)}%` : '—', `${guide.evergreenRatio.value * 100}% 이상`, !trees.length || ever / trees.length >= guide.evergreenRatio.value - 1e-9, `상록 ${ever}주 / 교목 ${trees.length}주`),
-        row('walkWidth', minW == null ? '—' : `최소 ${r1(minW)}m`, `${guide.walkWidth.value}m 이상`, (minW == null || minW >= guide.walkWidth.value) && !cnt('보행 유효폭'), `포장 ${pav.length}곳${cnt('보행 유효폭') ? ` · 시설로 좁아진 곳 ${cnt('보행 유효폭')}` : ''}`),
+        row('walkWidth', minA != null ? `최소 ${r1(minA)}m` : minL != null ? `선 추정 ${r1(minL)}m` : '—', `${guide.walkWidth.value}m 이상`, walkOk, [pav.length && `포장 면 ${pav.length}곳${m.areas.some((a) => a.hatch) ? ' (해치 포함)' : ''}`, lw.pairs.length && `포장 경계선 ${lw.pairs.length}곳은 마주 보는 선 사이 거리로 추정${narrow.length ? ` · ${guide.walkWidth.value}m 미만 ${narrow.length}곳은 경계석·줄눈 선일 수 있어 도면·현장 확인` : ''}`, !pav.length && !lw.pairs.length && '포장이 면·평행선으로 그려지지 않아 계산 불가', cnt('보행 유효폭') && `시설로 좁아진 곳 ${cnt('보행 유효폭')}`].filter(Boolean).join(' · ')),
         row('buildingClear', cnt('건물 이격') ? `${cnt('건물 이격')}건 미달` : '모두 충족', `${guide.buildingClear.value}m 이상`, !cnt('건물 이격'), '교목 줄기 중심과 건물 외곽선 거리'),
         row('utilityClear', cnt('매설물 이격') ? `${cnt('매설물 이격')}건 미달` : '모두 충족', `${guide.utilityClear.value}m 이상`, !cnt('매설물 이격'), '교목 줄기 중심과 맨홀·매설관 거리'),
         row('treeSpacing', cnt('교목 간격') ? `${cnt('교목 간격')}건 미달` : '모두 충족', `${guide.treeSpacing.value}m 이상`, !cnt('교목 간격'), '교목 줄기 중심 사이 거리'),
@@ -1016,12 +1145,13 @@
     const out = [];
     const addAct = (type, spots, reason) => (spots.length ? { kind: 'add', type, spots, reason } : null);
     const plantA = ck.planting_m2;
-    const needT = Math.ceil(plantA * guide.treePerM2.value - 1e-9) - ck.trees;
+    const have = ck.treeCredit != null ? ck.treeCredit : ck.trees;
+    const needT = Math.ceil(plantA * guide.treePerM2.value - 1e-9) - have;
     if (needT > 0) {
       const evShort = (ck.evergreen) / (ck.trees + needT) < guide.evergreenRatio.value;
       const type = evShort ? 'conifer' : 'tree', first = Math.min(needT, 6);
-      out.push({ key: 'trees', tag: '기준', title: needT > first ? `교목 ${needT}주 부족 (규격 환산 전 단순 수량) → 우선 빈 자리 ${first}곳에 ${TYPES[type].label}` : `교목 ${needT}주 부족 → 식재지 빈 자리에 ${TYPES[type].label} ${needT}주`,
-        why: `식재지 ${plantA}㎡ × ${guide.treePerM2.value}주 = ${ck.trees + needT}주 필요, 현재 ${ck.trees}주${needT > first ? ' · 큰 나무를 여러 주로 인정하는 규격 환산은 조경기준 원문으로 확인' : ''}`, act: addAct(type, findSpots(m, type, first, {}, guide), '기준: 교목 수량') });
+      out.push({ key: 'trees', tag: '기준', title: needT > first ? `교목 인정 수량 ${needT}주 부족 → 우선 빈 자리 ${first}곳에 ${TYPES[type].label}` : `교목 ${needT}주 부족 → 식재지 빈 자리에 ${TYPES[type].label} ${needT}주`,
+        why: `식재지 ${plantA}㎡ × ${guide.treePerM2.value}주 = ${have + needT}주 필요, 현재 인정 ${have}주 (실수량 ${ck.trees}주)${needT > first ? ' · 남은 수량은 큰 규격(수고 4m 이상) 교목으로 바꾸면 1주를 2~8주로 인정받아 줄일 수 있음' : ''}`, act: addAct(type, findSpots(m, type, first, {}, guide), '기준: 교목 수량') });
     }
     const kind = prof.kind || 'apt';
     const fl = (PROFILE.floorBy[kind] || PROFILE.floorBy.apt).opts.find((o) => o[0] === prof.floor);
@@ -1096,5 +1226,5 @@
     return out;
   }
 
-  return { GUIDE, TYPES, KINDS, UI_CATS, PROFILE, advise, placeCheck, moveCheck, findSpots, nearestClear, LAYER_CLASSES, classifyLayer, blockType, decode, encode, readDoc, buildModel, buildSet, load, loadSet, applyChanges, conflicts, checks, exportDxf, exportSet, changeRows, geom: { area, inPoly, stripWidth, corners, distTo, isRound } };
+  return { GUIDE, TYPES, KINDS, UI_CATS, PROFILE, advise, placeCheck, moveCheck, findSpots, nearestClear, LAYER_CLASSES, classifyLayer, blockType, decode, encode, readDoc, buildModel, buildSet, load, loadSet, applyChanges, conflicts, checks, exportDxf, exportSet, changeRows, creditOf, parseSpec, lineWalkWidths, geom: { area, inPoly, stripWidth, corners, distTo, isRound } };
 });

@@ -225,4 +225,39 @@ t('인출선으로 수종 연결 · 결합된 외부참조 블록 이름 · UTF-
   assert.equal(f.label, '허리돌리기'); assert.equal(f.type, 'fitness');
 });
 
+t('규격 환산(인정 수량) · 선으로 그린 포장 보행폭', () => {
+  const T = (spec, evergreen = false) => C.creditOf({ cat: 'tree', spec, evergreen });
+  assert.equal(T('H3.5xR12'), 1); assert.equal(T('H4.0xR15'), 2); assert.equal(T('H4.0XB12'), 2);
+  assert.equal(T('H5.0xR20'), 4); assert.equal(T('H6.0xB25'), 8); assert.equal(T('H4.5xR35'), 8); assert.equal(T(''), 1);
+  assert.equal(T('H3.0xW1.5', true), 1); assert.equal(T('H4.0xW2.0', true), 2); assert.equal(T('H5.0xW3.0', true), 4); assert.equal(T('H7xW5', true), 8);
+  assert.deepEqual(C.parseSpec('H4.5×R20'), { H: 4.5, R: 20 });
+  const L = (pts) => ({ cls: 'paving', pts });
+  const lw = C.lineWalkWidths([L([[0, 0], [20, 0]]), L([[0, 1.0], [20, 1.0]]), L([[0, 0.2], [20, 0.2]]), L([[30, 0], [50, 0]]), L([[30, 2.5], [50, 2.5]])]);
+  const ws = lw.pairs.map((q) => Math.round(q.w * 10) / 10).sort();
+  assert.ok(ws.includes(2.5) && ws.includes(1) && !ws.some((w) => w < 0.9), ws.join(','));
+  const m = { ...model, lines: [L([[0, 0], [20, 0]]), L([[0, 1.0], [20, 1.0]])] };   // 예시 도면 포장 면(2m)이 있으니 선 추정은 참고만
+  const ck = C.checks(C.applyChanges(m, []));
+  assert.equal(ck.items.find((i) => i.key === 'walkWidth').ok, true, '면 포장 기준은 충족');
+  assert.equal(ck.narrowWalks.length, 2);
+  const only = C.checks(C.applyChanges({ ...model, areas: model.areas.filter((x) => x.cls !== 'paving'), lines: m.lines }, [])).items.find((i) => i.key === 'walkWidth');
+  assert.equal(only.ok, null, '선만 있으면 확인 필요'); assert.match(only.value, /^선 추정 1m/);
+});
+t('해치 경계를 포장 면으로 · 식재 해치는 면적 중복 없음', () => {
+  const ent = (...kv) => kv.flatMap(([c, v]) => [String(c), String(v)]);
+  const poly = ent([0, 'HATCH'], [8, 'PAVE-보도'], [10, 0], [20, 0], [2, 'SOLID'], [70, 1], [71, 0], [91, 1], [92, 2], [72, 0], [73, 1], [93, 4],
+    [10, 0], [20, 5], [10, 20], [20, 5], [10, 20], [20, 6], [10, 0], [20, 6], [97, 0], [75, 0], [76, 1], [98, 0]);
+  const edge = ent([0, 'HATCH'], [8, 'PAVE-보도'], [10, 0], [20, 0], [2, 'SOLID'], [70, 1], [71, 0], [91, 1], [92, 1], [93, 4],
+    [72, 1], [10, 25], [20, 0], [11, 28], [21, 0], [72, 1], [10, 28], [20, 0], [11, 28], [21, 15], [72, 1], [10, 28], [20, 15], [11, 25], [21, 15], [72, 1], [10, 25], [20, 15], [11, 25], [21, 0], [97, 0], [75, 0], [76, 1], [98, 0]);
+  const green = ent([0, 'LWPOLYLINE'], [8, '녹지'], [90, 4], [70, 1], [10, 2], [20, 10], [10, 12], [20, 10], [10, 12], [20, 18], [10, 2], [20, 18],
+    [0, 'HATCH'], [8, '녹지'], [10, 0], [20, 0], [2, 'GRASS'], [70, 0], [71, 0], [91, 1], [92, 2], [72, 0], [73, 1], [93, 4], [10, 2], [20, 10], [10, 12], [20, 10], [10, 12], [20, 18], [10, 2], [20, 18], [97, 0], [75, 0], [76, 1], [98, 0]);
+  const L = [...ent([0, 'SECTION'], [2, 'HEADER'], [9, '$INSUNITS'], [70, 6], [0, 'ENDSEC'], [0, 'SECTION'], [2, 'ENTITIES'], [0, 'LWPOLYLINE'], [8, '구역계'], [90, 4], [70, 1], [10, 0], [20, 0], [10, 30], [20, 0], [10, 30], [20, 20], [10, 0], [20, 20]),
+    ...poly, ...edge, ...green, ...ent([0, 'ENDSEC'], [0, 'EOF'])];
+  const m = C.loadSet([{ name: 'h', input: new TextEncoder().encode(L.join('\n')) }]).model;
+  const pv = m.areas.filter((a) => a.cls === 'paving');
+  assert.equal(pv.length, 2);
+  assert.deepEqual(pv.map((a) => Math.round(a.area)).sort((a, b) => a - b), [20, 45]);
+  assert.equal(m.areas.filter((a) => a.cls === 'planting').length, 1, '식재 해치는 면으로 안 셈');
+  const w = C.checks(C.applyChanges(m, [])).items.find((i) => i.key === 'walkWidth');
+  assert.equal(w.ok, false); assert.match(w.value, /^최소 1m/); assert.match(w.detail, /해치 포함/);
+});
 console.log(`cad ok ${n}`);

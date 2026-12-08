@@ -14,7 +14,7 @@ def test_cad_engine():
     out = subprocess.run([NODE, str(ROOT / "tests" / "cad_check.js")], capture_output=True, text=True,
                          encoding="utf-8", timeout=240, stdin=subprocess.DEVNULL)
     assert out.returncode == 0, out.stderr[-3000:]
-    assert "cad ok 13" in out.stdout
+    assert "cad ok 15" in out.stdout
 
 
 def test_main_page_is_drawing_flow():

@@ -156,3 +156,4 @@ body.field main{max-width:1400px}
 .f-files li:first-child { border-top: 0; }
 .f-files li b { font-weight: 600; overflow-wrap: anywhere; }
 .f-files li span { white-space: nowrap; }
+.status.check{color:#9a6b00}

@@ -239,7 +239,7 @@
   }
   function renderStatus() {
     const el = document.getElementById('status'); if (!el) return;
-    const hard = CONF.filter((c) => c.sev === '충돌').length, soft = CONF.length - hard, bad = CK.items.filter((i) => !i.ok).length;
+    const hard = CONF.filter((c) => c.sev === '충돌').length, soft = CONF.length - hard, bad = CK.items.filter((i) => i.ok === false).length;
     el.innerHTML = `<button class="f-chip ${hard ? 'bad' : 'ok'}" data-tab="review">충돌 ${hard}</button><button class="f-chip ${soft ? 'mid' : 'ok'}" data-tab="review">주의 ${soft}</button><button class="f-chip ${bad ? 'bad' : 'ok'}" data-tab="review">기준 미달 ${bad}</button><button class="f-chip" data-tab="edit">현장 변경 ${S.changes.length}건</button>`;
     const hint = document.getElementById('hint');
     if (hint) hint.textContent = S.tool ? `${C.TYPES[S.tool].label}: 놓을 자리를 누름 · 다시 누르면 계속 놓음` : S.moving ? `${S.sel}: 옮길 자리를 누름` : '객체를 누르면 선택 · 끌어서 돌리기, 두 손가락으로 확대';
@@ -316,7 +316,7 @@
       <div class="f-group"><h3>기준 검토</h3>${checksTable(true)}</div>`;
   }
   function checksTable(compact) {
-    return `<table class="f-checks"><tbody>${CK.items.map((i) => `<tr class="${i.ok ? '' : 'bad'}"><th>${esc(i.label)}</th><td class="num">${esc(i.value)}</td><td class="small muted">${esc(i.need)}</td><td><span class="status ${i.ok ? 'good' : 'warn'}">${i.ok ? '충족' : '미달'}</span></td></tr>
+    return `<table class="f-checks"><tbody>${CK.items.map((i) => `<tr class="${i.ok === false ? 'bad' : ''}"><th>${esc(i.label)}</th><td class="num">${esc(i.value)}</td><td class="small muted">${esc(i.need)}</td><td><span class="status ${i.ok ? 'good' : i.ok === false ? 'warn' : 'check'}">${i.ok ? '충족' : i.ok === false ? '미달' : '확인'}</span></td></tr>
       ${compact ? '' : `<tr class="basis"><td colspan="4">${esc(i.detail)} · 근거: ${esc(i.basis)} <span class="tag">${esc(i.level)}</span></td></tr>`}`).join('')}</tbody></table>
       ${compact ? '<p class="small muted">근거·확인 수준은 3단계 보고서에 표시</p>' : ''}`;
   }
@@ -384,7 +384,7 @@
   // ------------------------------------------------------------ 3. 도면 받기
   function step3() {
     const rows = C.changeRows(MODEL, S.changes);
-    const hard = CONF.filter((c) => c.sev === '충돌').length, bad = CK.items.filter((i) => !i.ok).length, pend = rows.filter((r) => !r.approved).length;
+    const hard = CONF.filter((c) => c.sev === '충돌').length, bad = CK.items.filter((i) => i.ok === false).length, pend = rows.filter((r) => !r.approved).length;
     const lh = S.role === 'lh';
     $app.innerHTML = `<div class="page-title ${hard || bad ? 'bad' : 'ok'}"><div><h1>현장 변경 ${rows.length}건 · 충돌 ${hard} · 기준 미달 ${bad}</h1>
         <p class="muted">${hard || bad ? '남은 충돌·미달은 보고서에 그대로 표시됨' : '충돌과 기준 미달 없음'}${pend ? ` · 승인 대기 ${pend}건` : ''}</p></div>
@@ -443,7 +443,7 @@
     return [`# ${S.name} 현장 변경 검토 보고서`, '', `- 작성: ${today()} · ${roleName()}`, `- 도면: ${(S.files || [S.name]).join(', ')} (단위 ${MODEL.units}, 대지 ${CK.site_m2}㎡, 식재지 ${CK.planting_m2}㎡)`, `- 거주자 옵션: ${profileText()}`, '',
       `## 현장 변경 ${rows.length}건`, '', '| 번호 | 내용 | 사유 | 작성 | 승인 |', '|---|---|---|---|---|', ...rows.map((r) => `| R${r.n} | ${r.id} ${r.what} | ${r.reason || '—'} | ${r.by} ${r.at} | ${r.approved ? '승인' : '검토중'} |`), '',
       `## 충돌 ${CONF.length}건`, '', ...(CONF.length ? CONF.map((c) => `- [${c.sev}·${c.cause === 'field' ? '현장 변경' : '원 설계'}] ${c.msg}`) : ['- 없음']), '',
-      '## 기준 검토', '', '| 항목 | 도면 값 | 기준 | 판정 | 근거 | 확인 수준 |', '|---|---|---|---|---|---|', ...CK.items.map((i) => `| ${i.label} | ${i.value} | ${i.need} | ${i.ok ? '충족' : '미달'} | ${i.basis} | ${i.level} |`), '',
+      '## 기준 검토', '', '| 항목 | 도면 값 | 기준 | 판정 | 근거 | 확인 수준 |', '|---|---|---|---|---|---|', ...CK.items.map((i) => `| ${i.label} | ${i.value} | ${i.need} | ${i.ok ? '충족' : i.ok === false ? '미달' : '확인 필요'} | ${i.basis} | ${i.level} |`), '',
       '> 기준값은 검토 보조용. 법령·조례·발주처 기준 원문 확인 필요. 정식 설계·시공 승인을 대신하지 않음.', ''].join('\n');
   }
 
