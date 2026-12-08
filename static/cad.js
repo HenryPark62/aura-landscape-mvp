@@ -482,7 +482,7 @@
     const k = xf ? xf.s : 1, ox = xf ? xf.dx : 0, oy = xf ? xf.dy : 0;
     const S = (v) => v * scale * k, X = (v) => v * scale * k + ox, Y = (v) => v * scale * k + oy;
     const XY = ([x, y]) => [X(x), Y(y)];
-    const out = { scale, areas: [], lines: [], objects: [], texts: [], legend: [], counts: {} };
+    const out = { scale, areas: [], lines: [], objects: [], texts: [], legend: [], stalls: [], counts: {} };
     doc.entities.forEach((e, ei) => {
       const cls = map[e.layer] || 'other';
       out.counts[e.layer] = (out.counts[e.layer] || 0) + 1;
@@ -524,6 +524,16 @@
         if (cls === 'text') return;
         const b = doc.blocks[name];
         if (b && b.xref) return;      // 외부참조는 따로 합침
+        // 주차면: 이름·레이어가 주차(PARK)이고 블록 크기가 주차 한 칸(폭 2~3.5m, 길이 4.5~7m)이면 네 꼭짓점으로 (구획 계층 zones.js가 씀)
+        if (b && b.ext && /park|주차/i.test(plainName(name) + ' ' + plainName(e.layer))) {
+          const sx = e.num(41, 1), sy = e.num(42, 1), bw = S(Math.abs((b.ext[2] - b.ext[0]) * sx)), bd = S(Math.abs((b.ext[3] - b.ext[1]) * sy));
+          if (Math.min(bw, bd) >= 2 && Math.min(bw, bd) <= 3.5 && Math.max(bw, bd) >= 4.5 && Math.max(bw, bd) <= 7) {
+            const a = e.num(50) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), ix = e.num(10), iy = e.num(20);
+            const pts = [[b.ext[0], b.ext[1]], [b.ext[2], b.ext[1]], [b.ext[2], b.ext[3]], [b.ext[0], b.ext[3]]].map(([lx, ly]) => XY([ix + lx * sx * ca - ly * sy * sa, iy + lx * sx * sa + ly * sy * ca]));
+            out.stalls.push({ pts, w: r2(Math.min(bw, bd)), d: r2(Math.max(bw, bd)), ent: ei, layer: e.layer, src });
+            return;
+          }
+        }
         const dong = /(\d{3,4})\s*동/.exec(plainName(name));
         if (dong) { out.texts.push({ x: X(e.num(10)), y: Y(e.num(20)), h: 1, s: `${dong[1]}동`, layer: e.layer }); return; }   // 동 표지
         const type = blockType(name, cls, e.layer);
@@ -674,6 +684,7 @@
     const m = {
       units: parts[0].scale === 0.001 ? 'mm' : parts[0].scale === 1 ? 'm' : `x${parts[0].scale}`, scale: parts[0].scale, layerMap: map,
       areas: parts.flatMap((p) => p.areas), lines: parts.flatMap((p) => p.lines), objects: parts.flatMap((p) => p.objects), texts: parts.flatMap((p) => p.texts),
+      stalls: parts.flatMap((p) => p.stalls),   // 주차면 (네 꼭짓점)
       docs: docs.map((d, i) => ({ name: d.name, scale: parts[i].scale, xf: xf[i], n: parts[i].objects.length })),
       missingXrefs: [...missing],
     };
@@ -687,6 +698,7 @@
       m.objects = m.objects.filter((o) => keep([o.x, o.y]));
       m.lines = m.lines.filter((l) => l.pts.every(keep));
       m.texts = m.texts.filter((t) => keep(t.leader ? t.pts[0] : [t.x, t.y]));
+      m.stalls = m.stalls.filter((q) => keep(q.pts[0]));
     }
     m.docs.forEach((d, i) => { d.n = m.objects.filter((o) => o.src === i).length; d.a = m.areas.filter((q) => q.src === i).length; });   // 대지 안에 남은 객체·구역 수
     m.speciesBlocks = readPlantLabels(m);

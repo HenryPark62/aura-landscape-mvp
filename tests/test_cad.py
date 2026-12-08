@@ -26,6 +26,15 @@ def test_law_rules():
     assert "law ok 10" in out.stdout
 
 
+@pytest.mark.skipif(NODE is None, reason="node 없음")
+def test_zone_rules():
+    """구획 계층(static/zones.js): 포장면 추정, 주차 통로, 출입구까지 차도 연결, 길목 볼라드·보안등, 결정론."""
+    out = subprocess.run([NODE, str(ROOT / "tests" / "zones_check.mjs")], capture_output=True, text=True,
+                         encoding="utf-8", timeout=240, stdin=subprocess.DEVNULL)
+    assert out.returncode == 0, out.stderr[-3000:]
+    assert "zones ok 8" in out.stdout
+
+
 def test_tree_species_files():
     """수종별 수목 형상(static/models/trees): 목록의 파일·빌릴 재질이 실제로 있고, 도면 이름이 겹치지 않음."""
     import json

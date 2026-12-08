@@ -6,6 +6,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as GLB from './glb.js';
+import * as Zones from './zones.js';
 
 // 화질: 고화질(HQ)은 그림자 4K·앰비언트 오클루전(GTAO)·멀티샘플. 발표 영상 녹화는 ?hq=1, 끄기는 ?hq=0
 // 기본: 터치 위주 기기(휴대폰·태블릿)는 끄고 PC는 켬
@@ -133,7 +134,47 @@ export function mount(el, opts0) {
   const baseGround = box(R * 24, 0.1, R * 24, 0xc4c8bc, 0, -0.1, 0, false);   // 안개 끝(R*9)보다 넓게: 지평선까지 땅
   baseGround.material = holeTest(baseGround.material.clone());
   const surfs = [];   // [바닥 메시, 포장 재질 키, 밝기]: 재질 GLB를 불러오면 색 대신 텍스처로 바꿈
-  surfs.push([slab(model.boundary, C.site, 0.0), 'lawn', 1]);   // 대지 바탕: 잔디
+  // 구획 계층 (zones.js): 도면에 면으로 그려지지 않은 포장면·차도·주차구획과 규칙 배치(볼라드·보안등)
+  const zones = Zones.build(model); el.__zones = zones;
+  const hardBase = zones.planted;   // 녹지 면이 있는 도면: 건물도 녹지도 아닌 곳은 포장면 (실제 단지의 동 사이 보행로: 짙은 회색 블록 + 흩뿌림 무늬)
+  surfs.push([slab(model.boundary, hardBase ? C.paving : C.site, 0.0), hardBase ? 'ground:block_dots' : 'lawn', 1]);   // 대지 바탕
+  // 구획 면: 격자 마스크를 알파맵으로 쓴 판 한 장 (선형 보간 + alphaTest라 경계가 계단지지 않음). 재질은 불러온 뒤 applySurfaces에서 입힘
+  const zoneLayers = [];
+  const zoneLayer = (kind, key, y, color) => {
+    const { x0, y0, nx, ny, cell } = zones.grid, mk = zones.mask(kind); if (!mk.some(Boolean)) return;
+    const cv = document.createElement('canvas'); cv.width = nx; cv.height = ny;
+    const g2 = cv.getContext('2d'), im = g2.createImageData(nx, ny);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const v = mk[(ny - 1 - j) * nx + i] ? 255 : 0, o = (j * nx + i) * 4; im.data[o] = im.data[o + 1] = im.data[o + 2] = v; im.data[o + 3] = 255; }
+    g2.putImageData(im, 0, 0);
+    const tex = new THREE.CanvasTexture(cv); tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.generateMipmaps = false;
+    const [Xa, Zs] = P(x0, y0), [Xb, Zn] = P(x0 + nx * cell, y0 + ny * cell);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute([Xa, y, Zs, Xb, y, Zs, Xb, y, Zn, Xa, y, Zn], 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
+    geo.setIndex([0, 1, 2, 0, 2, 3]); geoms.push(geo);
+    const mesh = new THREE.Mesh(geo, holeTest(new THREE.MeshStandardMaterial({ color, roughness: 0.95, alphaMap: tex, alphaTest: 0.5 })));
+    mesh.receiveShadow = true; scene.add(mesh);
+    zoneLayers.push({ mesh, key, tex, w: nx * cell, h: ny * cell });
+  };
+  if (hardBase) {
+    zoneLayer(Zones.K.ROAD, 'ground:asphalt', 0.012, 0x4a4b4f);
+    zoneLayer(Zones.K.STALL, 'ground:grassblock', 0.014, 0x6f9a62);
+    // 주차선: 주차면 긴 변 두 줄 (흰색 12cm)
+    const lp = [], li = [];
+    for (const st of zones.stalls) {
+      const q = st.pts, l01 = Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]), l12 = Math.hypot(q[2][0] - q[1][0], q[2][1] - q[1][1]);
+      for (const [a, b] of l01 > l12 ? [[q[0], q[1]], [q[2], q[3]]] : [[q[1], q[2]], [q[3], q[0]]]) {
+        const [ax, az] = P(a[0], a[1]), [bx, bz] = P(b[0], b[1]), L = Math.hypot(bx - ax, bz - az) || 1, nxn = -(bz - az) / L * 0.06, nzn = (bx - ax) / L * 0.06, o = lp.length / 3;
+        lp.push(ax + nxn, 0.034, az + nzn, bx + nxn, 0.034, bz + nzn, bx - nxn, 0.034, bz - nzn, ax - nxn, 0.034, az - nzn);
+        li.push(o, o + 1, o + 2, o, o + 2, o + 3, o, o + 2, o + 1, o, o + 3, o + 2);
+      }
+    }
+    if (lp.length) {
+      const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); lg.setIndex(li); lg.computeVertexNormals(); geoms.push(lg);
+      const lm = new THREE.Mesh(lg, mat(0xf2f2ee, { roughness: 0.8 })); lm.receiveShadow = true; scene.add(lm);
+    }
+  }
   // 포장 재질: 레이어 이름으로 고르고, 이름에 단서가 없으면 넓은 광장(300㎡ 넘는 한 덩어리)은 화강석 판석, 나머지 보도는 베이지·연분홍 블록
   // (실제 신축 단지 로드뷰에서 보도 기본이 베이지 계열 콘크리트 블록이었음. 적갈색 점토블록은 레이어 이름에 점토·벽돌이 있을 때만)
   const pavingKey = (a) => {
@@ -410,6 +451,7 @@ export function mount(el, opts0) {
       default: return null;
     }
   };
+  const ruleKey = (pr) => pr.type === 'lamp' ? 'kr:KR-LGT-001_security_lamp' : 'kr:KR-FAC-010_bollard_sleeve';
   const glbModel = (o, key) => {
     if (o.cat === 'tree') {   // 수종마다 같은 모양이 반복되지 않게 방향·크기를 좌표 시드로 조금씩 (도면 치수보다 커지지 않게 줄이기만)
       const k = 0.9 + hash(o.x, o.y) * 0.1, m = GLB.place(key, { r: (o.r || 1.5) * k, h: treeTop(o) * k, fit: 'tree', shadow: !heavy });
@@ -698,6 +740,11 @@ export function mount(el, opts0) {
       pm.instanceMatrix.needsUpdate = true; pm.computeBoundingSphere(); pm.visible = false; pm.userData.ids = picks.map((it) => it.id);
       dyn.add(pm); pickables.push(pm);
     }
+    // 규칙 배치 (zones.js): 길목 볼라드·보행로 보안등. 도면 객체가 아니라 기준 판정·충돌에는 들어가지 않음
+    for (const pr of zones.props) {
+      const gk = ruleKey(pr), pm = GLB.get(gk) ? GLB.place(gk, { fit: 'native' }) : null; if (!pm) continue;
+      const [X, Z] = P(pr.x, pr.y); pm.position.set(X, 0, Z); pm.rotation.y = (pr.rot || 0) * Math.PI / 180; dyn.add(pm);
+    }
     for (const c of present ? [] : conf) {
       const o = m.objects.find((q) => q.id === c.a); if (!o || o.deleted) continue;
       const [X, Z] = P(o.x, o.y);
@@ -911,11 +958,18 @@ export function mount(el, opts0) {
       if (!surfMats.has(k)) { const sm = GLB.surface(key); if (!sm) continue; sm.color.multiplyScalar(tint); if (tint === 1) holeTest(sm); surfMats.set(k, sm); }
       mesh.material = surfMats.get(k);
     }
+    for (const zl of zoneLayers) {   // 구획 면: 바닥 재질 + 마스크
+      if (zl.done) continue;
+      const gm = GLB.groundMat(zl.key); if (!gm) continue;
+      const k0 = gm.map.repeat.x; gm.map.repeat.set(zl.w * k0, zl.h * k0); gm.normalMap.repeat.set(zl.w * k0, zl.h * k0);
+      gm.alphaMap = zl.tex; gm.alphaTest = 0.5; holeTest(gm); shrubMats.push(gm);
+      zl.mesh.material.dispose(); zl.mesh.material = gm; zl.done = true;
+    }
   }
   function ensure(m) {
     GLB.loadSpecies().then(() => {   // 수종 목록을 읽은 뒤에 필요한 모형을 정함
       if (disposed) return;
-      const keys = [...surfs.map((q) => q[1]), ...m.objects.filter((o) => !o.deleted).map(glbKey).filter(Boolean), ...(m.objects.some((o) => o.type === 'play') ? ['ground:play_teal'] : []),
+      const keys = [...surfs.map((q) => q[1]), ...zoneLayers.map((q) => q.key), ...new Set(zones.props.map(ruleKey)), ...m.objects.filter((o) => !o.deleted).map(glbKey).filter(Boolean), ...(m.objects.some((o) => o.type === 'play') ? ['ground:play_teal'] : []),
         ...(hedgeAreas.length ? ['ground:hedge', 'ground:mulch'] : []), ...(pavingAreas.length ? ['ground:curb'] : [])];
       const finish = () => { applySurfaces(); buildShrubs(); buildCurbs(); };
       if (keys.every((k) => GLB.get(k))) { finish(); if (!el.__glbReady) { el.__glbReady = true; draw(curModel, lastConf, lastSel); } return; }   // 처음 한 번은 수종 형상으로 다시 그림
