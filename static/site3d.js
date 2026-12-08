@@ -879,6 +879,7 @@ export function mount(el, opts0) {
     const extraTrees = ((opts0.anchors && opts0.anchors.addTrees) || []).map((t, i) => ({ id: `AT${i + 1}`, cat: 'tree', type: /소나무|잣|전나무|주목|향나무/.test(t.label || '') ? 'conifer' : 'tree', label: t.label || '', x: t.x, y: t.y, h: t.h, r: t.r, spec: '현장', anchorTree: true }));
     for (const o of [...m.objects, ...extraTrees]) {
       if (o.deleted) continue;
+      if (o.cat === 'tree' && !o.anchorTree && treeOv(o)?.remove) continue;   // 앵커 remove: 도면에는 있으나 현장에 없는 나무 (화면에서만 뺌)
       const [X, Z] = P(o.x, o.y);
       if (o.pts) {   // 매설관: 선
         const pts = o.pts.map(([x, y]) => { const [a, b] = P(x, y); return new THREE.Vector3(a, 0.1, b); });
