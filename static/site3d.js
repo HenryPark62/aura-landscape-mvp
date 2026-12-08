@@ -7,6 +7,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as GLB from './glb.js';
 import * as Zones from './zones.js';
+import * as Imp from './impostor.js';
 
 // 화질: 고화질(HQ)은 그림자 4K·앰비언트 오클루전(GTAO)·멀티샘플. 발표 영상 녹화는 ?hq=1, 끄기는 ?hq=0
 // 기본: 터치 위주 기기(휴대폰·태블릿)는 끄고 PC는 켬
@@ -97,11 +98,29 @@ export function mount(el, opts0) {
   const sun = new THREE.DirectionalLight(0xfff1dc, 3.0);
   sun.position.copy(SUN_DIR).multiplyScalar(R * 1.2); sun.castShadow = true;
   sun.shadow.mapSize.set(HQ ? 4096 : 2048, HQ ? 4096 : 2048);
+  // 그림자 전용 층: 나무 원본 전체는 이 층에만 두어 그림자 지도에만 그림 (화면에는 가까운 원본 + 먼 판)
+  const SHADOW_LAYER = 2; sun.shadow.camera.layers.enable(SHADOW_LAYER);
   Object.assign(sun.shadow.camera, { left: -R * 0.75, right: R * 0.75, top: R * 0.75, bottom: -R * 0.75, near: 1, far: R * 3 });
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04; sun.shadow.radius = HQ ? 3 : 2;
   scene.add(sun);
   // 고화질 후처리: 장면 → 앰비언트 오클루전(구석·나무 밑 어둡게) → 톤매핑 출력. 모듈은 HQ일 때만 받음
   let composer = null, aoPass = null;
+  // 나무 나누기: 카메라에서 NEAR m 안은 원본, 밖은 판. AO가 켜진 정지 화면(고품질)·녹화 단계는 모두 원본 (판은 AO에서 네모로 보임)
+  const NEAR = HQ ? 45 : 32;
+  let treeSets = [], treeFull = null, treeT = 0; const treePos = new THREE.Vector3(1e9, 0, 0);
+  function partitionTrees(force) {
+    if (!treeSets.length) return false;
+    const full = !!(aoPass && aoPass.enabled);
+    if (!force && full === treeFull && camera.position.distanceTo(treePos) < 2) return false;
+    treeFull = full; treePos.copy(camera.position);
+    const { x: cx, y: cyy, z: cz } = camera.position, n2 = NEAR * NEAR;
+    for (const t of treeSets) {
+      const ni = [], fi = [];
+      t.items.forEach((it, j) => { const d2 = (it.x - cx) ** 2 + (it.z - cz) ** 2 + (cyy - it.h / 2) ** 2; (full || d2 < n2 ? ni : fi).push(j); });
+      t.near.userData.setIdx(ni); t.far.userData.setIdx(fi);
+    }
+    return true;
+  }
   if (HQ) {
     Promise.all([
       import('three/addons/postprocessing/EffectComposer.js'), import('three/addons/postprocessing/RenderPass.js'),
@@ -872,11 +891,17 @@ export function mount(el, opts0) {
       }
     }
     // 수목 묶음: 수종마다 InstancedMesh. 누르기는 보이지 않는 원기둥(수관 범위)으로 받음
-    const picks = [];
+    // 화면에는 가까운 나무만 원본, 먼 나무는 판(임포스터, impostor.js). 그림자는 원본 전체로 (그림자 전용 층, 장면이 바뀔 때만 계산)
+    const picks = []; treeSets = []; treeFull = null;
     for (const [tk, items] of batches) {
-      const g = GLB.instanced(tk, items, { shadow: !heavy || HQ }); if (!g) continue;
-      dyn.add(g); picks.push(...items);
+      const a = GLB.get(tk), sh = GLB.instanced(tk, items, { shadow: !heavy || HQ }); if (!sh) continue;
+      sh.traverse((o) => { if (o.isMesh) { o.layers.set(SHADOW_LAYER); o.receiveShadow = false; } }); dyn.add(sh);
+      const near = GLB.instanced(tk, items, { shadow: false }); dyn.add(near);
+      const e = Imp.atlas(renderer, tk, a, { sunDir: SUN_DIR, sun: sun.intensity, hemi: 0.45, env: scene.environment, envIntensity: scene.environmentIntensity });
+      const far = Imp.mesh(e, items, a.size); dyn.add(far);
+      treeSets.push({ items, near, far }); picks.push(...items);
     }
+    partitionTrees(true);
     if (picks.length && stakesOn) addStakes(picks);
     if (picks.length) {
       const pm = new THREE.InstancedMesh(pickG, pickMat, picks.length), mx = new THREE.Matrix4();
@@ -1030,7 +1055,9 @@ export function mount(el, opts0) {
     if (controls.update() || controls.autoRotate) { lastMove = now; dirty = Math.max(dirty, 2); }   // 끌기·관성·발표 모드 회전
     if (now - lodT > 400) { lodT = now; GLB.updateLods(camera); }   // 0.4초마다: 가까워진 시설만 더 좋은 단계를 받음
     // AO(구석 음영)는 멈췄을 때만 (움직이는 동안은 장면을 한 번 더 그리는 비용을 아낌). 발표·녹화 단계는 항상
-    if (aoPass) { const want = REC || now - lastMove > 250; if (aoPass.enabled !== want) { aoPass.enabled = want; dirty = Math.max(dirty, 1); } }
+    let aoFlip = false;
+    if (aoPass) { const want = REC || now - lastMove > 250; if (aoPass.enabled !== want) { aoPass.enabled = want; aoFlip = true; dirty = Math.max(dirty, 1); } }
+    if (aoFlip || now - treeT > 200) { treeT = now; if (partitionTrees(aoFlip)) dirty = Math.max(dirty, 1); }
     if (now - idleT > 1000) { idleT = now; dirty = Math.max(dirty, 1); }   // 가만히 있어도 1초에 한 번 (늦게 들어온 텍스처 등)
     if (!dirty) return;
     dirty -= 1;
