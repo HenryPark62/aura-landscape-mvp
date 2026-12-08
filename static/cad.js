@@ -714,7 +714,9 @@
       if (!hasF(t)) continue;
       for (const a of pav) if (inArea([t.x, t.y], a)) {
         const w = stripWidth(a.pts);
-        push('충돌', '포장 위 식재', t, null, `${t.id} ${t.label}: 포장 위에 식재${w < 4 ? ` · 보행폭 ${r1(w)}m 통로` : ''}`);
+        // 통로(폭 4m 미만) 위는 보행을 막아 충돌, 넓은 광장 포장 안 식재는 수목보호판·식재 구멍이 흔해 주의
+        if (w < 4) push('충돌', '포장 위 식재', t, null, `${t.id} ${t.label}: 보행폭 ${r1(w)}m 통로 위에 식재`);
+        else push('주의', '포장 안 식재', t, null, `${t.id} ${t.label}: 광장 포장 안 식재 · 수목보호판·식재 구멍 확인`);
         break;
       }
     }
