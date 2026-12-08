@@ -178,6 +178,21 @@ def grass_block(seed, tile=1.2):
     return color, height
 
 
+def play_surface(seed, tile=6.0):
+    """놀이터 탄성포장: 청록 바탕 + 노랑·연두·하늘색 원형 섬 (실제 단지 테마놀이터 바닥 참고)"""
+    r = rng(seed)
+    color, height = chips(seed, (22, 128, 140), [(60, 160, 170), (14, 96, 108)], tile=tile, size=0.02, density=0.5)
+    img = Image.fromarray(np.clip(color, 0, 255).astype(np.uint8)); d = ImageDraw.Draw(img); px = N / tile
+    for col, n, rad in (((238, 196, 52), 3, (0.7, 1.2)), ((150, 196, 60), 4, (0.5, 1.0)), ((96, 180, 210), 3, (0.4, 0.8))):
+        for _ in range(n):
+            x, y, rr = r.random() * N, r.random() * N, r.uniform(*rad) * px
+            for ox in (-N, 0, N):
+                for oy in (-N, 0, N):
+                    d.ellipse([x + ox - rr, y + oy - rr * 0.8, x + ox + rr, y + oy + rr * 0.8], fill=col)
+    grain = noise(rng(seed + 5), scale=6, octaves=2)[..., None]
+    return np.asarray(img, float) * (0.9 + 0.15 * grain), height
+
+
 def main(only=None) -> None:
     meta = {}
     p = OUT / "ground.json"
@@ -197,6 +212,9 @@ def main(only=None) -> None:
     if want("turf"):   # 운동시설 인조잔디
         c, h = leaves(43, [(88, 150, 60), (100, 164, 70), (76, 136, 54)], tile=0.8, leaf=(0.03, 0.004), density=3.2, soil=(60, 100, 44), strap=True)
         meta["turf"] = save("turf", c, h, 0.8, strength=2, rough=0.8, label="인조잔디 (운동시설)")
+    if want("play_teal"):
+        c, h = play_surface(51)
+        meta["play_teal"] = save("play_teal", c, h, 6.0, strength=1.0, rough=0.95, label="놀이터 탄성포장 (청록 + 원형 무늬)")
     if only:
         p.write_text(json.dumps(meta, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         print("갱신:", ", ".join(k for k in meta if k in only)); return

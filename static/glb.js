@@ -85,7 +85,17 @@ export function groundMat(key, { tint = 1, repeat = null, scale = 1 } = {}) {
   return m;
 }
 
+// ---------- 한국 신축 단지 시설 (tools/make_kr_assets.py): 키는 'kr:<ID_slug>'
+const KR_BASE = new URL('./models/kr/', import.meta.url).href;
+
 export function load(key) {
+  if (key.startsWith('kr:')) {
+    if (!pending.has(key)) {
+      loader = loader || new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+      pending.set(key, loader.loadAsync(`${KR_BASE}${key.slice(3)}.glb`).then((g) => { const a = prep(g); ready.set(key, a); return a; }).catch((e) => { console.warn('KR 에셋 불러오기 실패', key, e); return null; }));
+    }
+    return pending.get(key);
+  }
   if (key.startsWith('ground:')) {
     if (!pending.has(key)) pending.set(key, loadGround(key).then((a) => { if (a) ready.set(key, a); return a; }).catch((e) => { console.warn('바닥 재질 불러오기 실패', key, e); return null; }));
     return pending.get(key);

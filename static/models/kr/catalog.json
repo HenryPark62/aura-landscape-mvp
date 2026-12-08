@@ -1,0 +1,130 @@
+[
+ {
+  "id": "KR-WAT-001",
+  "key": "KR-WAT-001_reflecting_pool",
+  "name": "반사 수조 + 낙수벽",
+  "category": "수경시설",
+  "description": "중앙 마당 긴 반사 수조. 화강석 2단 테두리, 끝에 화강석 낙수벽과 물막",
+  "inferred": "수조 길이·폭(사진에서 약 4×20m로 판독), 테두리 단 높이, 낙수벽 높이 1.25m",
+  "size_m": [
+   21.4,
+   5.4,
+   1.25
+  ],
+  "triangles": 132,
+  "how_made": "tools/make_kr_assets.py 코드 모델링",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+ },
+ {
+  "id": "KR-FAC-001",
+  "key": "KR-FAC-001_cafe_pavilion",
+  "name": "카페 파빌리온",
+  "category": "휴게",
+  "description": "흰 평지붕 + 사방 통유리 + 목재 데크, 안에 원형 테이블·바 테이블·펜던트 조명",
+  "inferred": "평면 9×5m, 높이 3.1m, 기둥 간격, 내부 가구 배치",
+  "size_m": [
+   11.4,
+   7.7,
+   3.1
+  ],
+  "triangles": 2284,
+  "how_made": "tools/make_kr_assets.py 코드 모델링",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+ },
+ {
+  "id": "KR-FAC-002",
+  "key": "KR-FAC-002_flat_shelter",
+  "name": "평지붕 그늘 쉼터",
+  "category": "휴게",
+  "description": "놀이터 옆 사각 쉼터. 베이지 기둥 + 흰 지붕 테 + 지붕 위 패널, ㄱ자 목재 벤치",
+  "inferred": "3.6m 정사각, 높이 2.7m, 지붕 패널 종류",
+  "size_m": [
+   3.9,
+   3.9,
+   3.0
+  ],
+  "triangles": 156,
+  "how_made": "tools/make_kr_assets.py 코드 모델링",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+ },
+ {
+  "id": "KR-PLY-001",
+  "key": "KR-PLY-001_play_tower",
+  "name": "놀이탑 세트 (일반형)",
+  "category": "놀이",
+  "description": "원통 망루 탑 + 은색 튜브 미끄럼틀 + 청록 터널 + 작은 탑. 캐릭터 장식 없는 일반형",
+  "inferred": "탑 높이 4m, 미끄럼틀 경로, 터널 길이, 색 배합",
+  "size_m": [
+   9.19,
+   4.79,
+   4.12
+  ],
+  "triangles": 3666,
+  "how_made": "tools/make_kr_assets.py 코드 모델링",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+ },
+ {
+  "id": "KR-PLY-002",
+  "key": "KR-PLY-002_boat_play",
+  "name": "배 모양 놀이대",
+  "category": "놀이",
+  "description": "빨간 선체 + 청록 선실 + 돛대",
+  "inferred": "길이 3.2m, 높이",
+  "size_m": [
+   3.3,
+   1.7,
+   2.36
+  ],
+  "triangles": 206,
+  "how_made": "tools/make_kr_assets.py 코드 모델링",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+ },
+ {
+  "id": "KR-PLY-003",
+  "key": "KR-PLY-003_spring_rider",
+  "name": "스프링 흔들놀이",
+  "category": "놀이",
+  "description": "둥근 좌석 + 손잡이 + 코일 스프링. 동물·캐릭터 모양 없음",
+  "inferred": "치수 전부",
+  "size_m": [
+   0.76,
+   0.6,
+   1.01
+  ],
+  "triangles": 2776,
+  "how_made": "tools/make_kr_assets.py 코드 모델링",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+ },
+ {
+  "id": "KR-FAC-003",
+  "key": "KR-FAC-003_frame_bench",
+  "name": "강관 프레임 평상",
+  "category": "휴게",
+  "description": "흰 강관 사각 프레임 + 목재 평상",
+  "inferred": "2.2m 정사각, 프레임 높이 2.4m, 평상 높이 0.46m",
+  "size_m": [
+   2.27,
+   2.27,
+   2.43
+  ],
+  "triangles": 300,
+  "how_made": "tools/make_kr_assets.py 코드 모델링",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+ },
+ {
+  "id": "KR-FAC-004",
+  "key": "KR-FAC-004_planter_box",
+  "name": "철판 텃밭 상자",
+  "category": "정원",
+  "description": "짙은 회색 철판 상자 + 흙 + 작은 식물",
+  "inferred": "3×1.2×0.5m",
+  "size_m": [
+   3.0,
+   1.2,
+   0.66
+  ],
+  "triangles": 508,
+  "how_made": "tools/make_kr_assets.py 코드 모델링",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+ }
+]

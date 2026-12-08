@@ -367,6 +367,7 @@ export function mount(el, opts0) {
   const shared = (g, color, x, y, z, sx, sy, sz) => { const m = new THREE.Mesh(g, mat(color)); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = !heavy; m.receiveShadow = !heavy; parent.add(m); return m; };
   const maxFloors = Math.max(KIND.apt.floors, ...buildings.map((a) => a.floors || 0));
   let pickables = [];
+  let padMat = null;
 
   // 조경 에셋 GLB: 종류·수종으로 고름. 없으면(불러오는 중·실패) 아래 코드 모형
   const treeTop = (o) => o.type === 'conifer' ? (o.h && o.spec ? o.h : 4.4) : (o.h && o.spec ? o.h : 2.4 + (o.r || 1.5) * 1.6);
@@ -377,9 +378,14 @@ export function mount(el, opts0) {
       case 'tree': return /메타|낙우송/.test(lb) ? 'metasequoia' : /느티|팽나무|푸조/.test(lb) ? 'hackberry' : GLB.speciesKey(lb) || (treeTop(o) >= 7 ? 'hackberry' : 'multistem');
       case 'conifer': return /메타|낙우송/.test(lb) ? 'metasequoia' : /소나무|해송|곰솔|반송/.test(lb) ? 'pine' : GLB.speciesKey(lb) || 'pine';
       case 'shrub': return /억새|수크령|그라스|그래스|갈대|사초|띠/.test(lb) ? 'grass' : null;
-      case 'shelter': return 'slatPavilion';
+      // 한국 신축 단지 일반 시설 (KR): 실제 단지 사진에서 본 형태. 놀이시설은 크기로 탑 세트·배·흔들놀이를 고름
+      case 'shelter': return 'kr:KR-FAC-002_flat_shelter';
       case 'canopy': return 'shadeSail';
-      case 'play': return 'ribbedPlay';
+      case 'play': { const big = Math.max(o.w || 0, o.d || 0); return big >= 4.5 && Math.min(o.w, o.d) >= 3 ? 'kr:KR-PLY-001_play_tower' : big >= 3.2 ? 'kr:KR-PLY-002_boat_play' : 'kr:KR-PLY-003_spring_rider'; }
+      case 'pool': return 'kr:KR-WAT-001_reflecting_pool';
+      case 'cafe': return 'kr:KR-FAC-001_cafe_pavilion';
+      case 'framebench': return 'kr:KR-FAC-003_frame_bench';
+      case 'garden': return 'kr:KR-FAC-004_planter_box';
       case 'pond': return 'mirrorPond';
       case 'rock': return 'boulder';
       default: return null;
@@ -392,7 +398,8 @@ export function mount(el, opts0) {
       return m;
     }
     if (o.r && !o.w) return GLB.place(key, { w: 2 * o.r, d: 2 * o.r, shadow: !heavy });
-    return GLB.place(key, { w: o.w, d: o.d, h: o.type === 'pond' ? 0 : o.h, fit: o.type === 'pond' ? 'stretch' : 'footprint' });
+    // KR 에셋은 실제 크기로 만든 모형이라 높이로 줄이지 않고 바닥 크기 안에만 맞춤
+    return GLB.place(key, { w: o.w, d: o.d, h: o.type === 'pond' || key.startsWith('kr:') ? 0 : o.h, fit: o.type === 'pond' ? 'stretch' : 'footprint' });
   };
 
   function model3d(o, X, Z) {
@@ -428,6 +435,14 @@ export function mount(el, opts0) {
       if (name) tag(name, h + 1.2);
     };
     const gk = glbKey(o), gm = gk && GLB.get(gk) && o.cat !== 'tree' ? glbModel(o, gk) : null;   // 수목은 draw()에서 수종별로 묶어 그림
+    if (gm && o.type === 'play' && GLB.get('ground:play_teal')) {   // 놀이시설 밑 탄성포장 (안전거리만큼 넓게, 모서리 둥글게)
+      const pw = (o.w || 3) + 3, pd = (o.d || 3) + 3, r = 1.2, sh = new THREE.Shape();
+      sh.moveTo(-pw / 2 + r, -pd / 2); sh.lineTo(pw / 2 - r, -pd / 2); sh.quadraticCurveTo(pw / 2, -pd / 2, pw / 2, -pd / 2 + r); sh.lineTo(pw / 2, pd / 2 - r); sh.quadraticCurveTo(pw / 2, pd / 2, pw / 2 - r, pd / 2);
+      sh.lineTo(-pw / 2 + r, pd / 2); sh.quadraticCurveTo(-pw / 2, pd / 2, -pw / 2, pd / 2 - r); sh.lineTo(-pw / 2, -pd / 2 + r); sh.quadraticCurveTo(-pw / 2, -pd / 2, -pw / 2 + r, -pd / 2);
+      const pg = new THREE.ShapeGeometry(sh); pg.rotateX(-Math.PI / 2); dynGeoms.push(pg);
+      if (!padMat) padMat = GLB.groundMat('ground:play_teal');
+      const pad = new THREE.Mesh(pg, padMat); pad.position.y = 0.04; pad.receiveShadow = true; pad.userData.glb = true; g.add(pad);
+    }
     if (gm) { g.add(gm); parent = pb; return g; }
     switch (o.type) {
       case 'tree': {   // 도면 규격 H(수고)가 있으면 그 높이
@@ -877,7 +892,7 @@ export function mount(el, opts0) {
   function ensure(m) {
     GLB.loadSpecies().then(() => {   // 수종 목록을 읽은 뒤에 필요한 모형을 정함
       if (disposed) return;
-      const keys = [...surfs.map((q) => q[1]), ...m.objects.filter((o) => !o.deleted).map(glbKey).filter(Boolean),
+      const keys = [...surfs.map((q) => q[1]), ...m.objects.filter((o) => !o.deleted).map(glbKey).filter(Boolean), ...(m.objects.some((o) => o.type === 'play') ? ['ground:play_teal'] : []),
         ...(hedgeAreas.length ? ['ground:hedge', 'ground:mulch'] : []), ...(pavingAreas.length ? ['ground:curb'] : [])];
       const finish = () => { applySurfaces(); buildShrubs(); buildCurbs(); };
       if (keys.every((k) => GLB.get(k))) { finish(); if (!el.__glbReady) { el.__glbReady = true; draw(curModel, lastConf, lastSel); } return; }   // 처음 한 번은 수종 형상으로 다시 그림
@@ -900,6 +915,7 @@ export function mount(el, opts0) {
       renderer.setAnimationLoop(null); ro.disconnect(); controls.dispose();
       dynGeoms.forEach((g) => g.dispose()); geoms.forEach((g) => g.dispose()); ctxGeoms.forEach((g) => g.dispose()); ctxMats.forEach((m) => m.dispose());
       disposed = true;
+      if (padMat) { padMat.map.dispose(); padMat.normalMap.dispose(); padMat.dispose(); }
       shrubGeoms.forEach((g) => g.dispose()); shrubMats.forEach((mm) => { if (mm.map) mm.map.dispose(); if (mm.normalMap) mm.normalMap.dispose(); mm.dispose(); });
       shrubGroup.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
       scene.traverse((o) => { if (o.material && o.material.map && !o.userData.glb) o.material.map.dispose(); });   // GLB 원본 텍스처는 다음 화면에서도 씀
