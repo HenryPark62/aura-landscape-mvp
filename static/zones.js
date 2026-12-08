@@ -93,7 +93,7 @@ export function build(model, opts = {}) {
   for (const a of model.areas) if (a.cls === 'building') fill(a.pts, K.BUILDING, (c) => c !== K.OUT);
   // 현장 앵커 (opts.anchors, 도면에서 알 수 없는 것): entrances 차량 출입구, passages 필로티 통로(건물 아래를 지나는 길), objects 시설, barriers 방음벽 선
   const anchors = opts.anchors || {};
-  for (const pg of anchors.passages || []) fill(pg.pts || pg, K.HARD, (c) => c === K.BUILDING);
+  for (const pg of anchors.passages || []) fill(pg.pts || pg, K.HARD, (c) => c === K.BUILDING || c === K.PLANTING);   // 필로티·출입구 앞 포장 (건물·녹지를 포장면으로)
   const stalls = model.stalls || [];
   for (const s of stalls) fill(s.pts, K.STALL, (c) => c === K.HARD);
   const planted = model.areas.some((a) => a.cls === 'planting');   // 녹지 면이 없는 도면은 포장면을 추정하지 않음
@@ -199,6 +199,13 @@ export function build(model, opts = {}) {
         if (best < 0) { lost += cells.filter((c) => cls[c] === K.STALL).length; return; }
         routes.push(trace(best, tree.par));
       });
+      // 앵커 시설의 차량 진입점(entry: 지하주차장 경사로 입구 등)까지 차도를 이음
+      for (const o of anchors.objects || []) {
+        if (!o.entry) continue;
+        const e = snap(o.entry[0], o.entry[1], 4);   // 진입점은 입구 바로 앞: 4m 안에 포장면이 없으면 passages로 포장해야 함
+        if (e < 0 || tree.dist[e] === Infinity) { issues.push({ rule: 'entry-unreachable', msg: `${o.label || o.type} 입구까지 차도를 잇지 못함` }); continue; }
+        routes.push(trace(e, tree.par));
+      }
       if (lost) issues.push({ rule: 'stall-unreachable', n: lost, msg: `출입구와 차도로 이어지지 않는 주차면 ${Math.round(lost * cell * cell / 11.5)}칸` });
       // 글자·앵커로 잡은 출입구가 대지 안쪽이면 가장자리까지 잇기
       if (how !== 'auto') { const out = dijkstra(srcs), e = toEdge(out); if (e >= 0 && out.dist[e] > 0) routes.push(trace(e, out.par)); }

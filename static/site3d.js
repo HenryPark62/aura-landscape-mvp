@@ -890,6 +890,14 @@ export function mount(el, opts0) {
   });
 
   // 자동 캡처·테스트용: 도면 좌표 → 캔버스 비율
+  // 개발·영상 녹화용: 도면 좌표(x, y)를 높이 h에서 바라봄. az 방위(도, 도면 +x에서 반시계), elv 올려본 각(도), dist 거리(m)
+  el.__look = (x, y, { h = 2, az = 210, elv = 12, dist = 30 } = {}) => {
+    const [X, Z] = P(x, y), a = az * Math.PI / 180, e = elv * Math.PI / 180;
+    controls.autoRotate = false; anim = null;
+    controls.target.set(X, h, Z);
+    camera.position.set(X + dist * Math.cos(e) * Math.cos(a), h + dist * Math.sin(e), Z - dist * Math.cos(e) * Math.sin(a));
+    controls.update();
+  };
   el.__toScreen = (x, y, h = 0) => { const [X, Z] = P(x, y); const v = new THREE.Vector3(X, h, Z).project(camera); return { fx: (v.x + 1) / 2, fy: (1 - v.y) / 2 }; };
 
   // ---------- 관목 군식: 둥글게 다듬은 관목(영산홍·회양목 등)을 군식 구역 안에 촘촘히. 수종으로 간격·색을 정함

@@ -120,4 +120,12 @@ t('대지 밖 5m 띠', () => {
   assert.equal(at(Z.build(site(), { verge: 0 }), -3, 30), Z.K.OUT);
   for (const p of z.props) if (p.type !== 'barrier') assert.notEqual(at(z, p.x, p.y), Z.K.VERGE);   // 규칙 배치는 대지 안에만
 });
+t('앵커 시설 입구(entry)까지 차도를 이음 (녹지는 passages로 포장)', () => {
+  const anchors = { objects: [{ type: 'parking', x: 60, y: 55, entry: [60, 49] }], passages: [rect(56, 46, 64, 52)] };
+  const ze = Z.build(site(), { anchors });
+  assert.equal(ze.issues.length, 0);
+  assert.equal(at(ze, 60, 49), Z.K.ROAD);
+  const zf = Z.build(site(), { anchors: { objects: [{ type: 'parking', x: 60, y: 55, entry: [60, 57] }] } });   // 녹지 한가운데: 못 이음
+  assert.ok(zf.issues.some((q) => q.rule === 'entry-unreachable'));
+});
 console.log('zones ok', n);
