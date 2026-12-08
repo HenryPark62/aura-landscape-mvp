@@ -1058,6 +1058,49 @@ export function mount(el, opts0) {
   const onMove = (ev) => { if (ev.pointerType === 'mouse' && !ev.buttons && onHover) { onHover(hitAt(ev)); invalidate(); } };
   cv.addEventListener('pointerdown', onDown); cv.addEventListener('pointerup', onUp); cv.addEventListener('pointermove', onMove);
 
+  // ---------- PC 키보드: WASD 이동(보는 방향 기준), 화살표 ←→ 돌기 ↑↓ 기울기, Shift 빠르게
+  // 마우스가 3D 위에 있거나 3D를 마지막으로 눌렀을 때만 (옆 패널 스크롤·입력칸은 그대로)
+  const KEYS = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1 };
+  const held = new Set(); let kbOver = false, kbFocus = false, kbT = 0;
+  const typing = (t) => t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
+  const onKey = (ev) => {
+    if (!KEYS[ev.code]) return;
+    if (ev.type === 'keyup') { held.delete(ev.code); return; }
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || typing(ev.target) || !(kbOver || kbFocus) || !el.isConnected) return;
+    ev.preventDefault(); if (!held.has(ev.code)) { held.add(ev.code); kbT = performance.now(); anim = null; controls.autoRotate = false; invalidate(); }
+  };
+  const onBlur = () => held.clear();
+  const onDocDown = (ev) => { kbFocus = el.contains(ev.target); };
+  el.addEventListener('pointerenter', () => { kbOver = true; }); el.addEventListener('pointerleave', () => { kbOver = false; });
+  window.addEventListener('keydown', onKey); window.addEventListener('keyup', onKey); window.addEventListener('blur', onBlur); document.addEventListener('pointerdown', onDocDown, true);
+  const kbOff = new THREE.Vector3(), kbSph = new THREE.Spherical(), kbFwd = new THREE.Vector3(), kbRight = new THREE.Vector3();
+  function keyStep(now, shift) {
+    const dt = Math.min(0.05, (now - kbT) / 1000); kbT = now; if (!held.size || !dt) return false;
+    const k = (c) => (held.has(c) ? 1 : 0);
+    kbOff.copy(camera.position).sub(controls.target);
+    const fast = shift ? 2.5 : 1, dist = kbOff.length();
+    const mf = k('KeyW') - k('KeyS'), mr = k('KeyD') - k('KeyA');
+    if (mf || mr) {   // 땅과 나란히 이동: 높이는 그대로 (사람 눈높이에서 걷는 느낌)
+      camera.getWorldDirection(kbFwd); kbFwd.y = 0; if (kbFwd.lengthSq() < 1e-6) kbFwd.set(-kbOff.x, 0, -kbOff.z); kbFwd.normalize();
+      kbRight.set(-kbFwd.z, 0, kbFwd.x);
+      const v = THREE.MathUtils.clamp(dist * 0.9, 4, 60) * fast * dt;
+      const mv = kbFwd.multiplyScalar(mf * v).add(kbRight.multiplyScalar(mr * v));
+      const lim = R * 1.2, nt = controls.target.clone().add(mv);   // 대지에서 너무 멀리 나가지 않게
+      nt.x = THREE.MathUtils.clamp(nt.x, -lim, lim); nt.z = THREE.MathUtils.clamp(nt.z, -lim, lim); mv.subVectors(nt, controls.target);
+      controls.target.add(mv); camera.position.add(mv);
+    }
+    const rl = k('ArrowLeft') - k('ArrowRight'), ud = k('ArrowUp') - k('ArrowDown');
+    if (rl || ud) {   // 보는 점을 중심으로 돌기·기울이기
+      kbSph.setFromVector3(kbOff);
+      kbSph.theta += rl * 1.6 * fast * dt;
+      kbSph.phi = THREE.MathUtils.clamp(kbSph.phi - ud * 1.0 * fast * dt, 0.05, controls.maxPolarAngle);
+      kbOff.setFromSpherical(kbSph); camera.position.copy(controls.target).add(kbOff);
+    }
+    return true;
+  }
+  let kbShift = false; const onShift = (ev) => { kbShift = ev.shiftKey; };
+  window.addEventListener('keydown', onShift); window.addEventListener('keyup', onShift);
+
   let lodT = 0;
   renderer.setAnimationLoop(() => {
     const now = performance.now();
@@ -1067,6 +1110,7 @@ export function mount(el, opts0) {
       if (k >= 1) anim = null;
       lastMove = now; dirty = Math.max(dirty, 2);
     }
+    if (held.size && keyStep(now, kbShift)) { lastMove = now; dirty = Math.max(dirty, 2); }
     if (controls.update() || controls.autoRotate) { lastMove = now; dirty = Math.max(dirty, 2); }   // 끌기·관성·발표 모드 회전
     if (now - lodT > 400) { lodT = now; GLB.updateLods(camera); }   // 0.4초마다: 가까워진 시설만 더 좋은 단계를 받음
     // AO(구석 음영)는 멈췄을 때만 (움직이는 동안은 장면을 한 번 더 그리는 비용을 아낌). 발표·녹화 단계는 항상
@@ -1241,6 +1285,8 @@ export function mount(el, opts0) {
     dispose() {
       cv.removeEventListener('pointerdown', onDown); cv.removeEventListener('pointerup', onUp); cv.removeEventListener('pointermove', onMove);
       renderer.setAnimationLoop(null); ro.disconnect(); controls.dispose();
+      window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); window.removeEventListener('blur', onBlur); document.removeEventListener('pointerdown', onDocDown, true);
+      window.removeEventListener('keydown', onShift); window.removeEventListener('keyup', onShift);
       dynGeoms.forEach((g) => g.dispose()); geoms.forEach((g) => g.dispose()); ctxGeoms.forEach((g) => g.dispose()); ctxMats.forEach((m) => m.dispose());
       disposed = true;
       if (padMat) { padMat.map.dispose(); padMat.normalMap.dispose(); padMat.dispose(); }
