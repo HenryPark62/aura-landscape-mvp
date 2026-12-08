@@ -74,7 +74,7 @@ export function build(model, opts = {}) {
       xs.sort((p, q) => p - q);
       for (let q = 0; q + 1 < xs.length; q += 2) {
         for (let i = Math.max(0, Math.ceil((xs[q] - x0) / cell - 0.5)); i <= Math.min(nx - 1, Math.floor((xs[q + 1] - x0) / cell - 0.5)); i++) {
-          const id = j * nx + i; if (!test || test(cls[id])) cls[id] = v;
+          const id = j * nx + i; if (!test || test(cls[id], id)) cls[id] = v;
         }
       }
     }
@@ -106,7 +106,8 @@ export function build(model, opts = {}) {
   // 현장 앵커 (opts.anchors, 도면에서 알 수 없는 것): entrances 차량 출입구, passages 필로티 통로(건물 아래를 지나는 길), objects 시설, barriers 방음벽 선
   const anchors = opts.anchors || {};
   // 통로 (건물·녹지를 포장면으로). road: true면 차도로 확정 (필로티 아래 차도처럼 현장에서 확인한 차로)
-  for (const pg of anchors.passages || []) fill(pg.pts || pg, pg.road ? K.ROAD : K.HARD, (c) => c === K.BUILDING || c === K.PLANTING || (pg.road && c === K.HARD));
+  const forced = new Uint8Array(N);   // 앵커가 바꾼 칸 (도면 녹지·건물 위): 3D에서 도면 녹지 판보다 위에 그림
+  for (const pg of anchors.passages || []) fill(pg.pts || pg, pg.road ? K.ROAD : K.HARD, (c, id) => { const ok = c === K.BUILDING || c === K.PLANTING || (pg.road && c === K.HARD); if (ok && c === K.PLANTING) forced[id] = 1; return ok; });
   const stalls = model.stalls || [];
   for (const s of stalls) fill(s.pts, K.STALL, (c) => c === K.HARD);
   const planted = model.areas.some((a) => a.cls === 'planting');   // 녹지 면이 없는 도면은 포장면을 추정하지 않음
@@ -311,7 +312,7 @@ export function build(model, opts = {}) {
     if (placed.length < nb) issues.push({ rule: 'fire-zone', n: nb - placed.length, msg: `소방차 전용구역(6×12m)을 놓을 자리가 없는 동 ${nb - placed.length}곳` });
   }
   // 현장 앵커 시설: 그대로 놓음. 방음벽은 선을 따라 10m 모듈
-  for (const o of anchors.objects || []) props.push({ type: o.type, x: o.x, y: o.y, rot: o.rot || 0, rule: 'anchor', label: o.label || null });
+  for (const o of anchors.objects || []) props.push({ type: o.type, x: o.x, y: o.y, rot: o.rot || 0, mirror: !!o.mirror, rule: 'anchor', label: o.label || null });   // mirror: 좌우 반전 (곡선 경사로가 굽는 방향 등)
   for (const line of anchors.barriers || []) {
     for (let q = 0; q + 1 < line.length; q++) {
       const a = line[q], b = line[q + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(L / 10)), rot = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
@@ -366,6 +367,6 @@ export function build(model, opts = {}) {
     grid: { x0, y0, nx, ny, cell }, cls, planted, stalls, entrances, issues, props, checks,
     routes: routes.map(line),   // 차도 중심선 (도면 좌표 m)
     area: Object.fromEntries(Object.entries(area).map(([k, v]) => [KIND_LABEL[k] || k, Math.round(v)])),
-    mask: (kind) => { const m = new Uint8Array(N); for (let id = 0; id < N; id++) if (cls[id] === kind) m[id] = 1; return m; },
+    mask: (kind, onlyForced = false) => { const m = new Uint8Array(N); for (let id = 0; id < N; id++) if (cls[id] === kind && (!onlyForced || forced[id])) m[id] = 1; return m; },
   };
 }

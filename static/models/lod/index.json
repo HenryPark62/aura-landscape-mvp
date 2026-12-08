@@ -657,8 +657,8 @@
  "KR-PRK-001_parking_entrance": {
   "levels": [
    {
-    "tris": 57192,
-    "kb": 648,
+    "tris": 66192,
+    "kb": 722,
     "tex": [
      "32485a803cc2b001.webp",
      "856c580043b4d86d.webp",
@@ -669,8 +669,8 @@
     ]
    },
    {
-    "tris": 51470,
-    "kb": 596,
+    "tris": 59571,
+    "kb": 665,
     "tex": [
      "91f69d3b15186d0d.webp",
      "dd935e49fb589a40.webp",
@@ -681,8 +681,8 @@
     ]
    },
    {
-    "tris": 18567,
-    "kb": 297,
+    "tris": 21516,
+    "kb": 329,
     "tex": [
      "1b22c8f75b6047d9.webp",
      "bb88b91fa4861373.webp",

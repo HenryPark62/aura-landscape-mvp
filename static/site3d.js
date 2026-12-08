@@ -140,8 +140,8 @@ export function mount(el, opts0) {
   surfs.push([slab(model.boundary, hardBase ? C.paving : C.site, 0.0), hardBase ? 'ground:block_dots' : 'lawn', 1]);   // 대지 바탕
   // 구획 면: 격자 마스크를 알파맵으로 쓴 판 한 장 (선형 보간 + alphaTest라 경계가 계단지지 않음). 재질은 불러온 뒤 applySurfaces에서 입힘
   const zoneLayers = [];
-  const zoneLayer = (kind, key, y, color) => {
-    const { x0, y0, nx, ny, cell } = zones.grid, mk = zones.mask(kind); if (!mk.some(Boolean)) return;
+  const zoneLayer = (kind, key, y, color, onlyForced = false) => {
+    const { x0, y0, nx, ny, cell } = zones.grid, mk = zones.mask(kind, onlyForced); if (!mk.some(Boolean)) return;
     const cv = document.createElement('canvas'); cv.width = nx; cv.height = ny;
     const g2 = cv.getContext('2d'), im = g2.createImageData(nx, ny);
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const v = mk[(ny - 1 - j) * nx + i] ? 255 : 0, o = (j * nx + i) * 4; im.data[o] = im.data[o + 1] = im.data[o + 2] = v; im.data[o + 3] = 255; }
@@ -223,6 +223,8 @@ export function mount(el, opts0) {
     zoneLayer(Zones.K.VERGE, 'ground:block_beige', 0.006, 0xd9d2c4);   // 대지 밖 5m 띠: 도로변 보도 (방음벽·담장이 서는 곳)
     zoneLayer(Zones.K.BED, 'ground:groundcover', 0.018, 0x5f8f4e);   // 식재 섬 (외곽선만 그린 지피)
     zoneLayer(Zones.K.ROAD, 'ground:asphalt', 0.012, 0x4a4b4f);
+    zoneLayer(Zones.K.ROAD, 'ground:asphalt', 0.036, 0x4a4b4f, true);       // 앵커가 도면 녹지를 차도로 바꾼 칸: 녹지 판(0.02)보다 위
+    zoneLayer(Zones.K.HARD, 'ground:block_dots', 0.036, 0xcfcac0, true);   // 앵커가 녹지를 포장으로 바꾼 칸 (경사로 앞 등)
     zoneLayer(Zones.K.STALL, 'ground:grassblock', 0.014, 0x6f9a62);
     // 주차선: 주차면 긴 변 두 줄 (흰색 12cm)
     const lp = [], li = [];
@@ -877,7 +879,7 @@ export function mount(el, opts0) {
         continue;
       }
       const gk = ruleKey(pr), pm = gk && GLB.get(gk) ? GLB.place(gk, { fit: 'native' }) : null; if (!pm) continue;
-      pm.position.set(X, 0, Z); pm.rotation.y = (pr.rot || 0) * Math.PI / 180; if (pr.scale) pm.scale.x = pr.scale; dyn.add(pm);
+      pm.position.set(X, 0, Z); pm.rotation.y = (pr.rot || 0) * Math.PI / 180; if (pr.scale) pm.scale.x = pr.scale; if (pr.mirror) pm.scale.z *= -1; dyn.add(pm);
     }
     for (const c of present ? [] : conf) {
       const o = m.objects.find((q) => q.id === c.a); if (!o || o.deleted) continue;
