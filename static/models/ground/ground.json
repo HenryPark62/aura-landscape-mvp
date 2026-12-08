@@ -1,0 +1,52 @@
+{
+ "clay": {
+  "tile": 1.6,
+  "rough": 0.88,
+  "label": "점토블록 (적갈색 혼합, 헤링본)"
+ },
+ "block_gray": {
+  "tile": 1.6,
+  "rough": 0.9,
+  "label": "콘크리트 인터로킹 블록 (회색, 일자)"
+ },
+ "curb": {
+  "tile": 1.0,
+  "rough": 0.75,
+  "label": "화강석 경계석 (버너 마감)"
+ },
+ "rubber_green": {
+  "tile": 1.0,
+  "rough": 0.95,
+  "label": "탄성포장 녹색"
+ },
+ "rubber_orange": {
+  "tile": 1.0,
+  "rough": 0.95,
+  "label": "탄성포장 주황"
+ },
+ "rubber_blue": {
+  "tile": 1.0,
+  "rough": 0.95,
+  "label": "탄성포장 파랑"
+ },
+ "asphalt": {
+  "tile": 1.2,
+  "rough": 0.92,
+  "label": "아스팔트"
+ },
+ "hedge": {
+  "tile": 0.8,
+  "rough": 0.85,
+  "label": "관목 전정면 (잎)"
+ },
+ "groundcover": {
+  "tile": 1.2,
+  "rough": 0.9,
+  "label": "맥문동 지피"
+ },
+ "mulch": {
+  "tile": 1.0,
+  "rough": 0.95,
+  "label": "바크 멀칭"
+ }
+}

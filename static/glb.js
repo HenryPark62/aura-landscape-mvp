@@ -62,7 +62,34 @@ async function loadTree(key) {
   return prep(g, true);
 }
 
+// ---------- 바닥·식재 재질 (tools/make_ground.py): 키는 'ground:<이름>'. 색·노멀 텍스처 한 쌍 + 타일 크기(m)
+const GROUND_BASE = new URL('./models/ground/', import.meta.url).href;
+let groundMeta = null;
+async function loadGround(key) {
+  groundMeta = groundMeta || fetch(`${GROUND_BASE}ground.json`).then((r) => r.json());
+  const meta = (await groundMeta)[key.slice(7)]; if (!meta) return null;
+  const tl = new THREE.TextureLoader(), name = key.slice(7);
+  const [map, normal] = await Promise.all([tl.loadAsync(`${GROUND_BASE}${name}_c.webp`), tl.loadAsync(`${GROUND_BASE}${name}_n.webp`)]);
+  map.colorSpace = THREE.SRGBColorSpace;
+  for (const t of [map, normal]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; }
+  return { ground: true, map, normal, meta, obj: new THREE.Group(), size: new THREE.Vector3(1, 1, 1) };
+}
+// 재질 하나 만들기 (매번 새것: 화면을 닫을 때 지워도 다른 화면에 영향 없음). tint: 색에 곱함, scale: 타일을 몇 배로 볼지
+export function groundMat(key, { tint = 1, repeat = null, scale = 1 } = {}) {
+  const a = get(key); if (!a || !a.ground) return null;
+  const k = repeat || 1 / (a.meta.tile * scale);
+  const map = a.map.clone(), normal = a.normal.clone();
+  for (const t of [map, normal]) { t.repeat.set(k, k); t.needsUpdate = true; }
+  const m = new THREE.MeshStandardMaterial({ map, normalMap: normal, roughness: a.meta.rough, metalness: 0 });
+  if (Array.isArray(tint)) m.color.setRGB(tint[0], tint[1], tint[2]); else m.color.setScalar(tint);
+  return m;
+}
+
 export function load(key) {
+  if (key.startsWith('ground:')) {
+    if (!pending.has(key)) pending.set(key, loadGround(key).then((a) => { if (a) ready.set(key, a); return a; }).catch((e) => { console.warn('바닥 재질 불러오기 실패', key, e); return null; }));
+    return pending.get(key);
+  }
   if (key.startsWith('tree:')) {
     if (!pending.has(key)) {
       loader = loader || new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -107,6 +134,7 @@ export function place(key, { w, d, h, r, fit = 'footprint', shadow = true }) {
 // 포장 재질: 타일 GLB의 재질을 복제해 반복. ShapeGeometry의 UV는 도면 미터 좌표라 2m마다 한 장
 export function surface(key) {
   const a = get(key); if (!a) return null;
+  if (a.ground) return groundMat(key);
   let src = null; a.obj.traverse((m) => { if (!src && m.isMesh) src = m.material; });
   if (!src) return null;
   const m = src.clone();
