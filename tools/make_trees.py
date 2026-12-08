@@ -223,6 +223,32 @@ def multistem(seed, H=5.0, W=4.5, stems=5, lean=0.28, r0=0.065, flat=None, card=
     return T.done()
 
 
+def tallpine(seed, H=11.0, W=5.2, clear=0.6, lean=0.07, n=10, card=(0.9, 1.3)):
+    """키 큰 소나무 (군식 적송): 휘며 비스듬히 오른 긴 줄기, 아래 60%는 가지 없이 맨 줄기, 꼭대기에 납작한 잎 덩어리 층.
+    정문 뒤 소나무 묶음(사진) 같은 대형 이식목. 수관 가지는 거의 수평으로 뻗고 끝에 위로 들린 잎 다발"""
+    T = Tree(seed); rng = T.rng; tr = H * 0.021
+    ph = rng.uniform(0, 6.28)
+    trunk = np.array([(lean * H * t + 0.18 * np.sin(t * 5.0 + ph), 0.22 * np.sin(t * 3.7 + ph * 0.5), t * H * 0.96) for t in np.linspace(0, 1, 16)])
+    T.tube(trunk, tr, tr * 0.18, 10)
+    T.tube(np.array([(0, 0, -0.02), (0, 0, H * 0.03)]), tr * 1.4, tr, 10)
+    spec = [dict(n=3, ang=(25, 50), len=(0.45, 0.65), start=0.35, curl=0.25, seg=3, flat=0.7)]
+    for i in range(n):
+        f = i / (n - 1); z = H * (clear + (0.93 - clear) * f); az = i * GOLD + rng.normal() * 0.35
+        L = W * 0.5 * (0.95 - 0.45 * f) * rng.uniform(0.75, 1.1)
+        p, d, _ = along(trunk, z / (H * 0.96))
+        e = np.radians(rng.uniform(-8, 18)); dd = np.array([np.cos(az) * np.cos(e), np.sin(az) * np.cos(e), np.sin(e)])
+        T.grow(limb(rng, p, dd, L, 5, 0.3, 0.05, 0.7), tr * (0.5 - 0.25 * f), tr * 0.08, 0, spec)
+    T.tips.append((trunk[-1], UP))
+    # 잎: 가지 끝마다 납작한 잎 덩어리 (판 여러 장을 수평에 가깝게 겹침). 소나무 수관은 층층이 뜬 구름 모양
+    for p, d in T.tips:
+        dh = norm(np.array([d[0], d[1], 0.0]) + rng.normal(size=3) * 0.1)
+        for q in range(11):
+            off = rng.normal(size=3) * np.array([0.45, 0.45, 0.12]) * card[1]
+            dd = dh * 0.55 + UP * rng.uniform(0.15, 0.6) + rng.normal(size=3) * 0.35
+            T.card(p + off, dd, rng.uniform(*card) * (1.15 if q < 3 else 0.9))
+    return T.done()
+
+
 # ------------------------------------------------------------ 수종 목록
 # bark·card: 재질을 빌릴 기존 수목 (pine 소나무, hackberry 팽나무, metasequoia 메타세쿼이아, multistem 다간형 교목)
 # tint: 잎 색 (기존 잎 텍스처에 곱함). names: 도면 수종 이름에 이 글자가 들어 있으면 이 형상
@@ -258,6 +284,9 @@ SPECIES = [
          make=lambda: broad(34, H=4.2, W=4.4, trunk_h=0.22, limbs=5, tilt=0.95, curl=0.7, r0=0.03, card=(0.6, 0.9))),
     dict(key="apricot", names=["살구나무", "복숭아", "앵두", "꽃사과", "아그배"], bark="hackberry", card="hackberry", tint=[0.8, 0.95, 0.62],
          make=lambda: broad(35, H=5.2, W=4.8, trunk_h=0.3, limbs=5, tilt=0.7, curl=0.9, r0=0.03, card=(0.7, 1.0))),
+    # 키 큰 소나무: 도면 이름(소나무)으로는 고르지 않음. 표시 높이가 8m 넘는 소나무(현장 앵커로 키를 지정한 대형 이식목 등)에 씀 (site3d glbKey)
+    dict(key="pine_tall", names=["키큰소나무"], evergreen=True, bark="pine", card="pine", tint=[0.78, 0.9, 0.72],
+         make=lambda: tallpine(41, H=11.0, W=5.4)),
     dict(key="crape", names=["배롱나무", "목백일홍"], bark="multistem", card="multistem", tint=[0.84, 0.98, 0.64],
          make=lambda: multistem(36, H=4.2, W=3.6, stems=4, lean=0.3, card=(0.6, 0.85), n0=3, curl=0.5)),
 ]

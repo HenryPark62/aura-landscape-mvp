@@ -639,8 +639,18 @@
       const v = byBlock[blk];
       byBlock[blk] = { sp: lg.sp, size: lg.sizes.length === 1 ? lg.sizes[0] : v && v.sp === lg.sp && lg.sizes.includes(v.size) ? v.size : lg.sizes[lg.sizes.length - 1] || (v && v.sp === lg.sp ? v.size : '') };
     }
+    // 규격이 여러 줄인데 인출선으로 정해지지 않은 블록: 도면에 그린 크기(블록 배율 → r)가 큰 기호부터 큰 규격을 차례로 (예: 소나무 H6.0·R30 / H5.5·R25 / H5.0·R20)
+    const rankSize = {};
+    for (const [blk, lg] of Object.entries(m.legend || {})) {
+      if (lg.sizes.length < 2) continue;
+      const v = votes[blk] && byBlock[blk]; if (v && Object.keys(votes[blk]).some((k) => k.split('|')[1] && lg.sizes.includes(k.split('|')[1]))) continue;   // 인출선 규격이 있으면 그대로
+      const rs = [...new Set(trees.filter((o) => o.block === blk).map((o) => Math.round((o.r || 0) * 100)))].sort((x, y) => y - x);
+      if (rs.length < 2) continue;
+      const hOf = (z) => +((/H\s*([\d.]+)/i.exec(z) || [0, 0])[1]), sz = lg.sizes.slice().sort((x, y) => hOf(y) - hOf(x));
+      rankSize[blk] = (r) => sz[Math.round(rs.indexOf(Math.round((r || 0) * 100)) * (sz.length - 1) / (rs.length - 1))];
+    }
     for (const o of trees) {
-      const lb = byBlock[o.block];
+      const lb0 = byBlock[o.block], lb = lb0 && rankSize[o.block] ? { ...lb0, size: rankSize[o.block](o.r) } : lb0;
       const ever = /^TE\d/i.test(o.block) || (lb && BLOCK_RULES[0][1].test(lb.sp));
       if (ever && o.type === 'tree') { o.type = 'conifer'; o.evergreen = true; }
       if (lb) {

@@ -108,6 +108,11 @@ export function build(model, opts = {}) {
   // 통로 (건물·녹지를 포장면으로). road: true면 차도로 확정 (필로티 아래 차도처럼 현장에서 확인한 차로)
   const forced = new Uint8Array(N);   // 앵커가 바꾼 칸 (도면 녹지·건물 위): 3D에서 도면 녹지 판보다 위에 그림
   for (const pg of anchors.passages || []) fill(pg.pts || pg, pg.road ? K.ROAD : K.HARD, (c, id) => { const ok = c === K.BUILDING || c === K.PLANTING || (pg.road && c === K.HARD); if (ok && c === K.PLANTING) forced[id] = 1; return ok; });
+  // 앵커 islands: 현장 화단·섬 (원 { c: [x, y], r } 또는 다각형). 차도·전용구역이 지나가지 않게 식재 섬으로
+  for (const isl of anchors.islands || []) {
+    const pts = isl.c ? Array.from({ length: 24 }, (_, i) => [isl.c[0] + Math.cos(i / 24 * 2 * Math.PI) * isl.r, isl.c[1] + Math.sin(i / 24 * 2 * Math.PI) * isl.r]) : (isl.pts || isl);
+    fill(pts, K.BED, (c) => c === K.HARD || c === K.ROAD);
+  }
   const stalls = model.stalls || [];
   for (const s of stalls) fill(s.pts, K.STALL, (c) => c === K.HARD);
   const planted = model.areas.some((a) => a.cls === 'planting');   // 녹지 면이 없는 도면은 포장면을 추정하지 않음

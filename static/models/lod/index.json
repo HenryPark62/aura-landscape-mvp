@@ -1265,5 +1265,36 @@
     "tex": []
    }
   ]
+ },
+ "KR-FAC-014_round_planter": {
+  "levels": [
+   {
+    "tris": 15790,
+    "kb": 181,
+    "tex": [
+     "9329ccebc641fb90.webp",
+     "9705cd7282b27fd5.webp",
+     "b3e5c51ab53b8dbe.webp"
+    ]
+   },
+   {
+    "tris": 9170,
+    "kb": 123,
+    "tex": [
+     "b6504aa7f53b8080.webp",
+     "0640404e3cbf6ad6.webp",
+     "6dced7b8ec1e8e84.webp"
+    ]
+   },
+   {
+    "tris": 3565,
+    "kb": 60,
+    "tex": [
+     "499d4dbf903bb6d7.webp",
+     "861ed186324b71cb.webp",
+     "017e346b386cec9e.webp"
+    ]
+   }
+  ]
  }
 }

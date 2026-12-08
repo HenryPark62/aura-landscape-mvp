@@ -310,6 +310,23 @@
   "h": 6.22,
   "w": 5.6
  },
+ "pine_tall": {
+  "file": "pine_tall",
+  "names": [
+   "키큰소나무"
+  ],
+  "evergreen": true,
+  "bark": "pine",
+  "card": "pine",
+  "tint": [
+   0.78,
+   0.9,
+   0.72
+  ],
+  "triangles": 5424,
+  "h": 12.05,
+  "w": 8.93
+ },
  "crape": {
   "file": "crape",
   "names": [

@@ -573,13 +573,19 @@ export function mount(el, opts0) {
   let padMat = null;
 
   // 조경 에셋 GLB: 종류·수종으로 고름. 없으면(불러오는 중·실패) 아래 코드 모형
-  const treeTop = (o) => o.type === 'conifer' ? (o.h && o.spec ? o.h : 4.4) : (o.h && o.spec ? o.h : 2.4 + (o.r || 1.5) * 1.6);
+  const treeTop0 = (o) => o.type === 'conifer' ? (o.h && o.spec ? o.h : 4.4) : (o.h && o.spec ? o.h : 2.4 + (o.r || 1.5) * 1.6);
+  // 현장 앵커 trees: 도면 규격(심을 때 크기)과 다른 실제 나무 크기 (예: 정문 뒤 대형 이식 소나무 10~12.5m). 영역 안·이름이 맞는 나무에 결정론적으로
+  const treeAnch = ((opts0.anchors && opts0.anchors.trees) || []).map((t) => ({ ...t, r2: (t.radius || 6) ** 2 }));
+  const treeOv = (o) => { for (const t of treeAnch) if (t.near && (o.x - t.near[0]) ** 2 + (o.y - t.near[1]) ** 2 <= t.r2 && (!t.label || (o.label || '').includes(t.label))) return t; return null; };
+  const lerpH = (v, a, f) => (Array.isArray(v) ? v[0] + (v[1] - v[0]) * f : v ?? a);
+  const treeTop = (o) => { const t = treeOv(o); return t && t.h ? lerpH(t.h, 0, hash(o.x * 3.1, o.y * 1.7)) : treeTop0(o); };
+  const treeR = (o) => { const t = treeOv(o); return t && t.r ? lerpH(t.r, 0, hash(o.y * 2.3, o.x * 0.7)) : (o.r || 1.5); };
   const glbKey = (o) => {
     const lb = o.label || '';
     switch (o.type) {
       // 수목: 도면 수종 이름으로 수종별 형상(tree:*)을 먼저 찾고, 없으면 기본 4종
       case 'tree': return /메타|낙우송/.test(lb) ? 'metasequoia' : /느티|팽나무|푸조/.test(lb) ? 'hackberry' : GLB.speciesKey(lb) || (treeTop(o) >= 7 ? 'hackberry' : 'multistem');
-      case 'conifer': return /메타|낙우송/.test(lb) ? 'metasequoia' : /소나무|해송|곰솔|반송/.test(lb) ? 'pine' : GLB.speciesKey(lb) || 'pine';
+      case 'conifer': return /메타|낙우송/.test(lb) ? 'metasequoia' : /소나무|해송|곰솔|적송/.test(lb) && treeTop(o) >= 8 && GLB.speciesKey('키큰소나무') ? GLB.speciesKey('키큰소나무') : /소나무|해송|곰솔|반송/.test(lb) ? 'pine' : GLB.speciesKey(lb) || 'pine';   // 8m 넘는 소나무는 키 큰 군식형
       case 'shrub': return /억새|수크령|그라스|그래스|갈대|사초|띠/.test(lb) ? 'grass' : null;
       // 한국 신축 단지 일반 시설 (KR): 실제 단지 사진에서 본 형태. 놀이시설은 크기로 탑 세트·배·흔들놀이를 고름
       case 'shelter': return 'kr:KR-FAC-002_flat_shelter';
@@ -612,16 +618,16 @@ export function mount(el, opts0) {
     }
   };
   const RULE_KEY = { lamp: 'kr:KR-LGT-001_security_lamp', bollard: 'kr:KR-FAC-010_bollard_sleeve', gate: 'kr:KR-GTE-001_vehicle_gate', pedgate: 'kr:KR-GTE-002_pedestrian_gate',
-    guard: 'kr:KR-FAC-009_guard_house', parking: 'kr:KR-PRK-001_parking_entrance', parkwall: 'kr:KR-PRK-002_parking_wall_entrance', carbar: 'kr:KR-GTE-003_car_barrier', barrier: 'kr:KR-WAL-001_noise_barrier' };
+    guard: 'kr:KR-FAC-009_guard_house', parking: 'kr:KR-PRK-001_parking_entrance', parkwall: 'kr:KR-PRK-002_parking_wall_entrance', carbar: 'kr:KR-GTE-003_car_barrier', roundplanter: 'kr:KR-FAC-014_round_planter', barrier: 'kr:KR-WAL-001_noise_barrier' };
   const ruleKey = (pr) => RULE_KEY[pr.type] || null;
   const glbModel = (o, key) => {
     if (o.cat === 'tree') {   // 수종마다 같은 모양이 반복되지 않게 방향·크기를 좌표 시드로 조금씩 (도면 치수보다 커지지 않게 줄이기만)
-      const k = 0.9 + hash(o.x, o.y) * 0.1, m = GLB.place(key, { r: (o.r || 1.5) * k, h: treeTop(o) * k, fit: 'tree', shadow: !heavy });
+      const hk = 0.88 + hash(o.x * 1.7, o.y) * 0.24, rk = 0.9 + hash(o.y, o.x * 1.3) * 0.2, m = GLB.place(key, { r: treeR(o) * rk, h: treeTop(o) * hk, fit: 'tree', shadow: !heavy });
       if (m) m.rotation.y = hash(o.y, o.x) * Math.PI * 2;
       return m;
     }
     if (o.r && !o.w) return GLB.place(key, { w: 2 * o.r, d: 2 * o.r, shadow: !heavy });
-    if (/^kr:KR-(LGT|FAC-00[78]|FAC-01[0-3]|GTE-003|FIT)/.test(key)) return GLB.place(key, { fit: 'native' });   // 보안등·볼라드: 실제 크기
+    if (/^kr:KR-(LGT|FAC-00[78]|FAC-01[0-4]|GTE-003|FIT)/.test(key)) return GLB.place(key, { fit: 'native' });   // 보안등·볼라드: 실제 크기
     // KR 에셋은 실제 크기로 만든 모형이라 높이로 줄이지 않고 바닥 크기 안에만 맞춤 (키우는 것은 15%까지)
     return GLB.place(key, { w: o.w, d: o.d, h: o.type === 'pond' || key.startsWith('kr:') ? 0 : o.h, fit: o.type === 'pond' ? 'stretch' : 'footprint', maxScale: key.startsWith('kr:') ? 1.15 : Infinity });
   };
@@ -857,6 +863,7 @@ export function mount(el, opts0) {
   let lastConf = conflicts, lastSel = selected;
   let present = !!opts0.present;   // 발표 보기: 충돌 고리·선택·이동 표시를 숨기고 천천히 돌아봄
   function draw(m, conf, sel) {
+    const tD0 = performance.now();
     invalidate(true);   // 장면이 바뀜: 다시 그리고 그림자도 다시
     lastConf = conf; lastSel = sel;
     dynGeoms.forEach((g) => g.dispose());
@@ -865,7 +872,9 @@ export function mount(el, opts0) {
     const batches = new Map();
     heavy = m.objects.length > 300;
     const pb = parent, gb = gl; parent = dyn; gl = dynGeoms;
-    for (const o of m.objects) {
+    // 현장 앵커 addTrees: 도면에 없는 현장 나무 (원형 화단의 소나무 등). 화면에만 그리고 고르기·기준 판정에는 넣지 않음
+    const extraTrees = ((opts0.anchors && opts0.anchors.addTrees) || []).map((t, i) => ({ id: `AT${i + 1}`, cat: 'tree', type: /소나무|잣|전나무|주목|향나무/.test(t.label || '') ? 'conifer' : 'tree', label: t.label || '', x: t.x, y: t.y, h: t.h, r: t.r, spec: '현장', anchorTree: true }));
+    for (const o of [...m.objects, ...extraTrees]) {
       if (o.deleted) continue;
       const [X, Z] = P(o.x, o.y);
       if (o.pts) {   // 매설관: 선
@@ -875,9 +884,9 @@ export function mount(el, opts0) {
         continue;
       }
       const tk = o.cat === 'tree' ? glbKey(o) : null;
-      if (tk && GLB.get(tk)) {   // 수목: 수종별로 모아 한 번에 그림 (아래). 좌표 시드로 방향·크기(0.9~1배)를 조금씩 다르게
-        const k = 0.9 + hash(o.x, o.y) * 0.1;
-        (batches.get(tk) || batches.set(tk, []).get(tk)).push({ id: o.id, x: X, z: Z, r: (o.r || 1.5) * k, h: treeTop(o) * k, yaw: hash(o.y, o.x) * Math.PI * 2, trunk: trunkR(o), field: o.origin === 'field' });
+      if (tk && GLB.get(tk)) {   // 수목: 수종별로 모아 한 번에 그림 (아래). 좌표 시드로 방향·키(0.88~1.12배)·수관 폭(0.9~1.1배)을 따로 흔듦
+        const hk = 0.88 + hash(o.x * 1.7, o.y) * 0.24, rk = 0.9 + hash(o.y, o.x * 1.3) * 0.2;
+        (batches.get(tk) || batches.set(tk, []).get(tk)).push({ id: o.id, x: X, z: Z, r: treeR(o) * rk, h: treeTop(o) * hk, yaw: hash(o.y, o.x) * Math.PI * 2, trunk: trunkR(o), field: o.origin === 'field', noPick: !!o.anchorTree });
       } else {
         const g = model3d(o, X, Z);
         g.userData.id = o.id; g.traverse((q) => { q.userData.id = o.id; });
@@ -892,16 +901,17 @@ export function mount(el, opts0) {
     }
     // 수목 묶음: 수종마다 InstancedMesh. 누르기는 보이지 않는 원기둥(수관 범위)으로 받음
     // 화면에는 가까운 나무만 원본, 먼 나무는 판(임포스터, impostor.js). 그림자는 원본 전체로 (그림자 전용 층, 장면이 바뀔 때만 계산)
-    const picks = []; treeSets = []; treeFull = null;
+    const picks = []; treeSets = []; treeFull = null; const tT0 = performance.now(); let tBake = 0;
     for (const [tk, items] of batches) {
       const a = GLB.get(tk), sh = GLB.instanced(tk, items, { shadow: !heavy || HQ }); if (!sh) continue;
       sh.traverse((o) => { if (o.isMesh) { o.layers.set(SHADOW_LAYER); o.receiveShadow = false; } }); dyn.add(sh);
       const near = GLB.instanced(tk, items, { shadow: false }); dyn.add(near);
-      const e = Imp.atlas(renderer, tk, a, { sunDir: SUN_DIR, sun: sun.intensity, hemi: 0.45, env: scene.environment, envIntensity: scene.environmentIntensity });
+      const tb = performance.now(); const e = Imp.atlas(renderer, tk, a, { sunDir: SUN_DIR, sun: sun.intensity, hemi: 0.45, env: scene.environment, envIntensity: scene.environmentIntensity }); tBake += performance.now() - tb;
       const far = Imp.mesh(e, items, a.size); dyn.add(far);
-      treeSets.push({ items, near, far }); picks.push(...items);
+      treeSets.push({ items, near, far }); picks.push(...items.filter((it) => !it.noPick));
     }
     partitionTrees(true);
+    if (window.__perfLog) console.warn('[perf] trees', Math.round(performance.now() - tT0), 'ms, bake', Math.round(tBake), 'ms, species', batches.size);
     if (picks.length && stakesOn) addStakes(picks);
     if (picks.length) {
       const pm = new THREE.InstancedMesh(pickG, pickMat, picks.length), mx = new THREE.Matrix4();
@@ -931,6 +941,7 @@ export function mount(el, opts0) {
       if (o && !o.deleted) { const [X, Z] = P(o.x, o.y); ring(X, Z, (o.r || Math.max(o.w, o.d) / 2) + 0.15, C.select, 0.1, 0.22); }
     }
     parent = pb; gl = gb;
+    if (window.__perfLog) console.warn("[perf] draw", Math.round(performance.now() - tD0), "ms");
   }
   draw(model, conflicts, selected);
 
@@ -1136,6 +1147,13 @@ export function mount(el, opts0) {
     const groups = new Map(), mx = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
     hedgeAreas.forEach((a, ai) => {
       const sp = shrubOf(a), [x0, y0, x1, y1] = a.bb || [Math.min(...a.pts.map((p) => p[0])), Math.min(...a.pts.map((p) => p[1])), Math.max(...a.pts.map((p) => p[0])), Math.max(...a.pts.map((p) => p[1]))];
+      // 가는 띠(평균 폭 1.6m 이하: 건물 밑·보도 가장자리 생울타리)는 둥근 관목을 늘어놓지 않고 잘 다듬은 연속 생울타리로 (로드뷰: 동 밑 회양목·사철 생울타리)
+      const per = a.pts.reduce((t, p, i) => { const q = a.pts[(i + 1) % a.pts.length]; return t + Math.hypot(q[0] - p[0], q[1] - p[1]); }, 0), avgW = per ? 2 * (a.area || 0) / per : 9;
+      if (avgW < 1.6) {
+        const hm = GLB.groundMat('ground:hedge', { tint: sp.tint, repeat: 1.4 }); shrubMats.push(hm);
+        const hs = hedgeSlabs[ai]; hs.material = hm; hs.scale.y = Math.max(0.45, Math.min(1.1, sp.h * 0.95)) / 0.9; hs.castShadow = true; hs.receiveShadow = true; hs.visible = true; hs.userData.keepMat = true;
+        return;
+      }
       const key = JSON.stringify(sp); if (!groups.has(key)) groups.set(key, { sp, items: [] }); const list = groups.get(key).items;
       const g = sp.gap, row = g * 0.87;
       for (let y = y0 + g * 0.4, j = 0; y < y1; y += row, j++) {
@@ -1182,6 +1200,7 @@ export function mount(el, opts0) {
   const surfMats = new Map();
   function applySurfaces() {
     for (const [mesh, key, tint = 1] of surfs) {
+      if (mesh.userData.keepMat) continue;   // 생울타리로 바꾼 관목 띠
       const k = `${key}|${tint}`;
       if (!surfMats.has(k)) { const sm = GLB.surface(key); if (!sm) continue; sm.color.multiplyScalar(tint); if (tint === 1) holeTest(sm); surfMats.set(k, sm); }
       mesh.material = surfMats.get(k);
