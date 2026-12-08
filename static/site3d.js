@@ -67,6 +67,14 @@ export function mount(el, opts0) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, stencil: true })   // 스텐실: 지하주차장 경사로 자리의 지면 구멍;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // 고정 그림자: 해가 고정이라 그림자 지도는 장면이 바뀔 때만 다시 그림 (invalidate(true))
+  renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
+  // 발표·녹화 단계(?rec=1): AO를 움직이는 동안에도 켬
+  const REC = new URLSearchParams(location.search).get('rec') === '1';
+  // 필요할 때만 그리기: dirty 프레임 수만큼 그림. scene=true면 그림자도 다시
+  let dirty = 2, lastMove = 0, idleT = 0;
+  const invalidate = (sceneChanged = false) => { dirty = Math.max(dirty, 2); if (sceneChanged) renderer.shadowMap.needsUpdate = true; };
+  GLB.onChange(() => invalidate(true));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 0.95;   // 색은 살리고 밝은 곳만 눌러 줌
   el.appendChild(renderer.domElement);
@@ -277,6 +285,7 @@ export function mount(el, opts0) {
   let ctxGeoms = [], ctxMats = [];
   const bbox = (pts) => { const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
   function buildContext() {
+    invalidate(true);
     ctxGeoms.forEach((g) => g.dispose()); ctxMats.forEach((m) => m.dispose());
     ctx.traverse((o) => { if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } });
     ctx.clear(); ctxGeoms = []; ctxMats = [];
@@ -829,6 +838,7 @@ export function mount(el, opts0) {
   let lastConf = conflicts, lastSel = selected;
   let present = !!opts0.present;   // 발표 보기: 충돌 고리·선택·이동 표시를 숨기고 천천히 돌아봄
   function draw(m, conf, sel) {
+    invalidate(true);   // 장면이 바뀜: 다시 그리고 그림자도 다시
     lastConf = conf; lastSel = sel;
     dynGeoms.forEach((g) => g.dispose());
     dyn.traverse((o) => { if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } if (o.isInstancedMesh) o.dispose(); else if (o.material && o.material.isMeshBasicMaterial) o.material.dispose(); });
@@ -903,6 +913,7 @@ export function mount(el, opts0) {
   const ghostMat = new THREE.MeshBasicMaterial({ color: C.select, transparent: true, opacity: 0.35, depthWrite: false });
   const ghost = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 24), ghostMat); geoms.push(ghost.geometry); ghost.visible = false; scene.add(ghost);
   function setGhost(gh) {
+    invalidate();
     if (!gh) { ghost.visible = false; return; }
     const [X, Z] = P(gh.x, gh.y), r = gh.r || 1, h = gh.h || 1;
     ghost.scale.set(r, h, r); ghost.position.set(X, h / 2, Z); ghostMat.color.set(gh.ok ? C.select : C.conflict); ghost.visible = true;
@@ -983,6 +994,7 @@ export function mount(el, opts0) {
     renderer.setSize(w, h, false); renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%';
     if (composer) composer.setSize(w, h);
     camera.aspect = w / h; camera.updateProjectionMatrix();
+    invalidate();
   }
   resize(); setView('oblique', null, true);
   const ro = new ResizeObserver(() => resize()); ro.observe(el);
@@ -1003,31 +1015,71 @@ export function mount(el, opts0) {
   const cv = renderer.domElement;
   const onDown = (ev) => { down = { x: ev.clientX, y: ev.clientY, t: performance.now() }; };
   const onUp = (ev) => { if (!down) return; const mv = Math.hypot(ev.clientX - down.x, ev.clientY - down.y), dt = performance.now() - down.t; down = null; if (mv < 8 && dt < 700 && onPick) onPick(hitAt(ev)); };
-  const onMove = (ev) => { if (ev.pointerType === 'mouse' && !ev.buttons && onHover) onHover(hitAt(ev)); };
+  const onMove = (ev) => { if (ev.pointerType === 'mouse' && !ev.buttons && onHover) { onHover(hitAt(ev)); invalidate(); } };
   cv.addEventListener('pointerdown', onDown); cv.addEventListener('pointerup', onUp); cv.addEventListener('pointermove', onMove);
 
   let lodT = 0;
   renderer.setAnimationLoop(() => {
+    const now = performance.now();
     if (anim) {
-      const k = Math.min(1, (performance.now() - anim.t0) / 650), e = 1 - Math.pow(1 - k, 3);
+      const k = Math.min(1, (now - anim.t0) / 650), e = 1 - Math.pow(1 - k, 3);
       camera.position.lerpVectors(anim.from.p, anim.to.p, e); controls.target.lerpVectors(anim.from.t, anim.to.t, e);
       if (k >= 1) anim = null;
+      lastMove = now; dirty = Math.max(dirty, 2);
     }
-    controls.update();
-    const now = performance.now(); if (now - lodT > 400) { lodT = now; GLB.updateLods(camera); }   // 0.4초마다: 가까워진 시설만 더 좋은 단계를 받음
+    if (controls.update() || controls.autoRotate) { lastMove = now; dirty = Math.max(dirty, 2); }   // 끌기·관성·발표 모드 회전
+    if (now - lodT > 400) { lodT = now; GLB.updateLods(camera); }   // 0.4초마다: 가까워진 시설만 더 좋은 단계를 받음
+    // AO(구석 음영)는 멈췄을 때만 (움직이는 동안은 장면을 한 번 더 그리는 비용을 아낌). 발표·녹화 단계는 항상
+    if (aoPass) { const want = REC || now - lastMove > 250; if (aoPass.enabled !== want) { aoPass.enabled = want; dirty = Math.max(dirty, 1); } }
+    if (now - idleT > 1000) { idleT = now; dirty = Math.max(dirty, 1); }   // 가만히 있어도 1초에 한 번 (늦게 들어온 텍스처 등)
+    if (!dirty) return;
+    dirty -= 1;
     if (composer) composer.render(); else renderer.render(scene, camera);
-    camera.layers.set(LABEL_LAYER); renderer.autoClear = false; renderer.shadowMap.autoUpdate = false;   // 이름표만 덧그림 (그림자 다시 계산 안 함)
-    renderer.render(scene, camera); renderer.autoClear = true; renderer.shadowMap.autoUpdate = true; camera.layers.set(0);
+    camera.layers.set(LABEL_LAYER); renderer.autoClear = false;   // 이름표만 덧그림 (그림자 지도는 고정이라 다시 계산 안 함)
+    renderer.render(scene, camera); renderer.autoClear = true; camera.layers.set(0);
   });
 
   // 자동 캡처·테스트용: 도면 좌표 → 캔버스 비율
+  // 개발용 측정: 그리기 호출·삼각형·메모리·프레임 시간 (성능 검토용, 화면에는 영향 없음)
+  el.__stats = async (ms = 3000) => {
+    let n = 0, worst = 0, prev = performance.now(); const t0 = prev, f0 = renderer.info.render.frame;
+    await new Promise((ok) => { const f = (t) => { n += 1; worst = Math.max(worst, t - prev); prev = t; if (t - t0 < ms) requestAnimationFrame(f); else ok(); }; requestAnimationFrame(f); });
+    let meshes = 0, inst = 0, instCount = 0, shadowCasters = 0, transparent = 0; const mats = new Set();
+    scene.traverse((o) => { if (!o.isMesh) return; if (!o.visible) return; meshes += 1; if (o.isInstancedMesh) { inst += 1; instCount += o.count; } if (o.castShadow) shadowCasters += 1; (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => { mats.add(m); if (m.transparent) transparent += 1; }); });
+    const drawn = Math.round((renderer.info.render.frame - f0) / 2 / (ms / 1000) * 10) / 10;   // 실제로 그린 횟수/초 (장면 + 이름표 두 번씩)
+    dirty = Math.max(dirty, 2);   // 아래 한 프레임 측정을 위해 그림
+    const i = renderer.info, ar = i.autoReset; i.autoReset = false; i.reset();   // 한 프레임 동안의 합 (후처리 패스 포함)
+    await new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(ok))); i.autoReset = ar;
+    return { drawnPerSec: drawn, fps: Math.round(n / (ms / 1000)), worstMs: Math.round(worst), calls: Math.round(i.render.calls / 2), triangles: Math.round(i.render.triangles / 2), frames: i.render.frame, geometries: i.memory.geometries, textures: i.memory.textures, programs: (i.programs || []).length,
+      meshes, instancedMeshes: inst, instances: instCount, shadowCasters, transparent, materials: mats.size, hq: HQ, pixelRatio: renderer.getPixelRatio(), size: [renderer.domElement.width, renderer.domElement.height], shadowMap: sun.shadow.mapSize.x, ao: !!composer };
+  };
   // 개발·영상 녹화용: 도면 좌표(x, y)를 높이 h에서 바라봄. az 방위(도, 도면 +x에서 반시계), elv 올려본 각(도), dist 거리(m)
   el.__look = (x, y, { h = 2, az = 210, elv = 12, dist = 30 } = {}) => {
     const [X, Z] = P(x, y), a = az * Math.PI / 180, e = elv * Math.PI / 180;
     controls.autoRotate = false; anim = null;
-    controls.target.set(X, h, Z);
+    controls.target.set(X, h, Z); invalidate();
     camera.position.set(X + dist * Math.cos(e) * Math.cos(a), h + dist * Math.sin(e), Z - dist * Math.cos(e) * Math.sin(a));
     controls.update();
+  };
+  // 개발용 측정 스위치 (성능 검토: 하나씩 꺼서 비교). 화면 기본값은 바꾸지 않음
+  el.__perf = ({ shadows, ao, trees, shrubs } = {}) => {
+    if (shadows !== undefined) { sun.castShadow = shadows; }
+    invalidate(true);
+    if (ao !== undefined && aoPass) aoPass.enabled = ao;
+    const vis = (pred, v) => scene.traverse((o) => { if (o.isInstancedMesh && pred(o)) o.visible = v; });
+    if (trees !== undefined) vis((o) => { const m = Array.isArray(o.material) ? o.material[0] : o.material; return /bark|card/.test((m && m.name) || ''); }, trees);
+    if (shrubs !== undefined) vis((o) => { const m = Array.isArray(o.material) ? o.material[0] : o.material; return !((m && m.name) || ''); }, shrubs);
+    return 'ok';
+  };
+  el.__breakdown = () => {   // 개발용: 화면에 있는 삼각형을 무리별로 (재질 이름·종류 기준) 많은 순
+    const g = new Map();
+    scene.traverse((o) => {
+      if (!o.isMesh || !o.visible) return; let vis = true; for (let p = o.parent; p; p = p.parent) if (!p.visible) { vis = false; break; } if (!vis) return;
+      const geo = o.geometry, tri = (geo.index ? geo.index.count : (geo.attributes.position ? geo.attributes.position.count : 0)) / 3, n = o.isInstancedMesh ? o.count : 1;
+      const m = Array.isArray(o.material) ? o.material[0] : o.material, k = (o.isInstancedMesh ? '[inst] ' : '') + (m && m.name ? m.name : (o.userData.glb ? 'glb' : 'code')) + (o.castShadow ? ' ·그림자' : '');
+      const e = g.get(k) || { tris: 0, meshes: 0, inst: 0 }; e.tris += tri * n; e.meshes += 1; e.inst += n; g.set(k, e);
+    });
+    return [...g.entries()].sort((a, b) => b[1].tris - a[1].tris).slice(0, 18).map(([k, v]) => `${Math.round(v.tris / 1000)}k  ${k}  (메시 ${v.meshes}, 개수 ${v.inst})`);
   };
   el.__toScreen = (x, y, h = 0) => { const [X, Z] = P(x, y); const v = new THREE.Vector3(X, h, Z).project(camera); return { fx: (v.x + 1) / 2, fy: (1 - v.y) / 2 }; };
 
@@ -1120,7 +1172,7 @@ export function mount(el, opts0) {
       if (disposed) return;
       const keys = [...surfs.map((q) => q[1]), ...zoneLayers.map((q) => q.key), ...new Set(zones.props.map(ruleKey).filter(Boolean)), ...m.objects.filter((o) => !o.deleted).map(glbKey).filter(Boolean), ...(m.objects.some((o) => o.type === 'play') ? ['ground:play_teal'] : []),
         ...(hedgeAreas.length ? ['ground:hedge', 'ground:mulch'] : []), ...(pavingAreas.length ? ['ground:curb'] : [])];
-      const finish = () => { applySurfaces(); buildShrubs(); buildCurbs(); };
+      const finish = () => { applySurfaces(); buildShrubs(); buildCurbs(); invalidate(true); };
       if (keys.every((k) => GLB.get(k))) { finish(); if (!el.__glbReady) { el.__glbReady = true; draw(curModel, lastConf, lastSel); } return; }   // 처음 한 번은 수종 형상으로 다시 그림
       GLB.preload(keys).then(() => { if (disposed) return; finish(); draw(curModel, lastConf, lastSel); el.__glbReady = true; });
     });

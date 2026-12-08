@@ -183,6 +183,9 @@ export function place(key, opts) {
 }
 const lods = new Set();   // 화면에 있는 시설 LOD (다시 그리면 비움)
 const DIST = (lod, lv) => [0, lod.userData.near, lod.userData.far][lv];
+// 3D 화면에 알림: 품질 단계가 바뀌어 다시 그려야 함 (필요할 때만 그리기·고정 그림자)
+let changed = null;
+export function onChange(f) { changed = f; }
 function addLevel(lod, a, lv) {
   if (lod.userData.have.has(lv)) return;
   const o = fitted(a, lod.userData.opts); o.userData.lv = lv;
@@ -191,6 +194,7 @@ function addLevel(lod, a, lv) {
   const bestLv = Math.min(...lod.userData.have);
   lod.levels.forEach((L) => { L.distance = L.object.userData.lv === bestLv ? 0 : DIST(lod, L.object.userData.lv); });
   lod.levels.sort((x, y) => x.distance - y.distance);
+  if (changed) changed();
 }
 export function clearLods() { lods.clear(); }
 // 카메라 위치로 필요한 단계를 정해 받음 (화면 그리기 사이에 가끔 부름)

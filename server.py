@@ -222,6 +222,19 @@ def poll_close(pid: str, body: CloseIn, request: Request):
     return out
 
 
+@app.middleware("http")
+async def cache_policy(request, call_next):
+    """코드·모형은 매번 새 버전인지 확인(no-cache: ETag가 같으면 304로 가볍게). 내용 해시 이름의 공유 텍스처만 오래 보관.
+    캐시 지시가 없으면 브라우저가 마지막 수정 시각으로 알아서 재사용해 고친 코드가 안 보이는 일이 생김 (크롬·엣지에서 확인)."""
+    resp = await call_next(request)
+    path = request.url.path
+    if path.startswith("/static/models/tex/"):
+        resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+    elif path == "/" or path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 @app.get("/")
 def index():
     return FileResponse(ROOT / "static" / "index.html")
