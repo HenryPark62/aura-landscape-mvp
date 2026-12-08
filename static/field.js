@@ -5,7 +5,7 @@
  */
 (function () {
   'use strict';
-  const C = window.AuraCad, PL = window.AuraPlot;
+  const C = window.AuraCad, PL = window.AuraPlot, L = window.AuraLaw;
   const KEY = 'aura-field-v1';
   const $app = document.getElementById('app');
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -18,7 +18,7 @@
   const ROLE_FULL = { resident: '입주자(리모델링 조합)', lh: '시공사 조경 담당' };
   const STEPS = [[1, '도면 올리기'], [2, '3D에서 보고 고치기'], [3, '도면 받기']];
   const blankProfile = () => ({ kind: 'apt', region: null, floor: null, near: [], life: [] });
-  const S = Object.assign({ step: 1, role: 'lh', name: null, files: null, text: null, enc: null, layerMap: {}, changes: [], profile: blankProfile(), tab: 'option', ui: 'tree', tool: null, sel: null, moving: false, plot: 'revised' }, load());
+  const S = Object.assign({ step: 1, role: 'lh', name: null, files: null, text: null, enc: null, layerMap: {}, changes: [], profile: blankProfile(), site: {}, tab: 'option', ui: 'tree', tool: null, sel: null, moving: false, plot: 'revised' }, load());
   function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } }
   if (!ROLE_FULL[S.role]) S.role = 'lh';   // 예전 역할(시공사·설계사) 저장값
   function save() { try { localStorage.setItem(KEY, JSON.stringify({ ...S, text: null })); } catch {} }
@@ -64,11 +64,22 @@
   function recompute() {
     S.changes.forEach((c, i) => { c.n = i + 1; });
     CUR = C.applyChanges(MODEL, S.changes);
-    CONF = C.conflicts(CUR);
-    CK = C.checks(CUR);
+    // 법령 기준(law.js): 단지 설정(지자체·용도지역·세대수·대지면적)으로 의무 조경면적을 정하고, 도면 엔진도 같은 값으로 계산
+    const base = C.checks(CUR), l0 = L.evaluate(CUR, S.site);
+    GUIDE = { ...C.GUIDE, landscapeRatio: { ...C.GUIDE.landscapeRatio, value: base.site_m2 ? l0.duty_m2 / base.site_m2 : C.GUIDE.landscapeRatio.value } };
+    CONF = C.conflicts(CUR, GUIDE);
+    CK = C.checks(CUR, GUIDE);
+    LAW = L.evaluate(CUR, S.site, { walk: CK.items.find((i) => i.key === 'walkWidth') });
+    const sk = JSON.stringify(S.site);   // 원 설계의 판정 (현장 변경 전후 비교용): 도면이나 단지 설정이 바뀔 때만 다시 계산
+    if (LAW0key !== MODEL || LAW0site !== sk) { LAW0 = L.evaluate(C.applyChanges(MODEL, []), S.site); LAW0key = MODEL; LAW0site = sk; }
+    PROC = L.procedure(MODEL, S.changes, C.TYPES);
     ADV = null;   // 옵션 탭을 열 때 계산
   }
-  const advice = () => (ADV = ADV || C.advise(CUR, S.profile));
+  let GUIDE = C.GUIDE, LAW = null, LAW0 = null, LAW0key = null, LAW0site = '', PROC = null;
+  const SPACING = ['buildingClear', 'utilityClear', 'treeSpacing'];   // 이격 기준(사내 가이드)은 도면 엔진 판정을 그대로 씀
+  const spacing = () => CK.items.filter((i) => SPACING.includes(i.key));
+  const badCount = () => LAW.counts.bad + spacing().filter((i) => i.ok === false).length;
+  const advice = () => (ADV = ADV || C.advise(CUR, S.profile, GUIDE));
   async function boot() {
     try {
       if (S.files && S.files.length) {
@@ -239,7 +250,7 @@
   }
   function renderStatus() {
     const el = document.getElementById('status'); if (!el) return;
-    const hard = CONF.filter((c) => c.sev === '충돌').length, soft = CONF.length - hard, bad = CK.items.filter((i) => i.ok === false).length;
+    const hard = CONF.filter((c) => c.sev === '충돌').length, soft = CONF.length - hard, bad = badCount();
     el.innerHTML = `<button class="f-chip ${hard ? 'bad' : 'ok'}" data-tab="review">충돌 ${hard}</button><button class="f-chip ${soft ? 'mid' : 'ok'}" data-tab="review">주의 ${soft}</button><button class="f-chip ${bad ? 'bad' : 'ok'}" data-tab="review">기준 미달 ${bad}</button><button class="f-chip" data-tab="edit">현장 변경 ${S.changes.length}건</button>`;
     const hint = document.getElementById('hint');
     if (hint) hint.textContent = S.tool ? `${C.TYPES[S.tool].label}: 놓을 자리를 누름 · 다시 누르면 계속 놓음` : S.moving ? `${S.sel}: 옮길 자리를 누름` : '객체를 누르면 선택 · 끌어서 돌리기, 두 손가락으로 확대';
@@ -295,6 +306,7 @@
       <div class="f-group f-selbox">${o ? `<h3>${esc(o.id)} ${esc(o.label)} <small>${o.origin === 'field' ? '현장 추가' : o.moved ? `원 설계에서 ${r1(Math.hypot(o.x - o.x0, o.y - o.y0))}m 이동` : '원 설계 위치'}</small></h3>
           <p class="small muted">위치 (${r1(o.x)}, ${r1(o.y)}) m</p>
           ${sc.map((c) => `<p class="f-msg ${c.sev === '충돌' ? 'warn' : ''} small">${esc(c.msg)}</p>`).join('')}
+          ${whatIf(o)}
           ${sc.length && o.cat !== 'obstacle' ? (() => { const nc = C.nearestClear(CUR, o.id); return nc ? `<button class="btn sm primary f-fix" data-fix="${nc.x},${nc.y}">충돌 없는 가까운 자리로 ${nc.d}m 옮기기</button>` : '<p class="small muted">5m 안에 충돌 없는 자리 없음</p>'; })() : ''}
           <div class="f-nudge"><button data-nudge="-0.5,0" aria-label="서쪽으로 0.5m">←</button><button data-nudge="0,0.5" aria-label="북쪽으로 0.5m">↑</button><button data-nudge="0,-0.5" aria-label="남쪽으로 0.5m">↓</button><button data-nudge="0.5,0" aria-label="동쪽으로 0.5m">→</button><span class="small muted">0.5m씩</span></div>
           <div class="f-sel-btns"><button class="btn sm ${S.moving ? 'primary' : ''}" data-act="moving">${S.moving ? '옮길 자리 누르는 중' : '눌러서 옮기기'}</button>${o.origin === 'design' && (o.moved) ? '<button class="btn sm" data-act="restore">원위치</button>' : ''}<button class="btn sm" data-act="del">빼기</button></div>
@@ -311,14 +323,60 @@
   function reviewPane() {
     const byCause = (k) => CONF.filter((c) => c.cause === k);
     const list = (arr) => arr.length ? `<ul class="f-conf">${arr.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}"><button class="link" data-selid="${esc(c.a)}">${esc(c.a)}</button> <span class="tag">${esc(c.kind)}</span> ${esc(c.msg.replace(/^[^:]*: /, ''))}</li>`).join('')}</ul>` : '<p class="small muted">없음</p>';
+    const design = byCause('design');   // 원 설계 충돌은 많을 수 있어 접어 둠
     return `<div class="f-group"><h3>현장 변경으로 생긴 충돌 ${byCause('field').length}</h3>${list(byCause('field'))}</div>
-      <div class="f-group"><h3>원 설계에 있던 충돌 ${byCause('design').length}</h3>${list(byCause('design'))}</div>
-      <div class="f-group"><h3>기준 검토</h3>${checksTable(true)}</div>`;
+      ${procBox()}
+      <div class="f-group"><h3>법령 기준 <small>미달 ${LAW.counts.bad} · 확인 ${LAW.counts.check}</small></h3>${siteForm()}${lawDiff()}${checksTable(true)}</div>
+      <div class="f-group">${design.length > 12 ? `<details class="f-fold"><summary><h3>원 설계에 있던 충돌 ${design.length}</h3></summary>${list(design)}</details>` : `<h3>원 설계에 있던 충돌 ${design.length}</h3>${list(design)}`}</div>`;
+  }
+  // 단지 설정: 지자체·용도지역·세대수에 따라 기준값이 달라짐
+  function siteForm() {
+    const st = LAW.site, opt = (o, cur) => Object.entries(o).map(([k, v]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${v.label}</option>`).join('');
+    const num = (key, label, ph, unit) => `<label>${label}<span><input type="number" min="0" step="any" data-site="${key}" value="${key === 'ratioPct' ? (S.site.ratio ? Math.round(S.site.ratio * 1000) / 10 : '') : S.site[key] != null ? S.site[key] : ''}" placeholder="${ph}">${unit}</span></label>`;
+    return `<details class="f-site"${S.siteOpen ? ' open' : ''}><summary>단지 설정 <span class="small muted">${L.REGIONS[st.region].label} · ${L.ZONES[st.zone].label} · ${st.households ? `${st.households}세대` : '세대수 미입력'} · 의무 조경면적 ${LAW.duty_m2}㎡</span></summary>
+      <div class="f-site-grid">
+        <label>지자체<select data-site="region">${opt(L.REGIONS, st.region)}</select></label>
+        <label>용도지역<select data-site="zone">${opt(L.ZONES, st.zone)}</select></label>
+        ${num('households', '세대수', '예: 699', '세대')}
+        ${num('siteArea', '대지면적', `도면 ${LAW.drawn_m2}`, '㎡')}
+        ${num('ratioPct', '조경면적 비율', `${Math.round(LAW.ratio * 1000) / 10}`, '%')}
+        ${num('road', '접한 도로 폭', st.road != null ? String(st.road) : '예: 20', 'm')}
+      </div>
+      <p class="small muted">조경면적 비율은 지자체 건축 조례가 정함. 법정 대지면적이 도면 경계선 면적과 다르면 직접 입력</p></details>`;
+  }
+  // 현장 변경으로 달라진 법령 기준 (원 설계 대비)
+  function lawDiff() {
+    if (!S.changes.length || !LAW0) return '';
+    const d = L.diff(LAW0, LAW); if (!d.length) return '<p class="f-msg small">현장 변경으로 달라진 법령 기준 없음</p>';
+    return `<ul class="f-lawdiff">${d.map((q) => `<li class="${q.broke ? 'bad' : q.fixed ? 'good' : ''}"><b>${esc(q.label)}</b> ${esc(q.before)} → ${esc(q.after)}${q.broke ? ' · <span class="status warn">미달로 바뀜</span>' : q.fixed ? ' · <span class="status good">충족으로 바뀜</span>' : q.margin != null ? ` · ${q.margin < 0 ? '부족' : '여유'} ${Math.abs(q.margin)}${q.unit || ''}` : ''}</li>`).join('')}</ul>`;
+  }
+  // 변경 절차: 지금까지의 현장 변경이 허가·신고 대상인지 (공동주택관리법)
+  function procBox() {
+    if (!PROC || PROC.tier === 'none') return '';
+    const cls = { minor: 'good', report: 'check', permit: 'warn' }[PROC.tier];
+    return `<div class="f-group f-proc"><h3>변경 절차 <small>사용 중인 단지 기준</small></h3>
+      <p><span class="status ${cls}">${PROC.label}</span> <span class="small">${esc(PROC.how)}</span></p>
+      <ul class="small muted">${PROC.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
+      <p class="small muted">근거: ${esc(PROC.basis)}</p></div>`;
+  }
+  const STAT = (ok) => ok === true ? ['good', '충족'] : ok === false ? ['warn', '미달'] : ok === 'na' ? ['gray', '해당 없음'] : ['check', '확인'];
+  // 빼기 전에: 이 객체를 빼면 달라지는 법령 기준
+  function whatIf(o) {
+    if (!o || o.origin !== 'design' || o.cat === 'obstacle') return '';
+    const d = L.diff(LAW, L.evaluate(C.applyChanges(MODEL, [...S.changes, { op: 'delete', id: o.id }]), S.site, { walk: CK.items.find((i) => i.key === 'walkWidth') }));
+    if (!d.length) return '<p class="small muted f-whatif">빼도 법령 기준 수치는 그대로</p>';
+    return `<p class="small f-whatif ${d.some((q) => q.broke) ? 'bad' : ''}">빼면: ${d.map((q) => `${esc(q.label)} ${q.broke ? '<b>미달</b>' : q.margin != null ? `${q.margin < 0 ? '부족' : '여유'} ${Math.abs(q.margin)}${q.unit || ''}` : esc(q.after)}`).join(' · ')}</p>`;
   }
   function checksTable(compact) {
-    return `<table class="f-checks"><tbody>${CK.items.map((i) => `<tr class="${i.ok === false ? 'bad' : ''}"><th>${esc(i.label)}</th><td class="num">${esc(i.value)}</td><td class="small muted">${esc(i.need)}</td><td><span class="status ${i.ok ? 'good' : i.ok === false ? 'warn' : 'check'}">${i.ok ? '충족' : i.ok === false ? '미달' : '확인'}</span></td></tr>
-      ${compact ? '' : `<tr class="basis"><td colspan="4">${esc(i.detail)} · 근거: ${esc(i.basis)} <span class="tag">${esc(i.level)}</span></td></tr>`}`).join('')}</tbody></table>
-      ${compact ? '<p class="small muted">근거·확인 수준은 3단계 보고서에 표시</p>' : ''}`;
+    const row = (i) => {
+      const [c, t] = STAT(i.ok), open = !compact || S.lawOpen === (i.id || i.key);
+      const room = i.margin != null && i.ok !== 'na' ? `<br><span class="${i.margin < 0 ? 'short' : 'room'}">${i.margin < 0 ? '부족' : '여유'} ${Math.abs(i.margin)}${i.unit || ''}</span>` : '';
+      return `<tr class="${i.ok === false ? 'bad' : ''}${compact ? ' tap' : ''}" data-law="${esc(i.id || i.key)}"><th>${esc(i.label)}</th><td class="num">${esc(i.value)}</td><td class="small muted">${esc(i.need)}${room}</td><td><span class="status ${c}">${t}</span></td></tr>
+      ${open ? `<tr class="basis"><td colspan="4">${esc(i.detail || '')} · 근거: ${esc(i.basis)} <span class="tag">${esc(i.level)}</span>${compact && i.ids && i.ids.length ? ` <button class="link" data-selid="${esc(i.ids[0])}">해당 수목 보기 (${i.ids.length})</button>` : ''}</td></tr>` : ''}`;
+    };
+    return `${LAW.groups.map((g) => `<h4 class="f-lawgrp">${esc(g.label)}</h4><table class="f-checks"><tbody>${g.items.map(row).join('')}</tbody></table>`).join('')}
+      <h4 class="f-lawgrp">이격 거리 <small>사내 설계 가이드</small></h4><table class="f-checks"><tbody>${spacing().map(row).join('')}</tbody></table>
+      ${compact ? '<p class="small muted">항목을 누르면 계산 근거와 조문이 보임. 판정은 도면 수치 계산이며 정식 인허가 검토를 대신하지 않음</p>' : ''}`;
   }
 
   // 변경 기록
@@ -384,7 +442,7 @@
   // ------------------------------------------------------------ 3. 도면 받기
   function step3() {
     const rows = C.changeRows(MODEL, S.changes);
-    const hard = CONF.filter((c) => c.sev === '충돌').length, bad = CK.items.filter((i) => i.ok === false).length, pend = rows.filter((r) => !r.approved).length;
+    const hard = CONF.filter((c) => c.sev === '충돌').length, bad = badCount(), pend = rows.filter((r) => !r.approved).length;
     const lh = S.role === 'lh';
     $app.innerHTML = `<div class="page-title ${hard || bad ? 'bad' : 'ok'}"><div><h1>현장 변경 ${rows.length}건 · 충돌 ${hard} · 기준 미달 ${bad}</h1>
         <p class="muted">${hard || bad ? '남은 충돌·미달은 보고서에 그대로 표시됨' : '충돌과 기준 미달 없음'}${pend ? ` · 승인 대기 ${pend}건` : ''}</p></div>
@@ -443,12 +501,19 @@
     return [`# ${S.name} 현장 변경 검토 보고서`, '', `- 작성: ${today()} · ${roleName()}`, `- 도면: ${(S.files || [S.name]).join(', ')} (단위 ${MODEL.units}, 대지 ${CK.site_m2}㎡, 식재지 ${CK.planting_m2}㎡)`, `- 거주자 옵션: ${profileText()}`, '',
       `## 현장 변경 ${rows.length}건`, '', '| 번호 | 내용 | 사유 | 작성 | 승인 |', '|---|---|---|---|---|', ...rows.map((r) => `| R${r.n} | ${r.id} ${r.what} | ${r.reason || '—'} | ${r.by} ${r.at} | ${r.approved ? '승인' : '검토중'} |`), '',
       `## 충돌 ${CONF.length}건`, '', ...(CONF.length ? CONF.map((c) => `- [${c.sev}·${c.cause === 'field' ? '현장 변경' : '원 설계'}] ${c.msg}`) : ['- 없음']), '',
-      '## 기준 검토', '', '| 항목 | 도면 값 | 기준 | 판정 | 근거 | 확인 수준 |', '|---|---|---|---|---|---|', ...CK.items.map((i) => `| ${i.label} | ${i.value} | ${i.need} | ${i.ok ? '충족' : i.ok === false ? '미달' : '확인 필요'} | ${i.basis} | ${i.level} |`), '',
+      '## 변경 절차 (공동주택관리법)', '', ...(PROC.tier === 'none' ? ['- 변경 없음'] : [`- 판정: **${PROC.label}** · ${PROC.how}`, ...PROC.reasons.map((r) => `- ${r}`), `- 근거: ${PROC.basis}`]), '',
+      '## 법령 기준', '', `- 단지 설정: ${L.REGIONS[LAW.site.region].label}, ${L.ZONES[LAW.site.zone].label}, ${LAW.site.households ? `${LAW.site.households}세대` : '세대수 미입력'}, 대지 ${LAW.site_m2}㎡, 의무 조경면적 ${LAW.duty_m2}㎡ (${Math.round(LAW.ratio * 1000) / 10}%)`, '',
+      '| 구분 | 항목 | 도면 값 | 기준 | 판정 | 근거 | 확인 수준 |', '|---|---|---|---|---|---|---|',
+      ...LAW.groups.flatMap((g) => g.items.map((i) => `| ${g.label} | ${i.label} | ${i.value} | ${i.need} | ${STAT(i.ok)[1]} | ${i.basis} | ${i.level} |`)),
+      ...spacing().map((i) => `| 이격 거리 | ${i.label} | ${i.value} | ${i.need} | ${STAT(i.ok)[1]} | ${i.basis} | ${i.level} |`), '',
       '> 기준값은 검토 보조용. 법령·조례·발주처 기준 원문 확인 필요. 정식 설계·시공 승인을 대신하지 않음.', ''].join('\n');
   }
 
   // ------------------------------------------------------------ 이벤트
   document.addEventListener('click', async (e) => {
+    const sm = e.target.closest('.f-site > summary'); if (sm) { S.siteOpen = !sm.parentElement.open; save(); return; }
+    const lawRow = !e.target.closest('button') && e.target.closest('tr[data-law].tap');   // 법령 항목: 누르면 근거 펼침
+    if (lawRow) { S.lawOpen = S.lawOpen === lawRow.dataset.law ? null : lawRow.dataset.law; renderSide(); return; }
     const el = e.target.closest('button,[data-go]'); if (!el || el.disabled) return;
     const d = el.dataset;
     if (d.go) { e.preventDefault(); go(+d.go); return; }
@@ -504,6 +569,13 @@
   });
   document.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.dataset.site) {
+      const k = t.dataset.site, v = t.value.trim();
+      if (k === 'region' || k === 'zone') S.site[k] = v;
+      else if (k === 'ratioPct') { if (v && +v > 0) S.site.ratio = +v / 100; else delete S.site.ratio; }
+      else if (v && +v >= 0) S.site[k] = +v; else delete S.site[k];
+      S.siteOpen = true; refresh(); return;
+    }
     if (t.dataset.layer) { S.layerMap[t.dataset.layer] = t.value; S.changes = []; S.sel = null; openSet(FILES, S.name); render(); }
     if (t.dataset.approve != null && S.role === 'lh') { S.changes[+t.dataset.approve].approved = t.checked; render(); }
   });

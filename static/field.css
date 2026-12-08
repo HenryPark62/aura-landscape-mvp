@@ -157,3 +157,27 @@ body.field main{max-width:1400px}
 .f-files li b { font-weight: 600; overflow-wrap: anywhere; }
 .f-files li span { white-space: nowrap; }
 .status.check{color:#9a6b00}
+
+/* 법령 기준 (law.js) */
+.f-lawgrp{font-size:13px;font-weight:700;color:var(--muted);margin:14px 0 2px;letter-spacing:.01em}
+.f-lawgrp small{font-weight:500;margin-left:4px}
+.f-checks tr.tap{cursor:pointer}
+.f-checks tr.tap:hover th{text-decoration:underline}
+.f-checks .short{color:var(--warn);font-weight:600}
+.f-checks .room{color:var(--accent-text)}
+.f-site{border:1px solid var(--hair);border-radius:10px;padding:8px 10px;margin-bottom:8px}
+.f-site summary{cursor:pointer;font-weight:600;font-size:14px}
+.f-site summary span{display:block;font-weight:500;margin-top:2px}
+.f-site-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 6px}
+.f-site-grid label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted)}
+.f-site-grid label span{display:flex;align-items:center;gap:4px;color:var(--ink,inherit)}
+.f-site-grid input,.f-site-grid select{width:100%;min-width:0;padding:6px 8px;border:1px solid var(--hair);border-radius:8px;font:inherit;font-size:14px;background:#fff}
+.f-lawdiff{list-style:none;padding:8px 10px;margin:0 0 8px;border-radius:10px;background:#f6f8f4;font-size:13px}
+.f-lawdiff li{padding:2px 0}
+.f-lawdiff li.bad b{color:var(--warn)}
+.f-proc ul{margin:4px 0 4px 16px}
+.f-whatif{margin:6px 0;padding:6px 8px;border-radius:8px;background:#f6f8f4}
+.f-whatif.bad{background:#fdf0ea;color:var(--warn)}
+.f-fold summary{cursor:pointer}
+.f-fold summary h3{display:inline}
+.f-checks th{word-break:keep-all;min-width:4.2em}
