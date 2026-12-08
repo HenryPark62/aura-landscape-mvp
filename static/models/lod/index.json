@@ -1,0 +1,531 @@
+{
+ "KR-LGT-001_security_lamp": {
+  "levels": [
+   {
+    "tris": 4568,
+    "kb": 38,
+    "tex": []
+   },
+   {
+    "tris": 2420,
+    "kb": 25,
+    "tex": []
+   },
+   {
+    "tris": 948,
+    "kb": 15,
+    "tex": []
+   }
+  ]
+ },
+ "KR-FAC-001_cafe_pavilion": {
+  "levels": [
+   {
+    "tris": 39784,
+    "kb": 382,
+    "tex": [
+     "32485a803cc2b001.webp",
+     "856c580043b4d86d.webp",
+     "696e02fe308bfabb.webp",
+     "ee79e8acdf2af55d.webp",
+     "2a95b0ebdec53bbc.webp",
+     "c203e42e8f1405c9.webp",
+     "5dde376e0ec19a9f.webp",
+     "370716852d48f145.webp",
+     "db0caee70a05a436.webp",
+     "af42ce5389c003c6.webp",
+     "b4caec4c4ae500d4.webp",
+     "a0780a35808961e2.webp",
+     "8ba7cc604318775f.webp"
+    ]
+   },
+   {
+    "tris": 19994,
+    "kb": 239,
+    "tex": [
+     "91f69d3b15186d0d.webp",
+     "dd935e49fb589a40.webp",
+     "6101cf7351296177.webp",
+     "0d0dd19aafcc0781.webp",
+     "f5ec154eac9aa015.webp",
+     "1e8433ef4a376cc8.webp",
+     "d4cfbdd0b737ce26.webp",
+     "77390886e15b7c8d.webp",
+     "77adbe8b5d49730d.webp",
+     "da58c424239fadb4.webp",
+     "ca769ee242749057.webp",
+     "9738783be08bfe3f.webp",
+     "b05f20a3480aaf5f.webp"
+    ]
+   },
+   {
+    "tris": 7406,
+    "kb": 127,
+    "tex": [
+     "1b22c8f75b6047d9.webp",
+     "bb88b91fa4861373.webp",
+     "7cc7928124be27c9.webp",
+     "8e9585076566ed0e.webp",
+     "06a68b40e3a4ef72.webp",
+     "113f8b1f9a161811.webp",
+     "05544eead9ddfd99.webp",
+     "e0120d6993537904.webp",
+     "2d436763b29deda3.webp",
+     "86dabc8af0fe81b7.webp",
+     "96857bf009eb07a2.webp",
+     "834d2b2bd5de56a5.webp",
+     "1bb781bb95884f9f.webp"
+    ]
+   }
+  ]
+ },
+ "KR-FAC-005_recycle_house": {
+  "levels": [
+   {
+    "tris": 19576,
+    "kb": 197,
+    "tex": [
+     "32485a803cc2b001.webp",
+     "856c580043b4d86d.webp",
+     "696e02fe308bfabb.webp",
+     "9329ccebc641fb90.webp",
+     "9705cd7282b27fd5.webp",
+     "b3e5c51ab53b8dbe.webp"
+    ]
+   },
+   {
+    "tris": 9974,
+    "kb": 126,
+    "tex": [
+     "91f69d3b15186d0d.webp",
+     "dd935e49fb589a40.webp",
+     "6101cf7351296177.webp",
+     "b6504aa7f53b8080.webp",
+     "0640404e3cbf6ad6.webp",
+     "6dced7b8ec1e8e84.webp"
+    ]
+   },
+   {
+    "tris": 4684,
+    "kb": 78,
+    "tex": [
+     "1b22c8f75b6047d9.webp",
+     "bb88b91fa4861373.webp",
+     "7cc7928124be27c9.webp",
+     "499d4dbf903bb6d7.webp",
+     "861ed186324b71cb.webp",
+     "017e346b386cec9e.webp"
+    ]
+   }
+  ]
+ },
+ "KR-PLY-001_play_tower": {
+  "levels": [
+   {
+    "tris": 46492,
+    "kb": 368,
+    "tex": []
+   },
+   {
+    "tris": 23246,
+    "kb": 222,
+    "tex": []
+   },
+   {
+    "tris": 8361,
+    "kb": 105,
+    "tex": []
+   }
+  ]
+ },
+ "KR-WAT-001_reflecting_pool": {
+  "levels": [
+   {
+    "tris": 14654,
+    "kb": 182,
+    "tex": [
+     "9329ccebc641fb90.webp",
+     "9705cd7282b27fd5.webp",
+     "b3e5c51ab53b8dbe.webp",
+     "a61e6e6c85f57ee8.webp",
+     "54770d4ff63960f8.webp",
+     "7af09e54589f7a21.webp",
+     "93a72ac1ee4122ee.webp",
+     "8d4def9783fcc0ad.webp"
+    ]
+   },
+   {
+    "tris": 7344,
+    "kb": 114,
+    "tex": [
+     "b6504aa7f53b8080.webp",
+     "0640404e3cbf6ad6.webp",
+     "6dced7b8ec1e8e84.webp",
+     "ffb925f26bea3127.webp",
+     "087706db584ee082.webp",
+     "dfaad8dace20c57c.webp",
+     "44d3cb46d3a17bbe.webp",
+     "33cb6ebf091d8f6c.webp"
+    ]
+   },
+   {
+    "tris": 2682,
+    "kb": 58,
+    "tex": [
+     "499d4dbf903bb6d7.webp",
+     "861ed186324b71cb.webp",
+     "017e346b386cec9e.webp",
+     "503ccd4d849a7fac.webp",
+     "7f50459c5eb0040b.webp",
+     "e626938ca56ce479.webp",
+     "9d788259571f0149.webp",
+     "45c258b034b6155c.webp"
+    ]
+   }
+  ]
+ },
+ "HD-GRD-001_ornamental_grass_clump": {
+  "levels": [
+   {
+    "tris": 4480,
+    "kb": 70,
+    "tex": [
+     "09effeef503e35f7.webp"
+    ]
+   },
+   {
+    "tris": 4395,
+    "kb": 69,
+    "tex": [
+     "6ca83196185ca211.webp"
+    ]
+   },
+   {
+    "tris": 2100,
+    "kb": 46,
+    "tex": [
+     "59c933a98e424477.webp"
+    ]
+   }
+  ]
+ },
+ "HD-PAV-002_granite_paving_tile": {
+  "levels": [
+   {
+    "tris": 12,
+    "kb": 3,
+    "tex": [
+     "9329ccebc641fb90.webp",
+     "b1787c4da5b51436.webp",
+     "a233b050c07f0d54.webp"
+    ]
+   },
+   {
+    "tris": 12,
+    "kb": 3,
+    "tex": [
+     "b6504aa7f53b8080.webp",
+     "95742e5cb488b4ce.webp",
+     "30abd39e5102da69.webp"
+    ]
+   },
+   {
+    "tris": 12,
+    "kb": 3,
+    "tex": [
+     "499d4dbf903bb6d7.webp",
+     "96bdbc2845bbc03d.webp",
+     "8fd57c824d2e0799.webp"
+    ]
+   }
+  ]
+ },
+ "HD-PAV-003_lawn_tile": {
+  "levels": [
+   {
+    "tris": 12,
+    "kb": 3,
+    "tex": [
+     "d4b227d4ef890edf.webp",
+     "6515f2011672f365.webp",
+     "abefb5ada1941d04.webp"
+    ]
+   },
+   {
+    "tris": 12,
+    "kb": 3,
+    "tex": [
+     "85e9820fdaf37af1.webp",
+     "f959248ad9ee58d9.webp",
+     "ee4917cd62a7fe6c.webp"
+    ]
+   },
+   {
+    "tris": 12,
+    "kb": 3,
+    "tex": [
+     "3eca2fe9ff4e3355.webp",
+     "9c2ded47387c4ad9.webp",
+     "388eca35088cd0ea.webp"
+    ]
+   }
+  ]
+ },
+ "HD-PAV-005_wood_deck_tile": {
+  "levels": [
+   {
+    "tris": 12,
+    "kb": 3,
+    "tex": [
+     "ee79e8acdf2af55d.webp",
+     "f0e1f28dd2d590c1.webp",
+     "8b6716f542989438.webp"
+    ]
+   },
+   {
+    "tris": 12,
+    "kb": 3,
+    "tex": [
+     "0d0dd19aafcc0781.webp",
+     "34ce250f74dd767c.webp",
+     "70d59ee5f7486f64.webp"
+    ]
+   },
+   {
+    "tris": 12,
+    "kb": 3,
+    "tex": [
+     "8e9585076566ed0e.webp",
+     "86d226993a28645c.webp",
+     "757323d1ece56f58.webp"
+    ]
+   }
+  ]
+ },
+ "HD-ROC-001_boulder": {
+  "levels": [
+   {
+    "tris": 66122,
+    "kb": 562,
+    "tex": [
+     "5e01ee79b39b22d8.webp",
+     "e5e396a6ce04ae05.webp",
+     "ecd14d6344e7da3f.webp"
+    ]
+   },
+   {
+    "tris": 33060,
+    "kb": 306,
+    "tex": [
+     "bd3b319823cfa111.webp",
+     "12570875a0520f7e.webp",
+     "3c67dc8bf45cf238.webp"
+    ]
+   },
+   {
+    "tris": 11900,
+    "kb": 125,
+    "tex": [
+     "70b1d94f81057151.webp",
+     "def5bef0e3c02a8a.webp",
+     "180283db9f904c72.webp"
+    ]
+   }
+  ]
+ },
+ "HD-SHD-001_shade_sail": {
+  "levels": [
+   {
+    "tris": 1852,
+    "kb": 19,
+    "tex": []
+   },
+   {
+    "tris": 926,
+    "kb": 13,
+    "tex": []
+   },
+   {
+    "tris": 332,
+    "kb": 8,
+    "tex": []
+   }
+  ]
+ },
+ "HD-TRE-001_pine_specimen": {
+  "levels": [
+   {
+    "tris": 16636,
+    "kb": 243,
+    "tex": [
+     "642374c38f672e2c.webp",
+     "fbed1a8ce479cac5.webp",
+     "c577ccead7b37fa9.webp",
+     "5c6aabdfc4199c31.webp"
+    ]
+   },
+   {
+    "tris": 15525,
+    "kb": 235,
+    "tex": [
+     "b4d10b56c0030fec.webp",
+     "c119c62124a9d846.webp",
+     "7706353985f69acc.webp",
+     "795822af2ee5dd0e.webp"
+    ]
+   },
+   {
+    "tris": 9128,
+    "kb": 171,
+    "tex": [
+     "c6fe6441dc87387a.webp",
+     "e31e804dc0319270.webp",
+     "bd6bd3c563a02642.webp",
+     "ed185b8d1339f129.webp"
+    ]
+   }
+  ]
+ },
+ "HD-TRE-002_hackberry_specimen": {
+  "levels": [
+   {
+    "tris": 41736,
+    "kb": 615,
+    "tex": [
+     "00028318f96531b8.webp",
+     "997fa092fb42114b.webp",
+     "7911dc5517c37580.webp",
+     "c5a55c27dbb6db55.webp"
+    ]
+   },
+   {
+    "tris": 38885,
+    "kb": 592,
+    "tex": [
+     "0dff363ab1ef166b.webp",
+     "9c07b34692837445.webp",
+     "2a883b762a7e763f.webp",
+     "0d0bdb6465c8bcc1.webp"
+    ]
+   },
+   {
+    "tris": 22269,
+    "kb": 426,
+    "tex": [
+     "68f24cc8f17f49d9.webp",
+     "ce0d7c4c1dd4c2d0.webp",
+     "d16ba02219ba3f93.webp",
+     "2158a123a834f4aa.webp"
+    ]
+   }
+  ]
+ },
+ "HD-TRE-003_metasequoia": {
+  "levels": [
+   {
+    "tris": 14562,
+    "kb": 212,
+    "tex": [
+     "c83fa407bffab627.webp",
+     "cf562ecc4f1e784d.webp",
+     "6fc915674dcbe5bd.webp",
+     "638d41828b4a4f1f.webp"
+    ]
+   },
+   {
+    "tris": 13435,
+    "kb": 202,
+    "tex": [
+     "2d69dc0b3f18de89.webp",
+     "01c0c1b69c6b8231.webp",
+     "44726f52bb3bec51.webp",
+     "314f09bff3553de6.webp"
+    ]
+   },
+   {
+    "tris": 6926,
+    "kb": 136,
+    "tex": [
+     "97828d7e6b463feb.webp",
+     "b18b03022b5e103f.webp",
+     "1ec11c079ddc8ff1.webp",
+     "3acaa3ba1b194902.webp"
+    ]
+   }
+  ]
+ },
+ "HD-TRE-004_multistem_tree": {
+  "levels": [
+   {
+    "tris": 7630,
+    "kb": 115,
+    "tex": [
+     "d3cd5c1565d7d2f2.webp",
+     "e65aea8bea0b09e9.webp",
+     "d48e45671b3cee0c.webp",
+     "e4f31bcf70f936e7.webp"
+    ]
+   },
+   {
+    "tris": 7131,
+    "kb": 112,
+    "tex": [
+     "e5966889c8480b3d.webp",
+     "ce8736366ddf3f94.webp",
+     "a9021099fcc7786a.webp",
+     "991c0e8966f44cf2.webp"
+    ]
+   },
+   {
+    "tris": 4256,
+    "kb": 84,
+    "tex": [
+     "8e9ca25582e4f59b.webp",
+     "e1234a3e16deca09.webp",
+     "197fd12151209e30.webp",
+     "e9040d8d009e5952.webp"
+    ]
+   }
+  ]
+ },
+ "HD-WAT-001_mirror_pond": {
+  "levels": [
+   {
+    "tris": 8108,
+    "kb": 114,
+    "tex": [
+     "9329ccebc641fb90.webp",
+     "b93dab69bde6e21f.webp",
+     "f170acea002f4f99.webp",
+     "7af09e54589f7a21.webp",
+     "08837b68514f94b1.webp",
+     "661fa0989a2959dd.webp"
+    ]
+   },
+   {
+    "tris": 4066,
+    "kb": 71,
+    "tex": [
+     "b6504aa7f53b8080.webp",
+     "419893675384bda4.webp",
+     "2c5bb5e7bbab7a9f.webp",
+     "dfaad8dace20c57c.webp",
+     "0847f39afdc671c4.webp",
+     "dbe048412a9ecb4a.webp"
+    ]
+   },
+   {
+    "tris": 1478,
+    "kb": 35,
+    "tex": [
+     "499d4dbf903bb6d7.webp",
+     "189dbaf1caf41620.webp",
+     "13f0e30b8bd733f8.webp",
+     "e626938ca56ce479.webp",
+     "dbb305962a9b30c3.webp",
+     "2b1ad10fc87e8e98.webp"
+    ]
+   }
+  ]
+ }
+}

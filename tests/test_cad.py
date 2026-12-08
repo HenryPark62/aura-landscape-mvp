@@ -41,6 +41,26 @@ def test_tree_species_files():
         assert e["bark"] in base and e["card"] in base and len(e["tint"]) == 3 and e["h"] > 1 and e["w"] > 1, key
 
 
+def test_lod_files():
+    """품질 단계(static/models/lod): 단계 3개가 다 있고, 가리키는 버퍼·공유 텍스처 파일이 실제로 있음."""
+    import json
+    d = ROOT / "static" / "models"
+    index = json.loads((d / "lod" / "index.json").read_text(encoding="utf-8"))
+    assert len(index) >= 10
+    for key, e in index.items():
+        assert len(e["levels"]) == 3, key
+        tris = [lv["tris"] for lv in e["levels"]]
+        assert tris[0] >= tris[1] >= tris[2] > 0, key
+        for i in range(3):
+            g = json.loads((d / "lod" / key / f"lod{i}.gltf").read_text(encoding="utf-8"))
+            for b in g.get("buffers", []):
+                if "uri" not in b:   # meshopt 압축의 대체 버퍼는 파일이 없음
+                    continue
+                assert (d / "lod" / key / b["uri"]).exists(), (key, b["uri"])
+            for im in g.get("images", []):
+                assert im["uri"].startswith("../../tex/") and (d / "tex" / im["uri"][10:]).exists(), (key, im["uri"])
+
+
 def test_main_page_is_drawing_flow():
     html = (ROOT / "static" / "index.html").read_text(encoding="utf-8")
     assert "static/field.js" in html and "static/cad.js" in html and "static/law.js" in html

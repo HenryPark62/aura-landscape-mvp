@@ -1,5 +1,10 @@
-// 조경 에셋 GLB (현대건설 조경 에셋 v3 웹용): 불러오기·크기 맞추기·포장 재질
-// 원본(마스터)은 저장소 밖 assets/hdec_v3/models. 여기 파일은 meshopt 형상 압축 + 2K WebP 텍스처 (형상 단순화 없음)
+// 조경 에셋 GLB: 불러오기·크기 맞추기·포장 재질·품질 단계(LOD)
+// 원본(마스터)은 저장소 밖 assets/hdec_v3/models, assets/kr_v1/models
+// 품질 단계 (tools/make_lods.mjs): static/models/lod/<키>/lod0·1·2.gltf + 공유 텍스처 static/models/tex/
+//   lod0 형상 100% + 2K, lod1 50% + 1K, lod2 18% + 512px. 같은 텍스처는 파일 하나를 여러 에셋이 같이 씀
+//   고화질(영상 녹화): 모두 lod0. 보통: 시설은 lod2로 먼저 띄우고 카메라가 가까이 가면 그 시설만 lod1·lod0을 받음 (THREE.LOD)
+//   수목·바닥 재질은 lod1 (인스턴싱이라 거리별로 바꾸지 않음)
+// 단계 파일이 없는 에셋은 예전 단일 GLB(static/models/hdec, static/models/kr)를 씀
 // 불러오는 동안·실패하면 site3d.js의 코드 모형을 그대로 씀
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -23,7 +28,32 @@ const TILE_M = 2;   // 포장 타일 GLB 한 장 = 2m × 2m
 
 let loader = null;
 const pending = new Map();
-const ready = new Map();   // key → { obj, size } (불러온 뒤 바로 꺼내 쓰기)
+const ready = new Map();   // key → { obj, size } (불러온 뒤 바로 꺼내 쓰기). 단계가 있는 에셋은 'key#단계'
+THREE.Cache.enabled = true;   // 같은 텍스처 주소는 한 번만 받음
+
+// ---------- 품질 단계
+const LOD_BASE = new URL('./models/lod/', import.meta.url).href;
+let lodIndex = null, lodIndexP = null, HQ = false;
+export function setQuality(hq) { HQ = !!hq; }
+function loadLodIndex() {
+  lodIndexP = lodIndexP || fetch(`${LOD_BASE}index.json`).then((r) => (r.ok ? r.json() : {})).then((j) => { lodIndex = j; return j; }).catch(() => { lodIndex = {}; return lodIndex; });
+  return lodIndexP;
+}
+const masterOf = (key) => key.startsWith('kr:') ? key.slice(3) : FILES[key] || null;
+const STATIC_LEVEL = new Set(['pine', 'hackberry', 'metasequoia', 'multistem', 'lawn', 'granite', 'woodDeck', 'gravel', 'epdm']);   // 수목(인스턴싱)·바닥 재질
+const hasLods = (key) => !!(lodIndex && lodIndex[masterOf(key)]);
+const firstLevel = (key) => HQ ? 0 : STATIC_LEVEL.has(key) ? 1 : 2;
+function loadLevel(key, lv) {
+  const id = `${key}#${lv}`;
+  if (!pending.has(id)) {
+    loader = loader || new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    pending.set(id, loader.loadAsync(`${LOD_BASE}${masterOf(key)}/lod${lv}.gltf`).then((g) => { const a = prep(g); a.level = lv; ready.set(id, a); return a; })
+      .catch((e) => { console.warn('품질 단계 불러오기 실패', id, e); return null; }));
+  }
+  return pending.get(id);
+}
+// 지금 가진 가장 좋은 단계 (작은 번호)
+function best(key) { for (const lv of [0, 1, 2]) { const a = ready.get(`${key}#${lv}`); if (a) return a; } return null; }
 
 // 바닥 중앙을 원점으로 옮기고 크기를 잼. 메시는 그림자를 켜고 공유 표시(정리할 때 지우지 않게)
 // keepOrigin: 원점(줄기 밑동)을 그대로 두고, 폭은 원점에서 가장 먼 가지까지의 두 배로 잼 (수목 형상)
@@ -54,6 +84,7 @@ export function speciesKey(label) {
 const matOf = (asset, re) => { let m = null; asset.obj.traverse((q) => { if (!m && q.isMesh && re.test(q.material.name || q.name)) m = q.material; }); return m; };
 async function loadTree(key) {
   const sp = (await loadSpecies())[key.slice(5)]; if (!sp) return null;
+  await loadLodIndex();
   const [g, bark, card] = await Promise.all([loader.loadAsync(`${TREE_BASE}${sp.file}.glb`), load(sp.bark), load(sp.card)]);
   if (!bark || !card) return null;
   const leaf = matOf(card, /card/i).clone(); leaf.color.setRGB(sp.tint[0], sp.tint[1], sp.tint[2]); leaf.name = `card_${key.slice(5)}`;
@@ -89,6 +120,8 @@ export function groundMat(key, { tint = 1, repeat = null, scale = 1 } = {}) {
 const KR_BASE = new URL('./models/kr/', import.meta.url).href;
 
 export function load(key) {
+  if (!lodIndex && (key.startsWith('kr:') || FILES[key])) return loadLodIndex().then(() => load(key));   // 단계 목록을 먼저 읽음
+  if (hasLods(key)) return loadLevel(key, firstLevel(key));
   if (key.startsWith('kr:')) {
     if (!pending.has(key)) {
       loader = loader || new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
@@ -117,17 +150,51 @@ export function load(key) {
   return pending.get(key);
 }
 export const preload = (keys) => Promise.all([...new Set(keys)].map(load));
-export const get = (key) => ready.get(key) || null;
+export const get = (key) => (hasLods(key) ? best(key) : ready.get(key)) || null;
 
 // 크기 맞추기. 도면 치수(바닥 w×d, 수목 반지름 r·높이 h)를 넘지 않게
 // fit: 'footprint' 비율 유지, 바닥 안에 들어가게 (긴 변 방향을 맞춰 돌림)
 //      'stretch'   바닥을 w×d로 꽉 채움 (낮고 평평한 것: 수조 등). 높이는 h 또는 원래 높이
 //      'tree'      수관 지름 2r, 높이 h
 // fit 'native': 실제 크기 그대로 (보안등·볼라드처럼 도면 기호 크기가 모형 크기와 다른 것). maxScale: 바닥에 맞출 때 키우는 한도
-export function place(key, { w, d, h, r, fit = 'footprint', shadow = true, maxScale = Infinity }) {
+export function place(key, opts) {
   const a = get(key); if (!a) return null;
+  const g = new THREE.Group();
+  if (!hasLods(key) || HQ || STATIC_LEVEL.has(key)) { g.add(fitted(a, opts)); return g; }
+  // 시설: 거리별 단계. 가진 단계로 먼저 채우고, 가까워지면 더 좋은 단계를 받아 끼움 (updateLods)
+  const lod = new THREE.LOD(), span = Math.max(a.size.x, a.size.y, a.size.z);
+  const near = Math.max(18, span * 3), far = Math.max(45, span * 7);
+  lod.userData = { key, opts, near, far, have: new Set() };
+  for (const lv of [0, 1, 2]) { const al = ready.get(`${key}#${lv}`); if (al) addLevel(lod, al, lv); }
+  g.add(lod); lods.add(lod);
+  return g;
+}
+const lods = new Set();   // 화면에 있는 시설 LOD (다시 그리면 비움)
+const DIST = (lod, lv) => [0, lod.userData.near, lod.userData.far][lv];
+function addLevel(lod, a, lv) {
+  if (lod.userData.have.has(lv)) return;
+  const o = fitted(a, lod.userData.opts); o.userData.lv = lv;
+  lod.addLevel(o, DIST(lod, lv)); lod.userData.have.add(lv);
+  // 가진 단계 중 가장 좋은 것은 거리 0부터 보이게 (나머지는 단계별 거리부터). THREE.LOD는 거리 순으로 정렬돼 있어야 함
+  const bestLv = Math.min(...lod.userData.have);
+  lod.levels.forEach((L) => { L.distance = L.object.userData.lv === bestLv ? 0 : DIST(lod, L.object.userData.lv); });
+  lod.levels.sort((x, y) => x.distance - y.distance);
+}
+export function clearLods() { lods.clear(); }
+// 카메라 위치로 필요한 단계를 정해 받음 (화면 그리기 사이에 가끔 부름)
+const _wp = new THREE.Vector3();
+export function updateLods(camera) {
+  for (const lod of lods) {
+    if (!lod.parent) { lods.delete(lod); continue; }
+    lod.getWorldPosition(_wp); const d = _wp.distanceTo(camera.position), u = lod.userData;
+    const want = d < u.near ? 0 : d < u.far ? 1 : 2;
+    if (u.have.has(want) || pending.has(`${u.key}#${want}`) && !ready.get(`${u.key}#${want}`)) continue;   // 이미 있거나 받는 중
+    const al = ready.get(`${u.key}#${want}`);   // 필요한 단계 하나만 받음 (중간 단계는 건너뜀)
+    if (al) addLevel(lod, al, want); else loadLevel(u.key, want).then((x) => { if (x && lod.parent) addLevel(lod, x, want); });
+  }
+}
+function fitted(a, { w, d, h, r, fit = 'footprint', shadow = true, maxScale = Infinity }) {
   const o = a.obj.clone(true), { x: sx, y: sy, z: sz } = a.size;
-  const g = new THREE.Group(); g.add(o);
   if (fit === 'native') {
     // 그대로
   } else if (fit === 'tree') {
@@ -141,7 +208,7 @@ export function place(key, { w, d, h, r, fit = 'footprint', shadow = true, maxSc
     else { const k = Math.min(w / mx, d / mz, h ? h / sy : Infinity, maxScale); o.scale.setScalar(k); }
   }
   if (!shadow) o.traverse((m) => { if (m.isMesh) m.castShadow = false; });
-  return g;
+  return o;
 }
 
 // 포장 재질: 타일 GLB의 재질을 복제해 반복. ShapeGeometry의 UV는 도면 미터 좌표라 2m마다 한 장

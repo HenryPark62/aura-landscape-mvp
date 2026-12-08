@@ -597,7 +597,7 @@
   });
 
   // 시연: #demo 는 예시 도면을 열고 2단계로
-  if (location.hash === '#set') { history.replaceState(null, '', location.pathname); S.step = 1; openSampleSet(); }
-  else if (location.hash === '#demo') { history.replaceState(null, '', location.pathname); S.step = 1; openSample().then(() => go(2)); }
+  if (location.hash === '#set') { history.replaceState(null, '', location.pathname + location.search); S.step = 1; openSampleSet(); }
+  else if (location.hash === '#demo') { history.replaceState(null, '', location.pathname + location.search); S.step = 1; openSample().then(() => go(2)); }
   else { if (S.files && S.files.length) busy('저장한 도면 여는 중'); boot().then(() => { busy(null); render(); }); }
 })();

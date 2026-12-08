@@ -61,6 +61,7 @@ export function mount(el, opts0) {
   const P = (x, y) => [x - cx, cy - y];
 
   const HQ = highQuality();
+  GLB.setQuality(HQ);
   let disposed = false;
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -645,7 +646,7 @@ export function mount(el, opts0) {
     lastConf = conf; lastSel = sel;
     dynGeoms.forEach((g) => g.dispose());
     dyn.traverse((o) => { if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } if (o.isInstancedMesh) o.dispose(); else if (o.material && o.material.isMeshBasicMaterial) o.material.dispose(); });
-    dyn.clear(); dynGeoms = []; pickables = [];
+    dyn.clear(); dynGeoms = []; pickables = []; GLB.clearLods();
     const batches = new Map();
     heavy = m.objects.length > 300;
     const pb = parent, gb = gl; parent = dyn; gl = dynGeoms;
@@ -807,13 +808,16 @@ export function mount(el, opts0) {
   const onMove = (ev) => { if (ev.pointerType === 'mouse' && !ev.buttons && onHover) onHover(hitAt(ev)); };
   cv.addEventListener('pointerdown', onDown); cv.addEventListener('pointerup', onUp); cv.addEventListener('pointermove', onMove);
 
+  let lodT = 0;
   renderer.setAnimationLoop(() => {
     if (anim) {
       const k = Math.min(1, (performance.now() - anim.t0) / 650), e = 1 - Math.pow(1 - k, 3);
       camera.position.lerpVectors(anim.from.p, anim.to.p, e); controls.target.lerpVectors(anim.from.t, anim.to.t, e);
       if (k >= 1) anim = null;
     }
-    controls.update(); if (composer) composer.render(); else renderer.render(scene, camera);
+    controls.update();
+    const now = performance.now(); if (now - lodT > 400) { lodT = now; GLB.updateLods(camera); }   // 0.4초마다: 가까워진 시설만 더 좋은 단계를 받음
+    if (composer) composer.render(); else renderer.render(scene, camera);
     camera.layers.set(LABEL_LAYER); renderer.autoClear = false; renderer.shadowMap.autoUpdate = false;   // 이름표만 덧그림 (그림자 다시 계산 안 함)
     renderer.render(scene, camera); renderer.autoClear = true; renderer.shadowMap.autoUpdate = true; camera.layers.set(0);
   });
