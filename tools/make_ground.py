@@ -212,6 +212,9 @@ def main(only=None) -> None:
     if want("turf"):   # 운동시설 인조잔디
         c, h = leaves(43, [(88, 150, 60), (100, 164, 70), (76, 136, 54)], tile=0.8, leaf=(0.03, 0.004), density=3.2, soil=(60, 100, 44), strap=True)
         meta["turf"] = save("turf", c, h, 0.8, strength=2, rough=0.8, label="인조잔디 (운동시설)")
+    if want("block_dots"):   # 동 사이 보행로: 짙은 회색 블록 바탕 + 흰·베이지·주황 블록 흩뿌림 (로드뷰 참고)
+        c, h = pavers(4, "running", 0.1, [(96, 98, 100), (84, 86, 88), (108, 108, 108), (228, 226, 220), (214, 190, 160), (206, 140, 96)], [5, 4, 3, 0.5, 0.45, 0.35], tile=1.6, sand=(70, 70, 70))
+        meta["block_dots"] = save("block_dots", c, h, 1.6, strength=4, rough=0.85, label="콘크리트 블록 (짙은 회색 + 흰·베이지·주황 흩뿌림)")
     if want("play_teal"):
         c, h = play_surface(51)
         meta["play_teal"] = save("play_teal", c, h, 6.0, strength=1.0, rough=0.95, label="놀이터 탄성포장 (청록 + 원형 무늬)")

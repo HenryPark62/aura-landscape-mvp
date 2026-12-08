@@ -123,11 +123,14 @@ export const get = (key) => ready.get(key) || null;
 // fit: 'footprint' 비율 유지, 바닥 안에 들어가게 (긴 변 방향을 맞춰 돌림)
 //      'stretch'   바닥을 w×d로 꽉 채움 (낮고 평평한 것: 수조 등). 높이는 h 또는 원래 높이
 //      'tree'      수관 지름 2r, 높이 h
-export function place(key, { w, d, h, r, fit = 'footprint', shadow = true }) {
+// fit 'native': 실제 크기 그대로 (보안등·볼라드처럼 도면 기호 크기가 모형 크기와 다른 것). maxScale: 바닥에 맞출 때 키우는 한도
+export function place(key, { w, d, h, r, fit = 'footprint', shadow = true, maxScale = Infinity }) {
   const a = get(key); if (!a) return null;
   const o = a.obj.clone(true), { x: sx, y: sy, z: sz } = a.size;
   const g = new THREE.Group(); g.add(o);
-  if (fit === 'tree') {
+  if (fit === 'native') {
+    // 그대로
+  } else if (fit === 'tree') {
     const k = (2 * r) / Math.max(sx, sz);
     o.scale.set(k, h / sy, k);
   } else {
@@ -135,7 +138,7 @@ export function place(key, { w, d, h, r, fit = 'footprint', shadow = true }) {
     if (turn) o.rotation.y = Math.PI / 2;
     const mx = turn ? sz : sx, mz = turn ? sx : sz;
     if (fit === 'stretch') { const kx = w / mx, kz = d / mz; o.scale.set(turn ? kz : kx, h ? h / sy : Math.min(kx, kz), turn ? kx : kz); }
-    else { const k = Math.min(w / mx, d / mz, h ? h / sy : Infinity); o.scale.setScalar(k); }
+    else { const k = Math.min(w / mx, d / mz, h ? h / sy : Infinity, maxScale); o.scale.setScalar(k); }
   }
   if (!shadow) o.traverse((m) => { if (m.isMesh) m.castShadow = false; });
   return g;

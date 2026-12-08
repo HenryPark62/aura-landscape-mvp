@@ -143,7 +143,11 @@ export function mount(el, opts0) {
     if (/판석|화강|석재|광장|GRANITE|STONE/i.test(L)) return 'granite';
     if (/인터로킹|콘크리트|회색|CONC/i.test(L)) return 'ground:block_gray';
     if (/점토|벽돌|블록|BRICK|CLAY/i.test(L)) return 'ground:clay';
-    return a.area > 300 ? 'granite' : 'ground:block_beige';
+    if (a.area > 300) return 'granite';
+    // 동 가까이(8m 안)의 보도는 짙은 회색 + 흩뿌림 무늬, 나머지는 베이지 (실제 단지: 동 사이 보행로와 도로변 보도가 다름)
+    const cx0 = a.pts.reduce((t, p) => t + p[0], 0) / a.pts.length, cy0 = a.pts.reduce((t, p) => t + p[1], 0) / a.pts.length;
+    const nearB = model.areas.some((b) => b.cls === 'building' && b.bb && cx0 > b.bb[0] - 8 && cx0 < b.bb[2] + 8 && cy0 > b.bb[1] - 8 && cy0 < b.bb[3] + 8);
+    return nearB ? 'ground:block_dots' : 'ground:block_beige';
   };
   for (const a of model.areas) {
     if (a.cls === 'planting') surfs.push([slab(a.pts, C.planting, 0.02), 'ground:groundcover', 1]);   // 식재지: 맥문동 같은 지피
@@ -386,6 +390,10 @@ export function mount(el, opts0) {
       case 'cafe': return 'kr:KR-FAC-001_cafe_pavilion';
       case 'framebench': return 'kr:KR-FAC-003_frame_bench';
       case 'garden': return 'kr:KR-FAC-004_planter_box';
+      case 'lamp': return 'kr:KR-LGT-001_security_lamp';
+      case 'recycle': return 'kr:KR-FAC-005_recycle_house';
+      case 'vent': return 'kr:KR-FAC-006_vent_box';
+      case 'bollard': return /화강|석재|STONE/i.test(lb) ? 'kr:KR-FAC-008_bollard_stone' : 'kr:KR-FAC-007_bollard_steel';
       case 'pond': return 'mirrorPond';
       case 'rock': return 'boulder';
       default: return null;
@@ -398,8 +406,9 @@ export function mount(el, opts0) {
       return m;
     }
     if (o.r && !o.w) return GLB.place(key, { w: 2 * o.r, d: 2 * o.r, shadow: !heavy });
-    // KR 에셋은 실제 크기로 만든 모형이라 높이로 줄이지 않고 바닥 크기 안에만 맞춤
-    return GLB.place(key, { w: o.w, d: o.d, h: o.type === 'pond' || key.startsWith('kr:') ? 0 : o.h, fit: o.type === 'pond' ? 'stretch' : 'footprint' });
+    if (/^kr:KR-(LGT|FAC-00[78])/.test(key)) return GLB.place(key, { fit: 'native' });   // 보안등·볼라드: 실제 크기
+    // KR 에셋은 실제 크기로 만든 모형이라 높이로 줄이지 않고 바닥 크기 안에만 맞춤 (키우는 것은 15%까지)
+    return GLB.place(key, { w: o.w, d: o.d, h: o.type === 'pond' || key.startsWith('kr:') ? 0 : o.h, fit: o.type === 'pond' ? 'stretch' : 'footprint', maxScale: key.startsWith('kr:') ? 1.15 : Infinity });
   };
 
   function model3d(o, X, Z) {

@@ -42,6 +42,9 @@ MATS = {
     "plant": dict(color=(0.28, 0.48, 0.22), rough=0.8),
     "lamp": dict(color=(0.95, 0.70, 0.40), rough=0.4, emissive=(0.9, 0.55, 0.25)),
     "black": dict(color=(0.05, 0.05, 0.05), rough=0.5),
+    "lamp_pole": dict(color=(0.16, 0.19, 0.26), rough=0.45, metal=0.5),
+    "lamp_led": dict(color=(1.0, 0.97, 0.9), rough=0.3, emissive=(1.0, 0.95, 0.85)),
+    "panel": dict(color=(0.22, 0.22, 0.24), alpha=0.75, rough=0.2, metal=0.3),
 }
 
 
@@ -196,6 +199,63 @@ def planter_box(W=3.0, D=1.2, H=0.5, t=0.012):
     return m
 
 
+# ------------------------------------------------------------ 9. 보안등 (짙은 남색·회색 원형 기둥 + 굽은 목 + 타원형 납작 LED 머리)
+def security_lamp(H=5.0):
+    m = Mesh()
+    cyl(m, "lamp_pole", 0, 0, 0, 0.16, 0.35, 24, r1=0.07)                     # 원뿔형 밑동
+    cyl(m, "lamp_pole", 0, 0, 0.35, 0.065, H - 0.95, 20, r1=0.055)
+    neck = bent([[0, 0, H - 0.6], [0, 0, H - 0.25], [0.35, 0, H - 0.05], [0.55, 0, H - 0.05]], 0.25, 8)
+    tube(m, "lamp_pole", neck, 0.05, 12)
+    head = np.array([[0.4 + 0.55 * np.cos(a) * 0.5, 0.28 * np.sin(a)] for a in np.linspace(0, 2 * np.pi, 28, endpoint=False)]) + [0.25, 0]
+    extrude(m, "lamp_pole", head, H - 0.12, 0.1, bottom=False)
+    extrude(m, "lamp_led", head * [0.92, 0.8] + [0.04, 0], H - 0.125, 0.006, side=False, top=False, bottom=True)
+    return m
+
+
+# ------------------------------------------------------------ 10. 분리수거장 (짙은 회색 금속 박스 + 평지붕 처마 + 반투명 위판 + 아래 루버)
+def recycle_house(W=6.0, D=2.6, H=2.6):
+    m = Mesh(); t = 0.08
+    box(m, "granite", -W / 2 - 0.1, -D / 2 - 0.1, 0, W / 2 + 0.1, D / 2 + 0.1, 0.3)                       # 화강석 기단
+    box(m, "dark_metal", -W / 2 - 0.45, -D / 2 - 0.45, H, W / 2 + 0.45, D / 2 + 0.45, H + 0.18)           # 평지붕 처마
+    for x in np.linspace(-W / 2, W / 2, 5):
+        for y in (-D / 2, D / 2):
+            boxc(m, "dark_metal", x, y, 0.3, 0.1, 0.1, H - 0.3)
+    for y, sgn in ((-D / 2, -1), (D / 2, 1)):                                                             # 긴 면: 위 반투명, 아래 루버
+        box(m, "panel", -W / 2, y - t / 2, 1.35, W / 2, y + t / 2, H - 0.05)
+        for z in np.arange(0.45, 1.3, 0.12):
+            box(m, "dark_metal", -W / 2, y - 0.04 + sgn * 0.02, z, W / 2, y + 0.04 + sgn * 0.02, z + 0.05)
+    for x in (-W / 2, W / 2):                                                                             # 짧은 면
+        box(m, "panel", x - t / 2, -D / 2, 1.35, x + t / 2, D / 2, H - 0.05)
+        box(m, "dark_metal", x - t / 2, -D / 2, 0.3, x + t / 2, D / 2, 1.35)
+    box(m, "dark_metal", -0.6, -D / 2 - 0.06, 0.3, 0.6, -D / 2 - 0.02, 2.1)                              # 출입구 문틀
+    box(m, "black", -0.5, -D / 2 - 0.07, 0.3, 0.5, -D / 2 - 0.05, 2.0)
+    box(m, "white", -1.2, -D / 2 - 0.07, 2.15, 1.2, -D / 2 - 0.05, 2.4)                                   # 이름판 자리 (글자 없음)
+    return m
+
+
+# ------------------------------------------------------------ 11. 지하 급배기 박스 (화강석 박스 + 화강석 상판 + 수평 루버)
+def vent_box(W=2.6, D=1.3, H=1.2):
+    m = Mesh()
+    box(m, "granite", -W / 2, -D / 2, 0, W / 2, D / 2, H - 0.12)
+    box(m, "granite", -W / 2 - 0.08, -D / 2 - 0.08, H - 0.12, W / 2 + 0.08, D / 2 + 0.08, H)
+    for x0, x1 in ((-W / 2 + 0.15, -0.05), (0.05, W / 2 - 0.15)):
+        box(m, "black", x0, -D / 2 - 0.02, 0.15, x1, -D / 2 + 0.01, H - 0.25)
+        for z in np.arange(0.2, H - 0.3, 0.07):
+            box(m, "dark_metal", x0, -D / 2 - 0.05, z, x1, -D / 2 - 0.01, z + 0.025)
+    return m
+
+
+# ------------------------------------------------------------ 12·13. 볼라드 (검정 강관 + 흰 반사띠 / 원형 화강석)
+def bollard_steel():
+    m = Mesh(); cyl(m, "black", 0, 0, 0, 0.06, 0.9, 20); cyl(m, "white", 0, 0, 0.72, 0.062, 0.05, 20, cap=False); cyl(m, "black", 0, 0, 0.9, 0.062, 0.03, 20, r1=0.04)
+    return m
+
+
+def bollard_stone():
+    m = Mesh(); cyl(m, "granite", 0, 0, 0, 0.2, 0.55, 28); cyl(m, "granite", 0, 0, 0.55, 0.2, 0.06, 28, r1=0.16)
+    return m
+
+
 ASSETS = [
     ("KR-WAT-001", "reflecting_pool", "반사 수조 + 낙수벽", "수경시설", reflecting_pool, {"L": 20, "W": 4},
      "중앙 마당 긴 반사 수조. 화강석 2단 테두리, 끝에 화강석 낙수벽과 물막", "수조 길이·폭(사진에서 약 4×20m로 판독), 테두리 단 높이, 낙수벽 높이 1.25m"),
@@ -213,6 +273,16 @@ ASSETS = [
      "흰 강관 사각 프레임 + 목재 평상", "2.2m 정사각, 프레임 높이 2.4m, 평상 높이 0.46m"),
     ("KR-FAC-004", "planter_box", "철판 텃밭 상자", "정원", planter_box, {},
      "짙은 회색 철판 상자 + 흙 + 작은 식물", "3×1.2×0.5m"),
+    ("KR-LGT-001", "security_lamp", "보안등", "조명", security_lamp, {},
+     "짙은 남색·회색 원형 기둥 + 원뿔형 밑동 + 굽은 목 + 타원형 납작 LED 머리", "높이 5m, 머리 크기"),
+    ("KR-FAC-005", "recycle_house", "분리수거장", "편의", recycle_house, {},
+     "짙은 회색 금속 박스, 평지붕 처마, 위 반투명 패널 + 아래 수평 루버, 화강석 기단. 이름판 자리만 (글자 없음)", "6×2.6×2.6m, 패널 높이"),
+    ("KR-FAC-006", "vent_box", "지하 급배기 박스", "구조물", vent_box, {},
+     "화강석 박스 + 화강석 상판 + 앞면 수평 루버 두 칸", "2.6×1.3×1.2m"),
+    ("KR-FAC-007", "bollard_steel", "볼라드 (검정 강관)", "편의", bollard_steel, {},
+     "검정 강관 + 흰 반사띠", "지름 12cm, 높이 0.9m"),
+    ("KR-FAC-008", "bollard_stone", "볼라드 (원형 화강석)", "편의", bollard_stone, {},
+     "원형 화강석 기둥, 위가 살짝 둥긂", "지름 40cm, 높이 0.6m"),
 ]
 
 
