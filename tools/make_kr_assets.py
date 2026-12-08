@@ -18,6 +18,7 @@ from kr_mesh import Mesh, bent, box, boxc, circle, cyl, extrude, rrect, tube, wr
 
 ROOT = Path(__file__).resolve().parent.parent
 # 조경 에셋 v3 파이프라인으로 다시 만든 에셋 (저장소 밖 assets/kr_v1/scripts/kr.py). 여기 코드는 그 블록아웃 단계
+# 2026-12-08: 모든 KR 에셋을 v3 파이프라인(assets/kr_v1, Blender)으로 다시 만듦. 이 스크립트는 처음 블록아웃 기록용 (v3 항목은 건너뜀)
 V3 = {"KR-PLY-001", "KR-WAT-001", "KR-FAC-001", "KR-LGT-001", "KR-FAC-005"}
 OUT = ROOT / "static" / "models" / "kr"
 
@@ -294,13 +295,16 @@ def main() -> None:
     old = {c["key"]: c for c in json.loads((OUT / "catalog.json").read_text(encoding="utf-8"))} if (OUT / "catalog.json").exists() else {}
     for aid, slug, name, cls, fn, kw, desc, inferred in ASSETS:
         key = f"{aid}_{slug}"
-        if aid in V3 and (OUT / f"{key}.glb").exists():   # v3 파이프라인(Blender)으로 다시 만든 것은 덮어쓰지 않음
+        if str(old.get(key, {}).get("stage", "")).startswith("v3"):   # v3 파이프라인(Blender)으로 다시 만든 것은 덮어쓰지 않음 (형상은 static/models/lod)
             cat.append(old[key]); continue
         info = write_glb(OUT / f"{key}.glb", fn(**kw), MATS, key)
         cat.append({"id": aid, "key": key, "name": name, "category": cls, "description": desc, "inferred": inferred,
                     "size_m": info["size_m"], "triangles": info["triangles"], "how_made": "tools/make_kr_assets.py 코드 모델링",
                     "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"})
         print(f"{key:34s} {info['triangles']:6d} tris  {info['size_m']} m  {(OUT / (key + '.glb')).stat().st_size // 1024} KB")
+    done = {c["key"] for c in cat}
+    cat += [c for k, c in old.items() if k not in done]   # 이 스크립트에 없는 v3 에셋(출입·외곽 등)은 그대로 둠
+    cat.sort(key=lambda c: c["id"])
     (OUT / "catalog.json").write_text(json.dumps(cat, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
 

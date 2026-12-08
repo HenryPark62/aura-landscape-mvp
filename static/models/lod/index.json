@@ -577,54 +577,39 @@
  "KR-GTE-001_vehicle_gate": {
   "levels": [
    {
-    "tris": 40184,
-    "kb": 507,
+    "tris": 61980,
+    "kb": 776,
     "tex": [
      "32485a803cc2b001.webp",
      "856c580043b4d86d.webp",
      "696e02fe308bfabb.webp",
      "9329ccebc641fb90.webp",
-     "9705cd7282b27fd5.webp",
-     "b3e5c51ab53b8dbe.webp",
-     "a61e6e6c85f57ee8.webp",
-     "54770d4ff63960f8.webp",
-     "5dde376e0ec19a9f.webp",
-     "370716852d48f145.webp",
-     "db0caee70a05a436.webp"
+     "6b85721a55c18a5a.webp",
+     "b3e5c51ab53b8dbe.webp"
     ]
    },
    {
-    "tris": 20278,
-    "kb": 313,
+    "tris": 31032,
+    "kb": 471,
     "tex": [
      "91f69d3b15186d0d.webp",
      "dd935e49fb589a40.webp",
      "6101cf7351296177.webp",
      "b6504aa7f53b8080.webp",
-     "0640404e3cbf6ad6.webp",
-     "6dced7b8ec1e8e84.webp",
-     "ffb925f26bea3127.webp",
-     "087706db584ee082.webp",
-     "d4cfbdd0b737ce26.webp",
-     "77390886e15b7c8d.webp",
-     "77adbe8b5d49730d.webp"
+     "c6631c26fd832a84.webp",
+     "6dced7b8ec1e8e84.webp"
     ]
    },
    {
-    "tris": 7536,
-    "kb": 152,
+    "tris": 11224,
+    "kb": 217,
     "tex": [
      "1b22c8f75b6047d9.webp",
      "bb88b91fa4861373.webp",
      "7cc7928124be27c9.webp",
      "499d4dbf903bb6d7.webp",
-     "861ed186324b71cb.webp",
-     "017e346b386cec9e.webp",
-     "503ccd4d849a7fac.webp",
-     "7f50459c5eb0040b.webp",
-     "05544eead9ddfd99.webp",
-     "e0120d6993537904.webp",
-     "2d436763b29deda3.webp"
+     "a197a52227202865.webp",
+     "017e346b386cec9e.webp"
     ]
    }
   ]
@@ -737,6 +722,254 @@
      "bb88b91fa4861373.webp",
      "7cc7928124be27c9.webp"
     ]
+   }
+  ]
+ },
+ "KR-FAC-002_flat_shelter": {
+  "levels": [
+   {
+    "tris": 15684,
+    "kb": 203,
+    "tex": [
+     "ee79e8acdf2af55d.webp",
+     "2a95b0ebdec53bbc.webp",
+     "c203e42e8f1405c9.webp",
+     "af42ce5389c003c6.webp",
+     "ac345cea1fecfccf.webp",
+     "a0780a35808961e2.webp",
+     "5dde376e0ec19a9f.webp",
+     "370716852d48f145.webp",
+     "db0caee70a05a436.webp",
+     "b4caec4c4ae500d4.webp"
+    ]
+   },
+   {
+    "tris": 8268,
+    "kb": 131,
+    "tex": [
+     "0d0dd19aafcc0781.webp",
+     "f5ec154eac9aa015.webp",
+     "1e8433ef4a376cc8.webp",
+     "da58c424239fadb4.webp",
+     "56119f2b39f45d17.webp",
+     "9738783be08bfe3f.webp",
+     "d4cfbdd0b737ce26.webp",
+     "77390886e15b7c8d.webp",
+     "77adbe8b5d49730d.webp",
+     "ca769ee242749057.webp"
+    ]
+   },
+   {
+    "tris": 3512,
+    "kb": 76,
+    "tex": [
+     "8e9585076566ed0e.webp",
+     "06a68b40e3a4ef72.webp",
+     "113f8b1f9a161811.webp",
+     "86dabc8af0fe81b7.webp",
+     "9d14dde124a39dcf.webp",
+     "834d2b2bd5de56a5.webp",
+     "05544eead9ddfd99.webp",
+     "e0120d6993537904.webp",
+     "2d436763b29deda3.webp",
+     "96857bf009eb07a2.webp"
+    ]
+   }
+  ]
+ },
+ "KR-FAC-003_frame_bench": {
+  "levels": [
+   {
+    "tris": 4972,
+    "kb": 60,
+    "tex": [
+     "ee79e8acdf2af55d.webp",
+     "2a95b0ebdec53bbc.webp",
+     "c203e42e8f1405c9.webp"
+    ]
+   },
+   {
+    "tris": 2528,
+    "kb": 38,
+    "tex": [
+     "0d0dd19aafcc0781.webp",
+     "f5ec154eac9aa015.webp",
+     "1e8433ef4a376cc8.webp"
+    ]
+   },
+   {
+    "tris": 962,
+    "kb": 22,
+    "tex": [
+     "8e9585076566ed0e.webp",
+     "06a68b40e3a4ef72.webp",
+     "113f8b1f9a161811.webp"
+    ]
+   }
+  ]
+ },
+ "KR-FAC-004_planter_box": {
+  "levels": [
+   {
+    "tris": 8218,
+    "kb": 97,
+    "tex": [
+     "6ef34015304274c6.webp",
+     "43a01a9c569bd799.webp",
+     "243dbdf9fa2c90b8.webp"
+    ]
+   },
+   {
+    "tris": 4108,
+    "kb": 67,
+    "tex": [
+     "ce8a762de9664d35.webp",
+     "73a81b106df336d3.webp",
+     "d363e72e9a34c293.webp"
+    ]
+   },
+   {
+    "tris": 2380,
+    "kb": 51,
+    "tex": [
+     "ff44bc65f1a3b22a.webp",
+     "e21162fdecf62d90.webp",
+     "3abf99269c064c2b.webp"
+    ]
+   }
+  ]
+ },
+ "KR-FAC-006_vent_box": {
+  "levels": [
+   {
+    "tris": 5852,
+    "kb": 81,
+    "tex": [
+     "9329ccebc641fb90.webp",
+     "9705cd7282b27fd5.webp",
+     "b3e5c51ab53b8dbe.webp"
+    ]
+   },
+   {
+    "tris": 3220,
+    "kb": 54,
+    "tex": [
+     "b6504aa7f53b8080.webp",
+     "0640404e3cbf6ad6.webp",
+     "6dced7b8ec1e8e84.webp"
+    ]
+   },
+   {
+    "tris": 1534,
+    "kb": 34,
+    "tex": [
+     "499d4dbf903bb6d7.webp",
+     "861ed186324b71cb.webp",
+     "017e346b386cec9e.webp"
+    ]
+   }
+  ]
+ },
+ "KR-FAC-007_bollard_steel": {
+  "levels": [
+   {
+    "tris": 1342,
+    "kb": 14,
+    "tex": []
+   },
+   {
+    "tris": 826,
+    "kb": 10,
+    "tex": []
+   },
+   {
+    "tris": 374,
+    "kb": 7,
+    "tex": []
+   }
+  ]
+ },
+ "KR-FAC-008_bollard_stone": {
+  "levels": [
+   {
+    "tris": 1342,
+    "kb": 18,
+    "tex": [
+     "32485a803cc2b001.webp",
+     "d88738a03d0ab83a.webp",
+     "696e02fe308bfabb.webp"
+    ]
+   },
+   {
+    "tris": 670,
+    "kb": 11,
+    "tex": [
+     "91f69d3b15186d0d.webp",
+     "a8921166aa7cc91f.webp",
+     "6101cf7351296177.webp"
+    ]
+   },
+   {
+    "tris": 240,
+    "kb": 7,
+    "tex": [
+     "1b22c8f75b6047d9.webp",
+     "f473115c1c09c822.webp",
+     "7cc7928124be27c9.webp"
+    ]
+   }
+  ]
+ },
+ "KR-PLY-002_boat_play": {
+  "levels": [
+   {
+    "tris": 11479,
+    "kb": 123,
+    "tex": [
+     "af42ce5389c003c6.webp",
+     "b4caec4c4ae500d4.webp",
+     "a0780a35808961e2.webp",
+     "8ba7cc604318775f.webp"
+    ]
+   },
+   {
+    "tris": 6292,
+    "kb": 82,
+    "tex": [
+     "da58c424239fadb4.webp",
+     "ca769ee242749057.webp",
+     "9738783be08bfe3f.webp",
+     "b05f20a3480aaf5f.webp"
+    ]
+   },
+   {
+    "tris": 2495,
+    "kb": 47,
+    "tex": [
+     "86dabc8af0fe81b7.webp",
+     "96857bf009eb07a2.webp",
+     "834d2b2bd5de56a5.webp",
+     "1bb781bb95884f9f.webp"
+    ]
+   }
+  ]
+ },
+ "KR-PLY-003_spring_rider": {
+  "levels": [
+   {
+    "tris": 8412,
+    "kb": 73,
+    "tex": []
+   },
+   {
+    "tris": 6234,
+    "kb": 59,
+    "tex": []
+   },
+   {
+    "tris": 2186,
+    "kb": 29,
+    "tex": []
    }
   ]
  }
