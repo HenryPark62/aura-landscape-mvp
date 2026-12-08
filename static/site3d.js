@@ -2,6 +2,18 @@
 // 도면 (x, y) → 장면 (X, Z) = (x - cx, cy - y). 북쪽이 화면 안쪽(-Z)
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { Sky } from 'three/addons/objects/Sky.js';
+import * as GLB from './glb.js';
+
+// 화질: 고화질(HQ)은 그림자 4K·앰비언트 오클루전(GTAO)·멀티샘플. 발표 영상 녹화는 ?hq=1, 끄기는 ?hq=0
+// 기본: 터치 위주 기기(휴대폰·태블릿)는 끄고 PC는 켬
+export function highQuality() {
+  const q = new URLSearchParams(location.search).get('hq');
+  if (q === '1') return true;
+  if (q === '0') return false;
+  return !(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+}
 
 const C = {
   sky: 0xf3f8f1, ground: 0xe9efe5, site: 0xf4f7f0, lawn: 0xd9eccf, planting: 0xc7e4bb, hedge: 0x6fae62,
@@ -11,6 +23,7 @@ const C = {
 };
 const hash = (x, y) => { const s = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return s - Math.floor(s); };
 
+const LABEL_LAYER = 1;
 function label(text, edge = '#4a5a4e') {
   const cw = Math.max(128, 34 * text.length + 32);
   const c = document.createElement('canvas'); c.width = cw; c.height = 64;
@@ -22,6 +35,7 @@ function label(text, edge = '#4a5a4e') {
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
   sp.scale.set(cw / 64 * 0.7, 0.7, 1); sp.renderOrder = 10;
+  sp.layers.set(LABEL_LAYER);   // 이름표는 장면·AO와 따로 맨 위에 그림 (AO가 이름표에 그늘을 그리지 않게)
   return sp;
 }
 
@@ -31,22 +45,56 @@ export function mount(el, opts0) {
   const cx = (ex0 + ex1) / 2, cy = (ey0 + ey1) / 2, SW = ex1 - ex0, SH = ey1 - ey0, R = Math.max(SW, SH);
   const P = (x, y) => [x - cx, cy - y];
 
+  const HQ = highQuality();
+  let disposed = false;
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.NeutralToneMapping; renderer.toneMappingExposure = 0.95;   // 색은 살리고 밝은 곳만 눌러 줌
   el.appendChild(renderer.domElement);
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(C.sky);
-  scene.fog = new THREE.Fog(C.sky, R * 2.2, R * 5);
-  const camera = new THREE.PerspectiveCamera(45, 1, 0.1, R * 8);
-  scene.add(new THREE.HemisphereLight(0xffffff, 0xcfd6cc, 1.5));
-  const sun = new THREE.DirectionalLight(0xffffff, 2.2);
-  sun.position.set(-R * 0.5, R * 0.9, R * 0.35); sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -R * 0.8, right: R * 0.8, top: R * 0.8, bottom: -R * 0.8, near: 1, far: R * 3 });
-  sun.shadow.bias = -0.0004;
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.2, R * 12);   // 먼 면을 너무 멀리 두면 바닥끼리 깊이가 겹쳐 줄무늬가 생김
+  // 하늘: 물리 기반 하늘 + 같은 하늘을 환경광(반사)으로. 안개는 지평선 색
+  const SUN_DIR = new THREE.Vector3(-0.5, 0.9, 0.35).normalize();   // 남서쪽 오후 해 (화면 -X 서, +Z 남)
+  const sky = new Sky(); sky.scale.setScalar(R * 12);   // 하늘은 방향으로만 색을 정하므로 먼 면 안쪽이면 됨
+  Object.assign(sky.material.uniforms.turbidity, { value: 3.5 }); sky.material.uniforms.rayleigh.value = 1.2;
+  sky.material.uniforms.mieCoefficient.value = 0.004; sky.material.uniforms.mieDirectionalG.value = 0.8;
+  sky.material.uniforms.sunPosition.value.copy(SUN_DIR);
+  scene.add(sky);
+  const HORIZON = 0xdfe8ee;
+  scene.fog = new THREE.Fog(HORIZON, R * 1.1, R * 4.5);   // 대지 밖 땅은 지평선 쪽으로 옅어지게
+  sky.material.fog = false;
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+  scene.environment = envRT.texture; scene.environmentIntensity = 0.3;
+  scene.add(new THREE.HemisphereLight(0xdcecff, 0x9aa58e, 0.45));
+  const sun = new THREE.DirectionalLight(0xfff1dc, 3.0);
+  sun.position.copy(SUN_DIR).multiplyScalar(R * 1.2); sun.castShadow = true;
+  sun.shadow.mapSize.set(HQ ? 4096 : 2048, HQ ? 4096 : 2048);
+  Object.assign(sun.shadow.camera, { left: -R * 0.75, right: R * 0.75, top: R * 0.75, bottom: -R * 0.75, near: 1, far: R * 3 });
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.04; sun.shadow.radius = HQ ? 3 : 2;
   scene.add(sun);
+  // 고화질 후처리: 장면 → 앰비언트 오클루전(구석·나무 밑 어둡게) → 톤매핑 출력. 모듈은 HQ일 때만 받음
+  let composer = null, aoPass = null;
+  if (HQ) {
+    Promise.all([
+      import('three/addons/postprocessing/EffectComposer.js'), import('three/addons/postprocessing/RenderPass.js'),
+      import('three/addons/postprocessing/GTAOPass.js'), import('three/addons/postprocessing/OutputPass.js'),
+    ]).then(([{ EffectComposer }, { RenderPass }, { GTAOPass }, { OutputPass }]) => {
+      if (disposed) return;
+      const w = el.clientWidth || 1, h = el.clientHeight || 1;
+      const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: 4 });
+      const c = new EffectComposer(renderer, rt);
+      c.addPass(new RenderPass(scene, camera));
+      aoPass = new GTAOPass(scene, camera, w, h);
+      aoPass.updateGtaoMaterial({ radius: 1.2, distanceExponent: 1.5, thickness: 1.5, scale: 1.0, samples: 16 });
+      aoPass.blendIntensity = 0.85;
+      c.addPass(aoPass); c.addPass(new OutputPass());
+      c.setPixelRatio(renderer.getPixelRatio()); c.setSize(w, h);
+      composer = c; el.__hq = true;
+    }).catch((e) => console.warn('고화질 후처리를 못 켬', e));
+  }
 
   const mats = new Map();
   const mat = (color, extra) => { const k = color + (extra ? JSON.stringify(extra) : ''); if (!mats.has(k)) mats.set(k, new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...(extra || {}) })); return mats.get(k); };
@@ -64,13 +112,14 @@ export function mount(el, opts0) {
   };
 
   // ---------- 고정: 땅, 대지, 포장, 식재지, 건물
-  box(R * 6, 0.1, R * 6, C.ground, 0, -0.06, 0, false);
-  slab(model.boundary, C.site, 0.0);
+  box(R * 24, 0.1, R * 24, 0xc4c8bc, 0, -0.1, 0, false);   // 안개 끝(R*9)보다 넓게: 지평선까지 땅
+  const surfs = [];   // [바닥 메시, 포장 재질 키, 밝기]: 재질 GLB를 불러오면 색 대신 텍스처로 바꿈
+  surfs.push([slab(model.boundary, C.site, 0.0), 'lawn', 1]);   // 대지 바탕: 잔디
   for (const a of model.areas) {
-    if (a.cls === 'planting') slab(a.pts, C.planting, 0.02);
-    else if (a.cls === 'paving') slab(a.pts, /탄성/.test(a.layer) ? C.rubber : C.paving, 0.03);
+    if (a.cls === 'planting') surfs.push([slab(a.pts, C.planting, 0.02), 'lawn', 0.72]);   // 식재지: 그늘진 잔디·지피 (바탕보다 어둡게)
+    else if (a.cls === 'paving') { const rub = /탄성/.test(a.layer); surfs.push([slab(a.pts, rub ? C.rubber : C.paving, 0.03), rub ? 'epdm' : 'granite']); }
   }
-  for (const a of model.areas.filter((q) => q.cls === 'shrubmass')) slab(a.pts, C.hedge, 0.03, 0.9);
+  for (const a of model.areas.filter((q) => q.cls === 'shrubmass')) surfs.push([slab(a.pts, C.hedge, 0.03, 0.9), 'lawn', 0.55]);   // 관목 군식: 잎 질감 (잔디 텍스처를 어둡게)
   const buildings = model.areas.filter((a) => a.cls === 'building');
   // 단지 종류에 따라 건물 모양이 바뀜: 아파트 15층 / 상가 2층(유리 1층, 차양) / 주택 2층(박공지붕, 울타리)
   const KIND = { apt: { floors: 15, fh: 3 }, mall: { floors: 2, fh: 4 }, villa: { floors: 2, fh: 3 } };
@@ -258,6 +307,32 @@ export function mount(el, opts0) {
   const maxFloors = Math.max(KIND.apt.floors, ...buildings.map((a) => a.floors || 0));
   let pickables = [];
 
+  // 조경 에셋 GLB: 종류·수종으로 고름. 없으면(불러오는 중·실패) 아래 코드 모형
+  const treeTop = (o) => o.type === 'conifer' ? (o.h && o.spec ? o.h : 4.4) : (o.h && o.spec ? o.h : 2.4 + (o.r || 1.5) * 1.6);
+  const glbKey = (o) => {
+    const lb = o.label || '';
+    switch (o.type) {
+      case 'tree': return /메타|낙우송/.test(lb) ? 'metasequoia' : treeTop(o) >= 7 ? 'hackberry' : 'multistem';
+      case 'conifer': return /메타|낙우송/.test(lb) ? 'metasequoia' : 'pine';
+      case 'shrub': return /억새|수크령|그라스|그래스|갈대|사초|띠/.test(lb) ? 'grass' : null;
+      case 'shelter': return 'slatPavilion';
+      case 'canopy': return 'shadeSail';
+      case 'play': return 'ribbedPlay';
+      case 'pond': return 'mirrorPond';
+      case 'rock': return 'boulder';
+      default: return null;
+    }
+  };
+  const glbModel = (o, key) => {
+    if (o.cat === 'tree') {   // 수종마다 같은 모양이 반복되지 않게 방향·크기를 좌표 시드로 조금씩 (도면 치수보다 커지지 않게 줄이기만)
+      const k = 0.9 + hash(o.x, o.y) * 0.1, m = GLB.place(key, { r: (o.r || 1.5) * k, h: treeTop(o) * k, fit: 'tree', shadow: !heavy });
+      if (m) m.rotation.y = hash(o.y, o.x) * Math.PI * 2;
+      return m;
+    }
+    if (o.r && !o.w) return GLB.place(key, { w: 2 * o.r, d: 2 * o.r, shadow: !heavy });
+    return GLB.place(key, { w: o.w, d: o.d, h: o.type === 'pond' ? 0 : o.h, fit: o.type === 'pond' ? 'stretch' : 'footprint' });
+  };
+
   function model3d(o, X, Z) {
     const g = new THREE.Group(); g.position.set(X, 0, Z); g.rotation.y = (o.rot || 0) * Math.PI / 180;
     const pb = parent; parent = g;
@@ -290,6 +365,8 @@ export function mount(el, opts0) {
       if (opt.sign) box(Math.min(W * 0.6, 3), 0.45, 0.06, 0x2f6b3d, 0, h - 0.45, D / 2 + 0.05, false);
       if (name) tag(name, h + 1.2);
     };
+    const gk = glbKey(o), gm = gk && GLB.get(gk) ? glbModel(o, gk) : null;
+    if (gm) { g.add(gm); parent = pb; return g; }
     switch (o.type) {
       case 'tree': {   // 도면 규격 H(수고)가 있으면 그 높이
         const r = o.r || 1.5, s = 0.85 + hash(o.x, o.y) * 0.3, top = o.h && o.spec ? o.h : 2.4 + r * 1.6, th = Math.max(1.2, top - r * 1.6 * s);
@@ -471,7 +548,9 @@ export function mount(el, opts0) {
     m.position.set(X, y, Z); m.renderOrder = 5; dyn.add(m); return m;
   }
 
+  let lastConf = conflicts, lastSel = selected;
   function draw(m, conf, sel) {
+    lastConf = conf; lastSel = sel;
     dynGeoms.forEach((g) => g.dispose());
     dyn.traverse((o) => { if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } if (o.material && o.material.isMeshBasicMaterial) o.material.dispose(); });
     dyn.clear(); dynGeoms = []; pickables = [];
@@ -566,13 +645,14 @@ export function mount(el, opts0) {
   function resize() {
     const w = el.clientWidth || 1, h = el.clientHeight || 1;
     renderer.setSize(w, h, false); renderer.domElement.style.width = '100%'; renderer.domElement.style.height = '100%';
+    if (composer) composer.setSize(w, h);
     camera.aspect = w / h; camera.updateProjectionMatrix();
   }
   resize(); setView('oblique', null, true);
   const ro = new ResizeObserver(() => resize()); ro.observe(el);
 
   // ---------- 누르기: 객체 고르기 / 땅 좌표
-  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  const ray = new THREE.Raycaster(); ray.layers.enable(LABEL_LAYER); const ndc = new THREE.Vector2(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   function hitAt(ev) {
     const b = renderer.domElement.getBoundingClientRect();
     ndc.set(((ev.clientX - b.left) / b.width) * 2 - 1, -((ev.clientY - b.top) / b.height) * 2 + 1);
@@ -596,14 +676,32 @@ export function mount(el, opts0) {
       camera.position.lerpVectors(anim.from.p, anim.to.p, e); controls.target.lerpVectors(anim.from.t, anim.to.t, e);
       if (k >= 1) anim = null;
     }
-    controls.update(); renderer.render(scene, camera);
+    controls.update(); if (composer) composer.render(); else renderer.render(scene, camera);
+    camera.layers.set(LABEL_LAYER); renderer.autoClear = false; renderer.shadowMap.autoUpdate = false;   // 이름표만 덧그림 (그림자 다시 계산 안 함)
+    renderer.render(scene, camera); renderer.autoClear = true; renderer.shadowMap.autoUpdate = true; camera.layers.set(0);
   });
 
   // 자동 캡처·테스트용: 도면 좌표 → 캔버스 비율
   el.__toScreen = (x, y, h = 0) => { const [X, Z] = P(x, y); const v = new THREE.Vector3(X, h, Z).project(camera); return { fx: (v.x + 1) / 2, fy: (1 - v.y) / 2 }; };
 
+  // ---------- 조경 에셋 GLB: 필요한 것만 불러오고, 다 오면 다시 그림
+  const surfMats = new Map();
+  function applySurfaces() {
+    for (const [mesh, key, tint = 1] of surfs) {
+      const k = `${key}|${tint}`;
+      if (!surfMats.has(k)) { const sm = GLB.surface(key); if (!sm) continue; sm.color.multiplyScalar(tint); surfMats.set(k, sm); }
+      mesh.material = surfMats.get(k);
+    }
+  }
+  function ensure(m) {
+    const keys = [...surfs.map((q) => q[1]), ...m.objects.filter((o) => !o.deleted).map(glbKey).filter(Boolean)];
+    if (keys.every((k) => GLB.get(k))) { applySurfaces(); return; }
+    GLB.preload(keys).then(() => { if (disposed) return; applySurfaces(); draw(curModel, lastConf, lastSel); el.__glbReady = true; });
+  }
+  ensure(model);
+
   return {
-    update(m, opts = {}) { curModel = m; draw(m, opts.conflicts || [], opts.selected || null); },
+    update(m, opts = {}) { curModel = m; draw(m, opts.conflicts || [], opts.selected || null); ensure(m); },
     setView, focus, setGhost,
     setKind(k) { if (!KIND[k] || k === kind) return; kind = k; buildContext(); ctx.scale.y = last === 'top' && kind === 'apt' ? 0.08 : 1; if (last === 'floor') setView('floor', lastArg); },
     view: () => last,
@@ -612,8 +710,12 @@ export function mount(el, opts0) {
       cv.removeEventListener('pointerdown', onDown); cv.removeEventListener('pointerup', onUp); cv.removeEventListener('pointermove', onMove);
       renderer.setAnimationLoop(null); ro.disconnect(); controls.dispose();
       dynGeoms.forEach((g) => g.dispose()); geoms.forEach((g) => g.dispose()); ctxGeoms.forEach((g) => g.dispose()); ctxMats.forEach((m) => m.dispose());
-      scene.traverse((o) => { if (o.material && o.material.map) o.material.map.dispose(); });
-      mats.forEach((mm) => mm.dispose()); renderer.dispose(); renderer.domElement.remove();
+      disposed = true;
+      scene.traverse((o) => { if (o.material && o.material.map && !o.userData.glb) o.material.map.dispose(); });   // GLB 원본 텍스처는 다음 화면에서도 씀
+      surfMats.forEach((sm) => { for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) if (sm[k]) sm[k].dispose(); sm.dispose(); });
+      mats.forEach((mm) => mm.dispose()); envRT.dispose(); pmrem.dispose(); sky.geometry.dispose(); sky.material.dispose();
+      if (composer) { composer.renderTarget1.dispose(); composer.renderTarget2.dispose(); aoPass.dispose(); }
+      renderer.dispose(); renderer.domElement.remove();
     },
   };
 }
