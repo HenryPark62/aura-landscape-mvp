@@ -131,6 +131,7 @@ t('겹침: 현장 앵커가 도면 객체와 겹치면 그대로 두고 충돌�
   assert.equal(z3.props.filter((p) => p.rule === 'anchor' && p.type === 'guard').length, 2);
   const c = z3.conflicts.filter((q) => q.cause === 'anchor');
   assert.equal(c.length, 1); assert.equal(c[0].a, 'T9'); assert.equal(c[0].sev, '충돌');
+  assert.deepEqual(z.fire, { placed: 1, covered: 1, buildings: 1, shared: 0, drawn: 0 });   // 소방구역 배치 결과 요약
 });
 t('겹침: 사용자가 옮기거나 더한 객체가 규칙 시설과 겹치면 허용하되 충돌', () => {
   const fz = z.props.find((p) => p.type === 'firezone');
@@ -153,7 +154,7 @@ t('현장 보행 동선(walks): 걸리는 주차면·도면 수목은 치우고 
   assert.deepEqual(z5.cleared.filter((c) => c.kind === 'object').map((c) => c.id), ['T5']);
   assert.equal(at(z5, 45, 2), Z.K.HARD);                                     // 녹지였던 동선 칸은 포장
   assert.equal(z5.conflicts.filter((c) => c.kind === '동선 확보').length, 3);
-  assert.ok(z5.conflicts.every((c) => c.kind !== '동선 확보' || c.sev === '주의'));
+  assert.ok(z5.conflicts.every((c) => c.kind !== '동선 확보' || c.sev === '기록'));
 });
 t('도로도 시설: 자동 차도(주차 통로)는 도면 수목·시설을 지나가지 않음', () => {
   const tr = { id: 'T6', type: 'tree', cat: 'tree', label: '느티나무', x: 45, y: 12, r: 2 };
@@ -183,7 +184,7 @@ t('현관 계단: 현관 앞 땅이 낮으면 단·계단·난간, 자리는 규
     const last = st.steps[st.steps.length - 1]; assert.ok(last.top > last.ground && last.top - last.ground < 2 * Z.STEP.rise, `${last.top} ${last.ground}`);   // 마지막 단이 땅 가까이
     for (let k = 1; k < st.steps.length; k++) assert.ok(Math.abs(st.steps[k - 1].top - st.steps[k].top - Z.STEP.rise) < 1e-9);
   }
-  assert.ok(z8.cleared.some((c) => c.id === 'T8') && z8.conflicts.some((c) => c.kind === '계단 확보' && c.a === 'T8' && c.sev === '주의'));   // 계단 자리 수목은 치움
+  assert.ok(z8.cleared.some((c) => c.id === 'T8') && z8.conflicts.some((c) => c.kind === '계단 확보' && c.a === 'T8' && c.sev === '기록'));   // 계단 자리 수목은 치움
   const s9 = site({ objects: [{ id: 'F8', type: 'recycle', cat: 'facility', label: '분리수거장', x: 40, y: 40.5, w: 3, d: 2, rot: 0 }] });
   assert.ok(Z.build(s9, { height: h }).conflicts.some((c) => c.kind === '현관 계단·도면 겹침' && c.a === 'F8' && c.sev === '충돌'));   // 시설은 그대로 두고 충돌
   for (const p of z8.props) { const A = Z.footprint(p); if (A && p.type !== 'stairs') for (const st of z8.stairs) assert.ok(!Z.overlaps(A, st.poly), `${p.type}가 계단 위`); }

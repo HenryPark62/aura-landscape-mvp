@@ -835,12 +835,13 @@ export function build(model, opts = {}) {
   if (planted && nbig) checks.push({ id: 'fire-zone', label: LAW.fireZone.label, ok: haveFire ? fz >= nbig : fireCovered >= nbig, value: `동 ${nbig}곳 / 전용구역 ${fz}곳${haveFire ? '' : ` (규칙 배치${fireShared ? `, ${fireShared}개 동은 이웃 동과 공유` : ''})`}`, basis: LAW.fireZone.basis });
 
   // 동선 확보로 치운 것: 허용(현장 동선이 우선)하되 검토 목록에 남김
-  for (const c of cleared) conflicts.push({ sev: '주의', kind: c.why ? '계단 확보' : '동선 확보', a: c.id, b: null, msg: `${c.id ? `${c.id} ` : ''}${c.label}: ${c.why || `현장 ${c.walk} 확보로 치움`}`, x: c.x, y: c.y, r: 1, cause: 'anchor' });
+  for (const c of cleared) conflicts.push({ sev: '기록', kind: c.why ? '계단 확보' : '동선 확보', a: c.id, b: null, msg: `${c.id ? `${c.id} ` : ''}${c.label}: ${c.why || `현장 ${c.walk} 확보로 치움`}`, x: c.x, y: c.y, r: 1, cause: 'anchor' });   // 기록: 자동 처리 결과 (사람이 확인할 '주의'와 구분)
 
   const area = {}; for (let id = 0; id < N; id++) if (cls[id]) area[cls[id]] = (area[cls[id]] || 0) + cell * cell;
   const line = (cells) => cells.filter((_, q) => q % 4 === 0 || q === cells.length - 1).map((u) => [cx(u % nx), cy((u - (u % nx)) / nx)]);
   return {
     grid: { x0, y0, nx, ny, cell }, cls, planted, stalls, entrances, issues, props, checks, foot, conflicts, cleared, stairs, blankGreen,
+    fire: { placed: props.filter((q) => q.type === 'firezone').length, covered: fireCovered, buildings: bigs.length, shared: fireShared, drawn: haveFire },   // 소방구역 배치 결과 (법령 표가 씀)
     edge: { src: edgeSrc, runs: edgeRuns.map((r) => ({ kind: r.kind, len: Math.round(r.len * 10) / 10, road: r.road })),
       sides: Object.values(rim.reduce((o, r) => { const s = (o[r.k] ||= { k: r.k, a: r.p0.map((v) => Math.round(v)), len: 0, roads: {} }); s.len += Math.hypot(r.p1[0] - r.p0[0], r.p1[1] - r.p0[1]); if (r.face) s.roads[r.face.road] = Math.min(s.roads[r.face.road] ?? Infinity, Math.round(r.face.gap * 10) / 10); return o; }, {})).map((s) => ({ ...s, len: Math.round(s.len) })) },   // 경계 변마다 닿은 도로와 틈(m)   // 경계 처리: 자료 출처(anchor·drawing·map·boundary)와 구간
     routes: routes.map(line),   // 차도 중심선 (도면 좌표 m)

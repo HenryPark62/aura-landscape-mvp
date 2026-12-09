@@ -1840,6 +1840,7 @@ export function mount(el, opts0) {
     zoneConflicts: (m) => zones.conflicts.concat(Zones.clash(zones, (m || curModel).objects)),
     zoneHits: (o) => Zones.clash(zones, [{ ...o, origin: 'field' }]),
     cleared: () => clearedIds,
+    fire: () => zones.fire || null,   // 규칙 소방구역 배치 결과 (법령 표 판정에 씀)
     setView, focus, setGhost,
     setAnalysis(data, mode, door) {
       // 창틀·발코니가 분석면 앞을 덮지 않게 일조 모드에서는 층별 분석 외피와 기존 동 이름표를 그린다.
