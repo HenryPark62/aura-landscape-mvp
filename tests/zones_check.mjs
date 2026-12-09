@@ -327,6 +327,17 @@ t('가로수는 경계 바깥에 정한 간격으로, 문주 앞 5m는 비움', 
     assert.ok(fc.some((q) => q.x < 0) && fc.some((q) => q.y > 60) && fc.some((q) => q.x > 100)); assert.ok(!fc.some((q) => q.y < 0 && q.y1 < 0));
     assert.deepEqual(zm.edge.runs.filter((r) => r.kind === 'barrier').map((r) => r.road), [rn.roads.find((r) => r.spec.fwd + r.spec.bwd === 4 && r.centerline.some((p) => p[0] > 50)).id]);
   });
+  t('단지 내 상가가 큰길 경계 가까이 있으면 그 앞은 방음벽 없이 엶 (행인 출입), 나머지 경계는 그대로 방음벽', () => {
+    const shop = { cls: 'building', pts: rect(55, 6, 85, 16), floors: 2 }, s1 = site({ areas: [...site().areas, shop], texts: [{ s: '상가', x: 70, y: 11, h: 1.4 }] });
+    assert.equal(Z.annexKind(s1, shop), 'shop'); assert.equal(Z.annexKind(s1, s1.areas[0]), null);
+    assert.deepEqual(Z.shopFronts(s1).map((q) => q.map((v) => Math.round(v * 10) / 10)), [[70, 0, 16]]);
+    const zs = Z.build(s1, { roadNet: rn }), br = zs.props.filter((q) => q.type === 'barrier');
+    assert.ok(br.length >= 4, `방음벽이 다 없어짐: ${br.length}`);
+    for (const q of br) { const half = 5 * q.scale; assert.ok(q.x + half <= 54 + 1e-6 || q.x - half >= 86 - 1e-6, `상가 앞을 막음: ${q.x}`); }
+    assert.ok(!zs.props.some((q) => q.type === 'fence' && q.y < 0.5 && q.y1 < 0.5 && Math.min(q.x, q.x1) < 86 && Math.max(q.x, q.x1) > 54), '상가 앞 울타리');
+    const far = { cls: 'building', pts: rect(10, 40, 25, 48) }, s2 = site({ areas: [...site().areas, far], texts: [{ s: '상가', x: 17, y: 44 }] });
+    assert.equal(Z.shopFronts(s2).length, 1); assert.equal(Z.shopFronts(site({ areas: [...site().areas, { cls: 'building', pts: rect(40, 20, 60, 30) }], texts: [{ s: '상가', x: 50, y: 25 }] })).length, 0);   // 경계에서 15m 넘게 떨어진 상가는 그대로
+  });
   t('지도 도로: 출입구는 국지도로 쪽·교차로에서 25m 넘게, 경계 안쪽 4m에 차량 문주 (정면이 도로 쪽)', () => {
     const e = zm.entrances[0]; assert.equal(e.how, 'map'); assert.equal(e.edge.road, westId);
     assert.ok(Math.hypot(e.edge.at[0] + 9, e.edge.at[1] + 14) > Z.LAW.gateRoad.v);
