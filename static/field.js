@@ -113,12 +113,13 @@
     if (!MODEL) {
       $app.innerHTML = `<section class="f-hero">
         <div class="f-hero-text">
+          <p class="f-kicker">공동주택 조경 설계·개선 의사결정 지원</p>
           <h1>조경 도면을 올리면<br>3D로 세워 보고, 고친 내용은 도면으로 돌아감</h1>
           <ol class="f-flow"><li><b>1</b>DWG·DXF 도면 올리기</li><li><b>2</b>3D에서 보고 고치기</li><li><b>3</b>수정 도면·준공도면 받기</li></ol>
           <div class="f-drop" id="drop">
             <input type="file" id="file" accept=".dxf,.dwg,.json,.zip,.shp,.dbf,.shx,.prj,.cpg" multiple hidden>
             <p><b>DWG·DXF 파일을 여기에 끌어 놓기</b><br><span class="muted small">배경도와 식재·시설 도면을 한 번에 여러 장 · 외부참조로 묶인 도면은 같은 자리에 합침 · 수치지도(zip·SHP·DXF)를 함께 올리면 땅 높이까지</span></p>
-            <div class="f-drop-btns"><button class="btn primary" data-act="pick">파일 고르기</button><button class="btn" data-act="sampleset">예시 단지 묶음 3장</button><button class="btn" data-act="sample">예시 광장 1장</button></div>
+            <div class="f-drop-btns"><button class="btn primary f-pick" data-act="pick">파일 고르기</button><button class="btn" data-act="sampleset">예시 단지 묶음 3장</button><button class="btn" data-act="sample">예시 광장 1장</button></div>
           </div>
           ${msg ? `<p class="f-msg warn">${esc(msg)}</p>` : ''}
           <p class="small muted f-privacy">도면은 이 기기 브라우저 안에서만 읽음. 서버로 보내지 않음</p>
@@ -149,14 +150,14 @@
         <div class="f-recog">
           <dl class="f-facts">
             <div><dt>대지</dt><dd>${CK.site_m2}㎡</dd></div>
-            <div><dt>현장 앵커</dt><dd>${ANCHORS ? `시설 ${(ANCHORS.objects || []).length}·통로 ${(ANCHORS.passages || []).length}·옹벽 ${(ANCHORS.retaining || []).length}${ANCHORS.terrain ? '·지형 격자' : ''}` : '없음 (도면 더하기로 .json)'}</dd></div>
-            <div><dt>지형</dt><dd>${ANCHORS && ANCHORS.terrain ? esc(((ANCHORS._mapReport && ANCHORS._mapReport.text) || '지형 격자 (앵커)').split(' · ')[0].replace(/^지형: /, '')) : '평지 <small>수치지도를 도면 더하기로</small>'}</dd></div>
             <div><dt>식재지</dt><dd>${CK.planting_m2}㎡</dd></div>
             <div><dt>교목</dt><dd>${CK.trees}주 <small>상록 ${CK.evergreen}</small></dd></div>
             <div><dt>관목</dt><dd>${CK.shrubs}주 <small>관목군 ${CK.shrubmass_m2}㎡</small></dd></div>
             <div><dt>시설물</dt><dd>${n((o) => o.cat === 'facility')}개</dd></div>
             <div><dt>매설물</dt><dd>${n((o) => o.cat === 'obstacle')}곳</dd></div>
           </dl>
+          <p class="small muted f-anchor">현장 앵커 ${ANCHORS ? `시설 ${(ANCHORS.objects || []).length} · 통로 ${(ANCHORS.passages || []).length} · 옹벽 ${(ANCHORS.retaining || []).length}${ANCHORS.terrain ? ' · 지형 격자' : ''}` : '없음 · 출입구·문주 위치 파일(.json)은 도면 더하기로 추가'}</p>
+          <p class="small muted f-anchor">지형 ${ANCHORS && ANCHORS.terrain ? esc(((ANCHORS._mapReport && ANCHORS._mapReport.text) || '지형 격자 (앵커)').split(' · ')[0].replace(/^지형: /, '')) : '평지 · 수치지도(zip·SHP·DXF)를 도면 더하기로 올리면 땅 높이 반영'}</p>
           ${docs.length > 1 ? `<ul class="f-files">${docs.map((d) => `<li><b>${esc(d.name)}</b><span class="small muted">${[d.xf && '배경도 · 외부참조로 합침', d.n && `객체 ${d.n}`, d.a && `구역 ${d.a}`].filter(Boolean).join(' · ') || '표기만 (3D 객체 없음)'}</span></li>`).join('')}</ul>` : ''}
           ${(MODEL.missingXrefs || []).length ? `<p class="f-msg small">외부참조 ${MODEL.missingXrefs.map(esc).join(', ')} 파일 없음 · 함께 올리면 반영됨 (도곽·열쇠도면이면 없어도 됨)</p>` : ''}
           <p class="small muted">단위 ${MODEL.units} · 레이어 ${MODEL.layers.length}개 · ${DOC.enc === 'euc-kr' ? '한글 cp949' : 'UTF-8'}${MODEL.speciesBlocks ? ` · 수종 표기 연결 ${MODEL.speciesBlocks}종` : ''}</p>
@@ -355,13 +356,16 @@
       return `<button data-prof="${key}" data-v="${k}" aria-pressed="${on}">${t}</button>`;
     }).join('')}</div>`;
     const adv = advice();
-    return `<div class="f-group"><h3>${PR.age.label} <small>입주민 특성</small></h3>${seg('age', PR.age.opts, true)}</div>
+    const picked = ['age', 'floor', 'region'].filter((k) => P[k]).length + (P.near || []).length + (P.life || []).length;
+    const tagCls = (t) => (t === '기준' ? 'law' : PR.age.opts.some(([, l]) => l === t) || t === '고령자' ? 'age' : '');
+    return `<div class="f-optbar"><span class="small muted">${picked ? `옵션 ${picked}개 선택` : '입주민 특성을 고르면 이 도면에 맞춘 추천이 바뀜'}</span><button class="f-jump" data-jump="f-recs">추천 ${adv.length}건 ↓</button></div>
+      <div class="f-group"><h3>${PR.age.label} <small>입주민 특성</small></h3>${seg('age', PR.age.opts, true)}</div>
       <div class="f-group"><h3>${floorSet().label}</h3>${seg('floor', floorSet().opts, true)}</div>
       <div class="f-group"><h3>${PR.region.label}</h3>${seg('region', PR.region.opts, true)}</div>
       <div class="f-group"><h3>${PR.near.label} <small>여러 개</small></h3>${seg('near', PR.near.opts)}</div>
       <div class="f-group"><h3>${PR.life.label} <small>여러 개</small></h3>${seg('life', PR.life.opts)}</div>
-      <div class="f-group"><h3>추천 ${adv.length}건</h3>
-        ${adv.length ? `<ul class="f-advice">${adv.map((a, i) => `<li><span class="tag">${esc(a.tag)}</span><b>${esc(a.title)}</b><p class="small muted">${esc(a.why)}</p>
+      <div class="f-group" id="f-recs"><h3>추천 ${adv.length}건</h3>
+        ${adv.length ? `<ul class="f-advice">${adv.map((a, i) => `<li class="${tagCls(a.tag)}"><span class="tag">${esc(a.tag)}</span><b>${esc(a.title)}</b><p class="small muted">${esc(a.why)}</p>
           <div class="f-adv-btns">${a.act ? `<button class="btn sm primary" data-adv="${i}">도면에 반영 (${a.act.spots.length}곳)</button>` : ''}${a.view ? `<button class="btn sm" data-advview="${a.view}">${a.view}층 시점</button>` : ''}${a.act && !a.act.spots.length ? '<span class="small muted">빈 자리 없음</span>' : ''}</div></li>`).join('')}</ul>`
         : '<p class="small muted">위 옵션을 고르면 이 도면에 맞춘 추천이 나옴</p>'}
       </div>`;
@@ -424,7 +428,9 @@
     const byCause = (k) => CONF.filter((c) => c.cause === k);
     const list = (arr) => arr.length ? `<ul class="f-conf">${arr.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}"><button class="link" data-selid="${esc(c.a)}">${esc(c.a)}</button> <span class="tag">${esc(c.kind)}</span> ${esc(c.msg.replace(/^[^:]*: /, ''))}</li>`).join('')}</ul>` : '<p class="small muted">없음</p>';
     const design = byCause('design');   // 원 설계 충돌은 많을 수 있어 접어 둠
-    return `<div class="f-group"><h3>현장 변경으로 생긴 충돌 ${byCause('field').length}</h3>${list(byCause('field'))}</div>
+    const hard = CONF.filter((c) => c.sev === '충돌').length;
+    return `${hard ? `<div class="f-resolve"><p><b>충돌 ${hard}건</b> <span class="small muted">나무·시설을 가장 가까운(10m 안) 충돌 없는 자리로 옮기고 변경 기록(검토중)으로 남김</span></p><button class="btn primary" data-act="resolveall">충돌 한 번에 정리</button></div>` : ''}
+      <div class="f-group"><h3>현장 변경으로 생긴 충돌 ${byCause('field').length}</h3>${list(byCause('field'))}</div>
       ${procBox()}
       <div class="f-group"><h3>법령 기준 <small>미달 ${LAW.counts.bad} · 확인 ${LAW.counts.check}</small></h3>${siteForm()}${lawDiff()}${checksTable(true)}</div>
       <div class="f-group">${design.length > 12 ? `<details class="f-fold"><summary><h3>원 설계에 있던 충돌 ${design.length}</h3></summary>${list(design)}</details>` : `<h3>원 설계에 있던 충돌 ${design.length}</h3>${list(design)}`}</div>`;
@@ -491,6 +497,26 @@
       if (add) { add.x = r1(x); add.y = r1(y); }   // 현장에서 추가한 것은 추가 위치를 고침
       else pushChange({ op: 'move', id, x: r1(x), y: r1(y), reason: '' });
     }
+  }
+  // 충돌 한 번에 정리: 충돌마다 움직일 객체(나무·시설)를 5m 안 가장 가까운 충돌 없는 자리로 옮기고 변경 기록(R번호, 검토중)으로 남김
+  function resolveAll() {
+    const tried = new Set(), moved = [];
+    for (let round = 0; round < 3; round++) {
+      const todo = CONF.filter((c) => c.sev === '충돌' && !tried.has(c.a));
+      if (!todo.length) break;
+      for (const c of todo) {
+        if (tried.has(c.a)) continue; tried.add(c.a);
+        const o = CUR.objects.find((q) => q.id === c.a && !q.deleted);
+        if (!o || o.cat === 'obstacle') continue;
+        if (!CONF.some((k) => k.sev === '충돌' && (k.a === o.id || k.b === o.id))) continue;   // 앞에서 옮긴 것으로 이미 풀림
+        const nc = C.nearestClear(CUR, o.id, GUIDE) || C.nearestClear(CUR, o.id, GUIDE, 10); if (!nc) continue;
+        moveTo(o.id, nc.x, nc.y);
+        const ch = S.changes.filter((q) => q.id === o.id).pop(); if (ch && !ch.reason) ch.reason = `충돌 정리: ${c.kind}`;
+        moved.push(o.id); recompute();
+      }
+    }
+    const left = CONF.filter((c) => c.sev === '충돌').length;
+    return { moved, left };
   }
   function removeSel() {
     const o = CUR.objects.find((q) => q.id === S.sel); if (!o) return;
@@ -687,12 +713,14 @@
     if (lawRow) { S.lawOpen = S.lawOpen === lawRow.dataset.law ? null : lawRow.dataset.law; renderSide(); return; }
     const el = e.target.closest('button,[data-go]'); if (!el || el.disabled) return;
     const d = el.dataset;
+    if (d.jump) { const t = document.getElementById(d.jump); if (t) { const pane = t.closest('.f-pane'); if (pane && pane.scrollHeight > pane.clientHeight + 4) pane.scrollTo({ top: t.offsetTop - pane.offsetTop - 8, behavior: 'smooth' }); else t.scrollIntoView({ behavior: 'smooth', block: 'start' }); } return; }
     if (d.go) { e.preventDefault(); go(+d.go); return; }
     if (d.role) { S.role = d.role; render(); return; }
     if (d.act === 'pick') { document.getElementById('file').click(); return; }
     if (d.act === 'addfile') { const f = document.getElementById('file'); f.onchange = () => f.files.length && readFiles(f.files, true); f.click(); return; }
     if (d.act === 'sample') { await openSample(); return; }
     if (d.act === 'sampleset') { await openSampleSet(); return; }
+    if (d.act === 'resolveall') { const r = resolveAll(); save(); refresh(); flash(r.moved.length ? `${r.moved.length}개 옮김 · 남은 충돌 ${r.left}건${r.left ? ' (10m 안에 빈 자리 없음 · 직접 옮기거나 빼기)' : ''}` : '옮길 자리를 찾지 못함 · 직접 옮기거나 빼기'); return; }
     if (d.act === 'reopen') { MODEL = null; DOC = null; DOCS = []; FILES = []; S.text = null; S.files = null; S.name = null; S.changes = []; S.sel = null; msg = null; IDB.put('files', []).catch(() => {}); render(); return; }
     if (d.act === 'print') { window.print(); return; }
     if (d.act === 'present') { S.present = !S.present; if (viewer) viewer.setPresent(S.present); renderViews(); save(); return; }
