@@ -80,10 +80,18 @@
     PROC = L.procedure(MODEL, S.changes, C.TYPES);
     ADV = null;   // 옵션 탭을 열 때 계산
   }
-  const CAUSE = { field: '현장 변경', design: '원 설계', anchor: '현장 앵커·규칙 배치' };
+  const CAUSE = { field: '현장 변경', design: '원 설계', anchor: '도면·현장 차이' };
+  // 화면에서 뺄 것: 자동 처리 기록·크기 추정 시설·도면 오차 범위 경계 걸침·현장 자료끼리(개발용). 보고서(md)에는 그대로 남김
+  const HIDDEN = (c) => c.sev === '기록' || c.guess || c.tol || c.dev;
+  const SHOWN = () => CONF.filter((c) => !HIDDEN(c));
+  // 고칠 것: 현장 변경·도면 현장 차이만 (원 설계 도면에서 나온 것은 '원 설계 참고'로 따로, 상단 숫자에 넣지 않음)
+  const ACTION = () => SHOWN().filter((c) => c.cause !== 'design');
   let GUIDE = C.GUIDE, LAW = null, LAW0 = null, LAW0key = null, LAW0site = '', PROC = null;
   const SPACING = ['buildingClear', 'utilityClear', 'treeSpacing'];   // 이격 기준(사내 가이드)은 도면 엔진 판정을 그대로 씀
-  const spacing = () => CK.items.filter((i) => SPACING.includes(i.key));
+  // 이격 거리(사내 설계 가이드): 원 설계 그대로면 '참고', 현장 변경으로 생긴 미달이 있을 때만 '미달'
+  const SPACE_KIND = { buildingClear: '건물 이격', utilityClear: '매설물 이격', treeSpacing: '교목 간격' };
+  const spacing = () => CK.items.filter((i) => SPACING.includes(i.key)).map((i) => (i.ok === false && !CONF.some((c) => c.kind === SPACE_KIND[i.key] && c.cause === 'field') ? { ...i, ok: 'ref', value: `${i.value} (원 설계)` } : i));
+  const needHouseholds = (i) => /세대수 (미입력|입력 필요)/.test(`${i.value} ${i.need}`);   // 결과가 아니라 입력 안내
   const badCount = () => LAW.counts.bad + spacing().filter((i) => i.ok === false).length;
   const advice = () => (ADV = ADV || C.advise(CUR, S.profile, GUIDE));
   async function boot() {
@@ -365,7 +373,7 @@
       view3d = view3d || await import('./site3d.js');
       if (S.step !== 2 || request !== viewerRequest || document.getElementById('stage') !== box) return;
       box.innerHTML = '';
-      viewer = view3d.mount(box, { model: CUR, conflicts: CONF, selected: S.sel, onPick, onHover, kind: S.profile.kind, present: S.present, anchors: ANCHORS, parcels: S.parcelsOn !== false, cars: { perHousehold: S.site.carsPer, households: S.site.households }, built: S.site.built });
+      viewer = view3d.mount(box, { model: CUR, conflicts: ACTION(), selected: S.sel, onPick, onHover, kind: S.profile.kind, present: S.present, anchors: ANCHORS, parcels: S.parcelsOn !== false, cars: { perHousehold: S.site.carsPer, households: S.site.households }, built: S.site.built });
       viewerGates = gateKey(CUR);
       if (S.present) viewer.setPresent(true);
       if (viewer.zoneConflicts && viewer.zoneConflicts(CUR).length) refresh();   // 규칙 배치·앵커 충돌을 개수·목록·3D 표시에 더함
@@ -381,12 +389,12 @@
     recompute();
     if (viewer && viewerGates !== gateKey(CUR)) {
       viewer.dispose(); viewer = null; loadViewer();
-    } else if (viewer) viewer.update(CUR, { conflicts: CONF, selected: S.sel });
+    } else if (viewer) viewer.update(CUR, { conflicts: ACTION(), selected: S.sel });   // 3D 링은 고칠 것만 (원 설계 참고는 검토 탭에서)
     renderStatus(); renderSide(opts); save();
   }
   function renderStatus() {
     const el = document.getElementById('status'); if (!el) return;
-    const hard = CONF.filter((c) => c.sev === '충돌').length, soft = CONF.filter((c) => c.sev === '주의').length, bad = badCount();   // 자동 처리 기록(sev '기록')은 세지 않음
+    const A = ACTION(), hard = A.filter((c) => c.sev === '충돌').length, soft = A.filter((c) => c.sev === '주의').length, bad = badCount();   // 현장 변경·도면 현장 차이만 (원 설계·숨김 항목은 검토 탭 '원 설계 참고')
     const cell = (n, label, cls, tab, jump) => `<button class="f-stat ${cls}" data-tab="${tab}"${jump ? ` data-jumpto="${jump}"` : ''}><b>${n}</b><span>${label}</span></button>`;
     el.innerHTML = cell(hard, '충돌', hard ? 'bad' : 'ok', 'review', 'rev-fix') + cell(soft, '확인', soft ? 'mid' : 'ok', 'review', 'rev-fix') + cell(bad, '기준 미달', bad ? 'bad' : 'ok', 'review', 'rev-law') + cell(S.changes.length, '현장 변경', S.changes.length ? 'info' : '', 'edit');
     const hint = document.getElementById('hint');
@@ -482,7 +490,7 @@
   function renderSide(opts = {}) {
     const el = document.getElementById('side'); if (!el) return;
     const tabs = [['option', '옵션'], ['edit', '고치기'], ['review', '검토']];
-    el.innerHTML = `${selCard()}<div class="f-tabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${t}${k === 'review' && CONF.filter((c) => c.sev !== '기록').length ? ` <span class="dot">${CONF.filter((c) => c.sev !== '기록').length}</span>` : ''}</button>`).join('')}</div>
+    el.innerHTML = `${selCard()}<div class="f-tabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${t}${k === 'review' && ACTION().length ? ` <span class="dot">${ACTION().length}</span>` : ''}</button>`).join('')}</div>
       <div class="f-pane">${S.tab === 'option' ? optionPane() : S.tab === 'edit' ? editPane() : reviewPane()}</div>
       <div class="f-next"><button class="btn primary big" data-go="3">도면 받기 →</button></div>`;
     syncReview();
@@ -576,7 +584,7 @@
   }
   // 검토 탭: 맨 위 한눈에 카드 4장(법령·고칠 것·동선 일조·변경 절차) → 질문별 구획. 처음에는 중요한 것만 펼침, 펼침 상태는 S.revOpen에 기억
   //   등급: 미달(법령) · 충돌(겹쳐서 불가) · 확인(사람이 볼 것, sev '주의') · 기록(자동 처리 결과, sev '기록')
-  const REV_DEFAULT = { law: true, fix: true, walk: true, rec: false, proc: true };
+  const REV_DEFAULT = { law: true, fix: true, walk: true, design: false, proc: true };
   const revOpen = (k) => ((S.revOpen || {})[k] ?? REV_DEFAULT[k]);
   // 항목: 앞의 객체 번호는 버튼으로, 나머지 설명(무엇과 겹치는지 포함)은 그대로
   const confItem = (c) => `<li class="${c.sev === '충돌' ? 'bad' : c.sev === '기록' ? 'rec' : 'mid'}">${c.a ? `<button class="link" data-selid="${esc(c.a)}">${esc(c.a)}</button> ` : ''}${esc(c.a && c.msg.startsWith(c.a) ? c.msg.slice(c.a.length).trim() : c.msg)}</li>`;
@@ -590,7 +598,8 @@
   function confGroups(arr, open) {
     const m = new Map(); for (const c of arr) { if (!m.has(c.kind)) m.set(c.kind, []); m.get(c.kind).push(c); }
     return [...m].sort((a, b) => b[1].length - a[1].length).map(([kind, list]) => {
-      const causes = Object.entries(list.reduce((o, c) => { const k = CAUSE[c.cause] || '원 설계'; o[k] = (o[k] || 0) + 1; return o; }, {})).map(([k, n]) => `<span class="chip">${esc(k)} ${n}</span>`).join('');
+      const ce = Object.entries(list.reduce((o, c) => { const k = CAUSE[c.cause] || '원 설계'; o[k] = (o[k] || 0) + 1; return o; }, {}));
+      const causes = ce.length > 1 ? ce.map(([k, n]) => `<span class="chip">${esc(k)} ${n}</span>`).join('') : '';   // 원인이 여럿일 때만 칩 (한 가지면 구획 제목이 말해 줌)
       let body;
       if (list.length > 8) {
         const byD = new Map(); for (const c of list) { const d = nearDong(c.x, c.y); if (!byD.has(d)) byD.set(d, []); byD.get(d).push(c); }
@@ -599,32 +608,47 @@
       return `<details class="f-cgrp ${list[0].sev === '충돌' ? 'bad' : list[0].sev === '기록' ? 'rec' : 'mid'}"${open ? ' open' : ''}><summary><b>${esc(kind)}</b> ${list.length}건 ${causes}</summary>${body}</details>`;
     }).join('');
   }
+  // 동선·일조 카드: 분석이 끝나면(aura-review-done) 이 카드만 다시 그림
+  function walkCard() {
+    const rv = window.AuraSiteReview && window.AuraSiteReview.result, wm = rv && rv.walk && rv.walk.metrics;
+    const main = wm ? `무장애 ${wm.bf}/${wm.doors}곳` : '분석 전', sub = wm ? `외부 보도 연결 ${wm.reached}/${wm.doors}곳${wm.slopeRef ? ` · 경사 반영 ${wm.bfSlope}곳(참고)` : ''}` : '눌러서 분석 칸으로';
+    return `<button class="f-rcard ${wm && wm.bf < wm.doors ? 'mid' : wm ? 'ok' : ''}" data-jump="rev-walk"><span class="t">동선·일조</span><b>${main}</b><span class="s">${sub}</span></button>`;
+  }
+  document.addEventListener('aura-review-done', () => { const c = document.querySelector('.f-rcard[data-jump="rev-walk"]'); if (c) c.outerHTML = walkCard(); });
   function reviewPane() {
-    const hardL = CONF.filter((c) => c.sev === '충돌'), checkL = CONF.filter((c) => c.sev === '주의'), recL = CONF.filter((c) => c.sev === '기록');
+    const A = ACTION(), hardL = A.filter((c) => c.sev === '충돌'), checkL = A.filter((c) => c.sev === '주의');
+    const designL = SHOWN().filter((c) => c.cause === 'design'), hidden = CONF.filter(HIDDEN);
     const kinds = (arr) => new Set(arr.map((c) => c.kind)).size;
     const topKind = (arr) => { const m = {}; for (const c of arr) m[c.kind] = (m[c.kind] || 0) + 1; const e = Object.entries(m).sort((a, b) => b[1] - a[1])[0]; return e ? `${e[0]} ${e[1]}건` : ''; };
     const lawItems = [...LAW.groups.flatMap((g) => g.items), ...spacing()];
     const lawBad = lawItems.filter((i) => i.ok === false), firstBad = lawBad[0];
-    const rv = window.AuraSiteReview && window.AuraSiteReview.result, wm = rv && rv.walk && rv.walk.metrics;
+    const lawCheck = lawItems.filter((i) => (i.ok == null) && !needHouseholds(i)).length;   // 확인: 세대수 입력 안내는 빼고
     const card = (jump, title, main, sub, cls) => `<button class="f-rcard ${cls}" data-jump="${jump}"><span class="t">${title}</span><b>${main}</b><span class="s">${sub}</span></button>`;
     const cards = `<div class="f-rcards">
-      ${card('rev-law', '법령', `미달 ${badCount()} · 확인 ${LAW.counts.check}`, firstBad ? `${esc(firstBad.label)}${firstBad.margin != null && firstBad.margin < 0 ? ` ${Math.abs(firstBad.margin)}${esc(firstBad.unit || '')} 부족` : ''}` : '미달 없음', badCount() ? 'bad' : 'ok')}
-      ${card('rev-fix', '고칠 것', `충돌 ${hardL.length} · 확인 ${checkL.length}`, hardL.length ? `${kinds(hardL)}종류 · 가장 많음 ${esc(topKind(hardL))}` : checkL.length ? `가장 많음 ${esc(topKind(checkL))}` : '없음', hardL.length ? 'bad' : checkL.length ? 'mid' : 'ok')}
-      ${card('rev-walk', '동선·일조', wm ? `무장애 ${wm.bf}/${wm.doors}곳` : '분석 전', wm ? `외부 보도 연결 ${wm.reached}/${wm.doors}곳` : '눌러서 분석 칸으로', wm && wm.bf < wm.doors ? 'mid' : wm ? 'ok' : '')}
+      ${card('rev-law', '법령', `미달 ${badCount()} · 확인 ${lawCheck}`, firstBad ? `${esc(firstBad.label)}${firstBad.margin != null && firstBad.margin < 0 ? ` ${Math.abs(firstBad.margin)}${esc(firstBad.unit || '')} 부족` : ''}` : '미달 없음', badCount() ? 'bad' : 'ok')}
+      ${card('rev-fix', '고칠 것', `충돌 ${hardL.length} · 확인 ${checkL.length}`, A.length ? `가장 많음 ${esc(topKind(A))}` : '현장 변경·도면 현장 차이 없음', hardL.length ? 'bad' : checkL.length ? 'mid' : 'ok')}
+      ${walkCard()}
       ${card('rev-proc', '변경 절차', PROC && PROC.tier !== 'none' ? esc(PROC.label) : '변경 없음', S.changes.length ? `현장 변경 ${S.changes.length}건` : '도면 그대로', PROC && PROC.tier === 'permit' ? 'bad' : PROC && PROC.tier === 'report' ? 'mid' : 'ok')}
     </div>`;
     const sec = (k, id, title, small, body) => `<details class="f-rsec" id="${id}" data-rsec="${k}"${revOpen(k) ? ' open' : ''}><summary><h3>${title}${small ? ` <small>${small}</small>` : ''}</h3></summary>${body}</details>`;
-    const okN = lawItems.filter((i) => i.ok === true).length, naN = lawItems.filter((i) => i.ok === 'na').length;
-    const law = sec('law', 'rev-law', '법령 기준', `미달 ${badCount()} · 확인 ${LAW.counts.check} · 충족 ${okN}`,   // 미달 수는 상단 '기준 미달'과 같은 기준 (사내 이격 가이드 포함)
-      `${siteForm()}${lawDiff()}${checksTable(true, 'issues')}<details class="f-fold f-lawall"><summary>충족·해당 없음 ${okN + naN}개까지 전체 보기</summary>${checksTable(true, 'all')}</details>`);
+    const okN = lawItems.filter((i) => i.ok === true).length, restN = lawItems.filter((i) => i.ok === true || i.ok === 'na' || i.ok === 'ref').length;
+    const law = sec('law', 'rev-law', '법령 기준', `미달 ${badCount()} · 확인 ${lawCheck} · 충족 ${okN}`,   // 미달 수는 상단 '기준 미달'과 같은 기준
+      `${siteForm()}${lawDiff()}${checksTable(true, 'issues')}<details class="f-fold f-lawall"><summary>충족·참고·해당 없음 ${restN}개까지 전체 보기</summary>${checksTable(true, 'all')}</details>`);
+    const byCause = (arr, k) => arr.filter((c) => c.cause === k);
+    const fieldL = byCause(A, 'field'), diffL = byCause(A, 'anchor');
     const fix = sec('fix', 'rev-fix', '고칠 것', `충돌 ${hardL.length} · 확인 ${checkL.length}`,
-      `${hardL.length ? `<div class="f-resolve"><p><b>충돌 ${hardL.length}건</b> <span class="small muted">나무·시설을 가장 가까운(10m 안) 충돌 없는 자리로 옮기고 변경 기록(검토중)으로 남김</span></p><button class="btn primary" data-act="resolveall">충돌 한 번에 정리</button></div>` : ''}
-      ${hardL.length ? `<h4 class="f-lawgrp">충돌 <small>겹쳐서 불가능</small></h4>${confGroups(hardL, kinds(hardL) <= 3)}` : '<p class="small muted">충돌 없음</p>'}
-      ${checkL.length ? `<h4 class="f-lawgrp">확인 <small>사람이 볼 것</small></h4>${confGroups(checkL, false)}` : ''}`);
+      `<h4 class="f-lawgrp">현장 변경으로 생긴 것</h4>${fieldL.length ? confGroups(fieldL, true) : '<p class="small muted">없음 · 고치기 탭에서 옮기거나 더하면 여기서 바로 판정</p>'}
+      ${diffL.length ? `<h4 class="f-lawgrp">도면과 현장이 다른 곳 <small>현장에서 확인한 시설·차로·현관 계단과 도면 객체가 겹침</small></h4>${confGroups(diffL, kinds(diffL) <= 3)}` : ''}`);
     const walk = sec('walk', 'rev-walk', '동선·일조', '☀️·🚶 메뉴로 3D에 표시', '<section class="f-group" id="site-analysis" aria-label="보행·일조 분석"></section>');
-    const rec = recL.length ? sec('rec', 'rev-rec', '자동 처리 기록', `${recL.length}건 · 동선·계단 확보로 치운 것`, confGroups(recL, false)) : '';
+    const dHard = designL.filter((c) => c.sev === '충돌');
+    const hidN = (f) => hidden.filter(f).length;
+    const design = sec('design', 'rev-design', '원 설계 참고', `${designL.length}건 · 승인 도면에서 읽은 것이라 판정 참고`,
+      `<p class="small muted">원 설계 도면에서 나온 겹침·간격입니다. 도면을 읽을 때 블록 위치·크기를 짐작한 탓일 수 있어 상단 숫자에 넣지 않습니다.</p>
+      ${dHard.length ? `<div class="f-resolve"><p><b>원 설계 충돌 ${dHard.length}건</b> <span class="small muted">나무·시설을 가장 가까운(10m 안) 충돌 없는 자리로 옮기고 변경 기록(검토중)으로 남김</span></p><button class="btn primary" data-act="resolveall">충돌 한 번에 정리</button></div>` : ''}
+      ${confGroups(designL, false)}
+      ${hidden.length ? `<p class="small muted">판정에서 뺀 것: ${[[(c) => c.guess, '크기를 추정한 시설의 겹침'], [(c) => c.tol, '도면 오차 범위(1m 안)의 경계 걸침'], [(c) => c.sev === '기록', '계단·동선 확보로 치운 나무(보고서에 기록)']].map(([f, t]) => hidN(f) ? `${t} ${hidN(f)}건` : '').filter(Boolean).join(' · ')}</p>` : ''}`);
     const proc = sec('proc', 'rev-proc', '변경 절차', '사용 중인 단지 기준', procBox() || '<p class="small muted">현장 변경이 없어 절차 판정 없음</p>');
-    return cards + law + fix + walk + rec + proc;
+    return cards + law + fix + walk + design + proc;
   }
   // 단지 설정: 지자체·용도지역·세대수에 따라 기준값이 달라짐
   function siteForm() {
@@ -660,7 +684,7 @@
       <ul class="small muted">${PROC.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
       <p class="small muted">근거: ${esc(PROC.basis)}</p></div>`;
   }
-  const STAT = (ok) => ok === true ? ['good', '충족'] : ok === false ? ['warn', '미달'] : ok === 'na' ? ['gray', '해당 없음'] : ['check', '확인'];
+  const STAT = (ok) => ok === true ? ['good', '충족'] : ok === false ? ['warn', '미달'] : ok === 'na' ? ['gray', '해당 없음'] : ok === 'ref' ? ['gray', '참고'] : ['check', '확인'];
   // 빼기 전에: 이 객체를 빼면 달라지는 법령 기준
   function whatIf(o) {
     if (!o || o.origin !== 'design' || o.cat === 'obstacle') return '';
@@ -675,10 +699,11 @@
       return `<tr class="${i.ok === false ? 'bad' : ''}${compact ? ' tap' : ''}" data-law="${esc(i.id || i.key)}"><th>${esc(i.label)}</th><td class="num">${esc(i.value)}</td><td class="small muted">${esc(i.need)}${room}</td><td><span class="status ${c}">${t}</span></td></tr>
       ${open ? `<tr class="basis"><td colspan="4">${esc(i.detail || '')} · 근거: ${esc(i.basis)} <span class="tag">${esc(i.level)}</span>${compact && i.ids && i.ids.length ? ` <button class="link" data-selid="${esc(i.ids[0])}">해당 수목 보기 (${i.ids.length})</button>` : ''}</td></tr>` : ''}`;
     };
-    const keep = (i) => only !== 'issues' || (i.ok !== true && i.ok !== 'na');
+    const keep = (i) => only !== 'issues' || (i.ok !== true && i.ok !== 'na' && i.ok !== 'ref' && !needHouseholds(i));
+    const hh = only === 'issues' ? LAW.groups.flatMap((g) => g.items).filter((i) => needHouseholds(i) && i.ok !== true) : [];
     const grp = (label, items) => { const its = items.filter(keep); return its.length ? `<h4 class="f-lawgrp">${label}</h4><table class="f-checks"><tbody>${its.map(row).join('')}</tbody></table>` : ''; };
     const body = LAW.groups.map((g) => grp(esc(g.label), g.items)).join('') + grp('이격 거리 <small>사내 설계 가이드</small>', spacing());
-    return `${body || '<p class="small muted">미달·확인 항목 없음</p>'}
+    return `${body || '<p class="small muted">미달·확인 항목 없음</p>'}${hh.length ? `<p class="f-msg small">세대수를 넣으면 ${hh.length}개 항목(${hh.map((i) => esc(i.label)).join(', ')})을 판정합니다 · 위 단지 설정</p>` : ''}
       ${compact && only === 'issues' ? '<p class="small muted">항목을 누르면 계산 근거와 조문이 보임. 판정은 도면 수치 계산이며 정식 인허가 검토를 대신하지 않음</p>' : ''}`;
   }
 

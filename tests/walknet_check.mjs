@@ -95,6 +95,13 @@ t('무장애 기울기: 대지를 가로지르는 경사가 1/8이면 무장애 
   assert.ok(a.doors.every((d) => d.reach && !d.bf)); assert.ok(a.issues.some((i) => i.rule === 'door-not-bf'));
   assert.ok(b.doors.every((d) => d.reach && d.bf));
 });
+t('착공 전 수치지형(slopeRef)이면 기울기는 참고: 무장애는 폭·계단 기준, 경사 반영 결과는 bfSlope로 따로', () => {
+  const ramp = (x) => (x < 10 ? 0 : x > 18 ? 1 : (x - 10) / 8);
+  const v = make(site(), { walk: { height: ramp, slopeRef: true } });
+  assert.ok(v.doors.every((d) => d.reach && d.bf && d.bfSlope === false));
+  assert.equal(v.metrics.bf, v.doors.length); assert.equal(v.metrics.bfSlope, 0); assert.equal(v.metrics.slopeRef, true);
+  assert.match(v.checks.find((c) => c.id === 'walk-bf').value, /수치지형 경사 반영 시 0곳/);
+});
 t('공동현관 앞 6m 안에 보행로가 없으면 door-no-path', () => {
   const v = make(site({ more: [{ cls: 'planting', pts: rect(30, 37, 70, 50) }] }));   // 동 뒷면을 녹지로 채움
   assert.equal(v.issues.filter((i) => i.rule === 'door-no-path').length, 2);
@@ -129,6 +136,15 @@ t('현관 계단: 계단 자리는 무장애 경로가 못 지나가고, 문마�
   assert.ok(v.steps[v.at(40, 40)] && !v.steps[v.at(60, 40)]);
   z.stairs = [{ ...stairAt(60, 37, -1, 0, 0.18) }];   // 단만 있는 턱
   const t2 = Wk.build(z, m, { roadNet: rn }); assert.ok(t2.doors[1].reach && !t2.doors[1].bf); assert.ok(/\(턱\)/.test(t2.issues[0].msg), t2.issues[0].msg);
+});
+t('지형 추정 계단(est): 무장애를 막지 않고 현관별로 현장 확인 알림 (수치지형 오차로 생긴 단차)', () => {
+  const m = site(), z = Z.build(m, { roadNet: rn, anchors: ENT });
+  z.stairs = [{ ...stairAt(40, 37, -1, 3, 0.55), est: true }];
+  const v = Wk.build(z, m, { roadNet: rn }), [d0] = v.doors;
+  assert.ok(d0.reach && d0.bf, JSON.stringify(d0));
+  assert.deepEqual(d0.step, { drop: 0.55, steps: 3, ramp: 6.6, est: true });
+  assert.ok(!v.steps[v.at(40, 40)]);
+  const is = v.issues.filter((i) => i.door === 0); assert.deepEqual(is.map((i) => i.rule), ['door-steps-est']); assert.ok(/현장 확인/.test(is[0].msg));
 });
 t('동 평면 틀은 바꿔 끼울 수 있고, zones.js에 aptFrame이 있으면 같은 결과', () => {
   const pts = [[0, 0], [40, 0], [40, 12], [32, 12], [32, 14.5], [26, 14.5], [26, 12], [14, 12], [14, 14.5], [8, 14.5], [8, 12], [0, 12]];

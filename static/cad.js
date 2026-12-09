@@ -827,8 +827,9 @@
     const field = (...os) => os.some((o) => o.origin === 'field' || o.moved);
     const guess = (o) => o && (o.byLabel || o.sizeGuess) && o.origin !== 'field' && !o.moved;
     const push = (sev, kind, a, b, msg) => {
-      if (sev === '충돌' && (guess(a) || guess(b))) { sev = '주의'; msg += ' · 도면 표기로 위치·크기를 추정한 시설이라 현장 확인'; }
-      out.push({ sev, kind, a: a.id, b: b ? b.id : null, msg, x: a.x, y: a.y, cause: field(a, ...(b ? [b] : [])) ? 'field' : 'design' });
+      let est = false;
+      if (sev === '충돌' && (guess(a) || guess(b))) { sev = '주의'; est = true; msg += ' · 도면 표기로 위치·크기를 추정한 시설이라 현장 확인'; }
+      out.push({ sev, kind, a: a.id, b: b ? b.id : null, msg, x: a.x, y: a.y, cause: field(a, ...(b ? [b] : [])) ? 'field' : 'design', ...(est ? { guess: true } : {}), ...(kind === '대지 경계 걸침' ? { tol: true } : {}) });   // guess: 크기 추정 시설, tol: 도면 오차 범위 (화면 판정에서 뺌)
     };
     const planted = m.areas.filter((a) => a.cls === 'planting' || a.cls === 'shrubmass');
     const pav = m.areas.filter((a) => a.cls === 'paving');

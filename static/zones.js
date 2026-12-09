@@ -180,7 +180,7 @@ export function buildingBase(pts, h) {
   for (let j = 0; j <= 4; j++) for (let i = 0; i <= 4; i++) { const x = x0 + ((x1 - x0) * i) / 4, y = y0 + ((y1 - y0) * j) / 4; if (inPoly([x, y], pts)) hs.push(h(x, y)); }
   return { top: Math.max(...hs), low: Math.min(...hs) };
 }
-// 현관 계단: 계단실 공동현관(캐노피 2.4m) 앞 땅이 동 바닥보다 STEP.min 넘게 낮으면 캐노피 아래 현관 바닥 높이의 단 + 바깥으로 계단 (계단마다 그 자리 땅을 다시 잼)
+// 현관 계단: 계단실 공동현관(캐노피 2.4m) 앞 땅이 동 바닥보다 STEP.min 넘게 낮으면 (est: 지형 자료로 추정한 단차. 실제 현관 높이와 다를 수 있어 보행 분석은 무장애 실패로 세지 않음) 캐노피 아래 현관 바닥 높이의 단 + 바깥으로 계단 (계단마다 그 자리 땅을 다시 잼)
 //  난간: 계단이 rail m 넘게 내려가면 계단 양옆, 단이 rail m 넘게 높으면 단 양옆
 export const BLANK = { dist: 6, area: 60, minLines: 50, tree: 7, jitter: 2, species: ['느티나무', '소나무', '이팝나무', '왕벚나무'] };   // 설계 밖 빈 땅: 도면 요소에서 6m 넘게 떨어진 60㎡ 이상 포장 추정 칸 → 녹지
 export const STEP = { min: 0.12, rise: 0.15, tread: 0.32, halfW: 1.9, landHalfW: 2.3, landD: 2.4, max: 30, rail: 1.0 };
@@ -200,7 +200,7 @@ export function entrySteps(pts, h) {
       top -= STEP.rise; steps.push({ c0: c, c1: cn, top, ground: g }); c = cn;
     }
     const W = STEP.landHalfW, poly = [XY(m - W, backC), XY(m + W, backC), XY(m + W, c), XY(m - W, c)];
-    out.push({ longX: F.longX, m, backC, dF, base, landing: { c0: backC, c1: cL, ground: gL, halfW: W }, steps, halfW: STEP.halfW,
+    out.push({ est: true, longX: F.longX, m, backC, dF, base, landing: { c0: backC, c1: cL, ground: gL, halfW: W }, steps, halfW: STEP.halfW,
       rail: -top > STEP.rail, landRail: -gL > STEP.rail, drop: -gEdge, poly, x: (poly[0][0] + poly[2][0]) / 2, y: (poly[0][1] + poly[2][1]) / 2 });
   }
   return out;
@@ -292,21 +292,21 @@ export function build(model, opts = {}) {
   const addFoot = (o, poly) => { const xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1]); foot.push({ poly, x: o.x, y: o.y, r: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)), type: o.type, rule: o.rule, what: FOOT_LABEL[o.type] || o.type }); };
   // 현관 계단 자리: 규칙 시설·자동 차도가 피함. 계단에 걸린 도면 시설(분리수거장 등)은 그대로 두고 충돌로 알림 (수목은 위에서 치움)
   for (const st of stairs) {
-    for (const f of occD) if (!f.tree && overlaps(st.poly, f.poly)) conflicts.push({ sev: '충돌', kind: '현관 계단·도면 겹침', a: f.id, b: null, msg: `${f.what}: 현관 계단(지형 단차 ${st.drop.toFixed(1)}m)과 겹침`, x: f.x, y: f.y, r: 1, cause: 'anchor' });
+    for (const f of occD) if (!f.tree && overlaps(st.poly, f.poly)) conflicts.push({ sev: '충돌', kind: '현관 계단을 막는 도면 객체', a: f.id, b: null, msg: `${f.what}: 현관 계단(지형 단차 ${st.drop.toFixed(1)}m)과 겹침`, x: f.x, y: f.y, r: 1, cause: 'anchor' });
     addFoot({ type: 'stairs', x: st.x, y: st.y, poly: st.poly, rule: 'entry' }, st.poly);
   }
   // 현장 앵커 차도(passages road: true)도 시설처럼: 도면 시설·수목 줄기가 그 위에 있으면 충돌로 알림 (차도는 그대로, 객체는 치우지 않음)
   for (const pg of anchors.passages || []) {
     if (!pg.road) continue; const P = pg.pts || pg; if (!P || P.length < 3) continue;
     for (const f of occD) if (overlaps(f.poly, P))   // 통로는 사각형 (볼록 다각형)
-      conflicts.push({ sev: '충돌', kind: '앵커 차도·도면 겹침', a: f.id, b: null, msg: `${f.what}: 현장 앵커 차도${pg.label ? `(${pg.label})` : ''} 위`, x: f.x, y: f.y, r: 1, cause: 'anchor' });
+      conflicts.push({ sev: '충돌', kind: '현장 차로 위의 도면 객체', a: f.id, b: null, msg: `${f.what}: 현장에서 확인한 차로${pg.label ? `(${pg.label})` : ''} 위`, x: f.x, y: f.y, r: 1, cause: 'anchor' });
   }
   // 현장 앵커 시설: 현장에서 확인한 것이라 그대로 두되, 도면 객체나 다른 앵커 시설과 겹치면 충돌로 알림
   for (const o of anchors.objects || []) {
     const poly = footprint({ ...o, rule: 'anchor' }); if (!poly) continue;
     const what = FOOT_LABEL[o.type] || o.type, hd = hitOf(poly, HOLLOW[o.type] ? occD.filter((f) => !f.tree) : occD), ha = hitOf(poly, foot.filter((f) => !(NEST[o.type] || []).includes(f.type)));
-    if (hd) conflicts.push({ sev: '충돌', kind: '앵커·도면 겹침', a: hd.id, b: null, msg: `${hd.what}: 현장 앵커 ${what}와 겹침`, x: o.x, y: o.y, r: Math.max(...(FOOT[o.type] || [1])) / 2, cause: 'anchor' });
-    if (ha) conflicts.push({ sev: '충돌', kind: '앵커끼리 겹침', a: null, b: null, msg: `현장 앵커 ${what}·${ha.what} 겹침`, x: o.x, y: o.y, r: Math.max(...(FOOT[o.type] || [1])) / 2, cause: 'anchor' });
+    if (hd) conflicts.push({ sev: '충돌', kind: '현장 시설 자리의 도면 객체', a: hd.id, b: null, msg: `${hd.what}: 현장에서 확인한 ${what}와 겹침`, x: o.x, y: o.y, r: Math.max(...(FOOT[o.type] || [1])) / 2, cause: 'anchor' });
+    if (ha) conflicts.push({ sev: '충돌', kind: '현장 자료끼리 겹침', dev: true, a: null, b: null, msg: `현장 자료 ${what}·${ha.what} 겹침`, x: o.x, y: o.y, r: Math.max(...(FOOT[o.type] || [1])) / 2, cause: 'anchor' });
     addFoot({ ...o, rule: 'anchor' }, poly);
   }
   // 통로 (건물·녹지를 포장면으로). road: true면 차도로 확정 (필로티 아래 차도처럼 현장에서 확인한 차로)
