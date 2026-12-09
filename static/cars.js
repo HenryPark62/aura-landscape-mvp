@@ -137,9 +137,10 @@ function loft(t, S, out, fine) {
   const BEV = [0, 0, 0, 0.006, 0.022, 0.03, 0.036, 0.04];   // 바퀴집 테두리: 아래 점들을 선 위로 조금씩 띄워 접힌 모서리를 만듦
   // 단면 자리: 꼭 지나야 하는 자리 + 일정 간격 + 앞뒤 끝·바퀴집은 촘촘히
   const xs = new Set([x0, x1, t.cowl, t.wsTop, t.rgTop, t.rgBot, t.sg[0], t.sg[1], x1 - S.fz, x0 + S.rz].filter((x) => x >= x0 && x <= x1));
-  for (const d of [0.012, 0.03, 0.06, 0.1, 0.16, 0.24, 0.34, 0.46, 0.6]) { if (d < t.nose[0] + 0.1) xs.add(x1 - d); if (d < t.tail[0] + 0.1) xs.add(x0 + d); }
-  for (const a of arches) { const n = fine ? 10 : 6; for (let k = 0; k <= n; k++) xs.add(a + ra * Math.cos((k * Math.PI) / n)); xs.add(a - ra - 0.006); xs.add(a + ra + 0.006); }
-  let st = [...xs].filter((x) => x >= x0 - 1e-9 && x <= x1 + 1e-9).sort((a, b) => a - b); const ds = fine ? 0.17 : 0.3, full = [];
+  const far = fine === 'far';
+  for (const d of far ? [0.03, 0.12, 0.3] : [0.012, 0.03, 0.06, 0.1, 0.16, 0.24, 0.34, 0.46, 0.6]) { if (d < t.nose[0] + 0.1) xs.add(x1 - d); if (d < t.tail[0] + 0.1) xs.add(x0 + d); }
+  for (const a of arches) { const n = far ? 4 : fine ? 10 : 6; for (let k = 0; k <= n; k++) xs.add(a + ra * Math.cos((k * Math.PI) / n)); xs.add(a - ra - 0.006); xs.add(a + ra + 0.006); }
+  let st = [...xs].filter((x) => x >= x0 - 1e-9 && x <= x1 + 1e-9).sort((a, b) => a - b); const ds = far ? 0.6 : fine ? 0.17 : 0.3, full = [];
   for (let i = 0; i < st.length; i++) { if (i && st[i] - st[i - 1] < 0.004) continue; if (full.length) { const a = full[full.length - 1], n = Math.ceil((st[i] - a) / ds); for (let k = 1; k < n; k++) full.push(a + ((st[i] - a) * k) / n); } full.push(st[i]); }
   st = full;
   const ring = (x) => {
@@ -224,8 +225,9 @@ function truckBed(out, t, n) {
 }
 
 // 차 한 종류의 형상 (메시 하나). fine: 촘촘하게 (고화질)
+// fine: true 가까이(고화질), false 낮은 화질, 'far' 먼 차용 거친 형상 (같은 아틀라스를 그대로 씀)
 export function build(t, fine = true) {
-  const S = shape(t), out = new Mesh(), n = fine ? 18 : 12;
+  const S = shape(t), out = new Mesh(), n = fine === 'far' ? 8 : fine ? 18 : 12;
   loft(t, S, out, fine);
   // 옆 거울 (차체 색)
   const mx = t.cab ? t.sg[1] + 0.02 : t.sg[1] - 0.14, my = S.sec(mx).ys + 0.075;
@@ -410,5 +412,6 @@ export function make(t, { hq = true, env = null, onLoad = null } = {}) {
     { vec4 vt = texture2D( map, vMapUv ); diffuseColor.rgb = diffuseColor.rgb * ( 1.0 - vt.a ) + vt.rgb; }
     #endif`); };
   material.customProgramCacheKey = () => 'veh';
-  return { geometry, material, textures: [map, ormTex], triangles: geometry.attributes.position.count / 3 };
+  const farGeometry = build(t, 'far').geometry;   // 먼 차: 같은 재질·아틀라스, 단면만 성김 (판과 달리 어느 각도에서도 방향이 맞음)
+  return { geometry, farGeometry, material, textures: [map, ormTex], triangles: geometry.attributes.position.count / 3, farTriangles: farGeometry.attributes.position.count / 3 };
 }

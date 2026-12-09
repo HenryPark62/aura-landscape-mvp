@@ -4,6 +4,7 @@
 //  coreU/coreB:  계단실 앞면. 가운데 계단창 + 갈색 띠
 //  sideU/sideB:  끝벽·꺾인 옆벽 (창 없음)
 //  ground:       1층. 화강석 기둥 사이 어두운 필로티·출입구
+//  shop:         1층 상가 (앵커 buildings의 shops: true인 동의 앞면). 진열창 + 간판 띠 (글자 없음)
 // U = 위층(미색 도장), B = 아래 4개 층(회색 화강석). 색은 밝기·거칠기·금속성 두 장으로 그려 유리만 하늘을 비춤
 // 창마다 커튼·밝기가 달라 보이게 셰이더에서 칸 번호로 난수를 뽑음 (같은 그림이 되풀이되어 보이지 않게)
 import * as THREE from 'three';
@@ -73,6 +74,18 @@ const DRAW = {
     a.win(3.4, 0.9, 1.7, 1.25, 2); a.win(6.3, 1.2, 0.8, 0.9, 1);
   },
   side(a, base) { if (base) a.granite(17); else { a.paint(WALL, 17); a.shade(0.07, 1.64, 0, 0.014, 3); a.shade(0.07, 0, 0, 0.014, 3); a.shade(0.05, 0, 0.02, a.wm, 0.03); } },
+  shop(a) {          // 1층 상가 13m (두 칸): 화강석 기둥 사이 유리 진열창 + 위 간판 띠 (상호·글자 없음)
+    a.granite(31);
+    const band = [['#22305a', '#e8ecf3'], ['#f2f2ee', '#b3262d']];
+    for (let k = 0; k < 2; k++) {
+      const x0 = 0.35 + k * 6.5, w = 5.8;
+      a.fill(band[k][0], x0, 2.35, w, 0.5); a.fill(band[k][1], x0 + 0.5, 2.48, w * 0.45, 0.24); a.shade(0.25, x0, 2.33, w, 0.03);   // 간판 띠 (색 칸만)
+      a.win(x0 + 0.08, 0.12, w - 0.16, 2.05, 4);                                                                                     // 진열창
+      a.fill('#2a2f33', x0 + w * 0.62, 0.12, 0.05, 2.05); a.fill('#3a3f43', x0 + w * 0.66, 0.12, 0.9, 2.05);                          // 출입문
+      a.light(0.18, x0 + w * 0.66 + 0.1, 0.2, 0.7, 1.9);
+    }
+    a.fill('#606266', 0, 0, a.wm, 0.12);
+  },
   ground(a) {        // 1층 6.5m: 화강석 기둥·보 사이 어두운 필로티
     a.granite(23);
     const gr = a.g.createLinearGradient(0, 0, 0, 256); gr.addColorStop(0, '#0f1113'); gr.addColorStop(1, '#2b2e31'); a.g.fillStyle = gr; a.g.fillRect(0.75 * a.sx, 0.45 * a.sy, 5.0 * a.sx, 2.55 * a.sy);
@@ -81,9 +94,9 @@ const DRAW = {
     a.fill('#606266', 0, 0, a.wm, 0.12);
   },
 };
-const SPEC = { frontU: ['front', 13, 1024, 0], frontB: ['front', 13, 1024, 1], backU: ['back', 6.5, 512, 0], backB: ['back', 6.5, 512, 1], coreU: ['core', 8.5, 512, 0], coreB: ['core', 8.5, 512, 1], sideU: ['side', 3.3, 256, 0], sideB: ['side', 3.3, 256, 1], ground: ['ground', 6.5, 512, 1] };
+const SPEC = { shop: ['shop', 13, 1024, 1], frontU: ['front', 13, 1024, 0], frontB: ['front', 13, 1024, 1], backU: ['back', 6.5, 512, 0], backB: ['back', 6.5, 512, 1], coreU: ['core', 8.5, 512, 0], coreB: ['core', 8.5, 512, 1], sideU: ['side', 3.3, 256, 0], sideB: ['side', 3.3, 256, 1], ground: ['ground', 6.5, 512, 1] };
 // 그림마다 한 장 안의 창 칸 수 (난수 칸)
-const CELLS = { frontU: 4, frontB: 4, backU: 2, backB: 2, coreU: 3, coreB: 3, sideU: 1, sideB: 1, ground: 1 };
+const CELLS = { shop: 2, frontU: 4, frontB: 4, backU: 2, backB: 2, coreU: 3, coreB: 3, sideU: 1, sideB: 1, ground: 1 };
 
 // 재질 묶음. env: 반사에 쓸 환경 지도 (유리만 금속성이 있어 하늘빛을 띰)
 export function materials(env) {
