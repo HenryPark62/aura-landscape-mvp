@@ -44,6 +44,15 @@ def test_terrain():
     assert "terrain ok 11" in out.stdout
 
 
+@pytest.mark.skipif(NODE is None, reason="node 없음")
+def test_map_upload():
+    """수치지도 올리기(static/mapdata.js): zip·SHP·지도 DXF 읽기, 도면과 맞추기, 지형 격자, 공사 전 지도·조성 전 지적 걸러 내기."""
+    out = subprocess.run([NODE, str(ROOT / "tests" / "mapdata_check.mjs")], capture_output=True, text=True,
+                         encoding="utf-8", timeout=120, stdin=subprocess.DEVNULL)
+    assert out.returncode == 0, out.stderr[-3000:]
+    assert "mapdata ok 12" in out.stdout
+
+
 def test_tree_species_files():
     """수종별 수목 형상(static/models/trees): 목록의 파일·빌릴 재질이 실제로 있고, 도면 이름이 겹치지 않음."""
     import json

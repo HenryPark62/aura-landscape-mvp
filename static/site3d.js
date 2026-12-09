@@ -356,6 +356,17 @@ export function mount(el, opts0) {
       const lm = new THREE.Mesh(lg, mat(0xf2f2ee, { roughness: 0.8 })); lm.receiveShadow = true; scene.add(lm);
     }
   }
+  // 지적선 (앵커 parcels: 수치지도와 함께 올린 지적, mapdata.js가 도면 좌표로 옮기고 조성 전 지적은 걸러 냄): 땅 위 옅은 선, 2m마다 땅 높이를 따라감
+  if (opts0.anchors && Array.isArray(opts0.anchors.parcels) && opts0.anchors.parcels.length) {
+    const lp = [];
+    for (const q of opts0.anchors.parcels) for (let i = 0; i < q.pts.length; i++) {
+      const [ax, az] = P(...q.pts[i]), [bx, bz] = P(...q.pts[(i + 1) % q.pts.length]), n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 2));
+      for (let k = 0; k < n; k++) { const x0 = ax + ((bx - ax) * k) / n, z0 = az + ((bz - az) * k) / n, x1 = ax + ((bx - ax) * (k + 1)) / n, z1 = az + ((bz - az) * (k + 1)) / n; lp.push(x0, TY(x0, z0) + 0.06, z0, x1, TY(x1, z1) + 0.06, z1); }
+    }
+    const pg = new THREE.BufferGeometry(); pg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); geoms.push(pg);
+    const pmat = new THREE.LineBasicMaterial({ color: 0xfff0b8, transparent: true, opacity: 0.85, depthWrite: false }); mats.set('parcelLine', pmat);   // 화면을 닫을 때 같이 지움
+    const pl = new THREE.LineSegments(pg, pmat); pl.renderOrder = 3; scene.add(pl);
+  }
   // 포장 재질: 레이어 이름으로 고르고, 이름에 단서가 없으면 넓은 광장(300㎡ 넘는 한 덩어리)은 화강석 판석, 나머지 보도는 베이지·연분홍 블록
   // (실제 신축 단지 로드뷰에서 보도 기본이 베이지 계열 콘크리트 블록이었음. 적갈색 점토블록은 레이어 이름에 점토·벽돌이 있을 때만)
   const pavingKey = (a) => {
