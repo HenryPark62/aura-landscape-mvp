@@ -262,6 +262,31 @@ t('묶음 내보내기: 바뀐 도면만, 다시 읽어 같은 위치', () => {
   const asb = C.exportSet(S1.docs, m, ch, { mode: 'asbuilt', date: '2026-12-08' });
   assert.ok(asb.some((o) => o.text.includes('왕벚나무 H4.0xR15 25')), '준공 수량표에 수종·규격');
 });
+t('준공 DXF: 원본에 없는 시설 추가와 다른 시트의 인출선 시설 삭제·이동', () => {
+  const base = setFiles.find(f => f.name === 'BASE');
+  const notes = [[0,'SECTION'],[2,'HEADER'],[9,'$INSUNITS'],[70,6],[0,'ENDSEC'],[0,'SECTION'],[2,'ENTITIES'],
+    [0,'TEXT'],[8,'TEXT'],[10,37],[20,23],[40,0.5],[1,'놀이시설'],
+    [0,'LEADER'],[8,'TEXT'],[10,35],[20,18],[10,37],[20,23.1],
+    [0,'TEXT'],[8,'TEXT'],[10,57],[20,23],[40,0.5],[1,'파고라'],
+    [0,'LEADER'],[8,'TEXT'],[10,55],[20,18],[10,57],[20,23.1],[0,'ENDSEC'],[0,'EOF']].flat().join('\r\n');
+  const files = [base, { name: '주석', input: notes }];
+  const { docs, model: original } = C.loadSet(files);
+  const play = original.objects.find(o => o.type === 'play');
+  assert.ok(play?.byLabel && play.src === 1);
+  for (const op of ['delete', 'move']) {
+    const changes = [{ n: 1, op:'add', id:'F99', type:'bench', x:60, y:40, approved:true },
+      { n: 2, op, id:play.id, x:40, y:20, approved:true }];
+    const outputs = C.exportSet(docs, original, changes, { mode:'asbuilt' });
+    const back = C.loadSet(files.map(f => {
+      const output = outputs.find(o => o.name === f.name);
+      return output ? { ...f, input: C.encode(output.text, output.enc) } : f;
+    }));
+    assert.ok(back.model.objects.some(o => o.type === 'bench' && o.x === 60 && o.y === 40));
+    assert.ok(back.model.objects.some(o => o.type === 'shelter' && o.x === 55));
+    assert.deepEqual(back.model.objects.filter(o => o.type === 'play').map(o => [o.x, o.y]), op === 'move' ? [[40,20]] : []);
+    assert.equal(back.docs[1].doc.entities.filter(e => e.type === 'LEADER').length, 1);
+  }
+});
 t('인출선으로 수종 연결 · 결합된 외부참조 블록 이름 · UTF-8 판별', () => {
   const ent = (...kv) => kv.flatMap(([c, v]) => [String(c), String(v)]);
   const L = [...ent([0, 'SECTION'], [2, 'HEADER'], [9, '$ACADVER'], [1, 'AC1018'], [9, '$DWGCODEPAGE'], [3, 'ANSI_949'], [9, '$INSUNITS'], [70, 6], [0, 'ENDSEC']),

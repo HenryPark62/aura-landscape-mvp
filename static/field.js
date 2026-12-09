@@ -6,7 +6,7 @@
 (function () {
   'use strict';
   const C = window.AuraCad, PL = window.AuraPlot, L = window.AuraLaw;
-  const KEY = 'aura-field-v1';
+  const KEY = 'aura-field-v1', VIEW = 'aura-field-view-v1', Projects = window.AuraProjects;
   const $app = document.getElementById('app');
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const r1 = (v) => Math.round(v * 10) / 10;
@@ -19,19 +19,70 @@
   const STEPS = [[1, '도면 올리기'], [2, '3D에서 보고 고치기'], [3, '도면 받기']];
   const blankProfile = () => ({ kind: 'apt', age: null, region: null, floor: null, near: [], life: [] });
   const S = Object.assign({ step: 1, role: 'lh', project: null, name: null, files: null, text: null, enc: null, layerMap: {}, changes: [], profile: blankProfile(), site: {}, tab: 'option', ui: 'tree', tool: null, sel: null, moving: false, plot: 'revised' }, load());
-  function load() { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } }
+  const fields = ['project', 'name', 'files', 'enc', 'drawingRevision', 'site', 'profile', 'kindManual', 'layerMap', 'changes'];
+  const viewFields = ['project', 'step', 'role', 'tab', 'ui', 'plot', 'present', 'siteOpen', 'lawOpen', 'revOpen', 'parcelsOn'];
+  function load() {
+    try { return { ...JSON.parse(localStorage.getItem(KEY)), ...JSON.parse(sessionStorage.getItem(VIEW)) }; }
+    catch { return {}; }
+  }
   if (!ROLE_FULL[S.role]) S.role = 'lh';   // 예전 역할(시공사·설계사) 저장값
   if (!S.project && S.kindFor !== S.name) S.kindManual = false;
-  function save() { if (!storageUnavailable && !openingDrawing) try { localStorage.setItem(KEY, JSON.stringify({ ...S, text: null })); } catch {} }
+  const pick = (keys) => Object.fromEntries(keys.map(key => [key, S[key]]));
+  let projectContext = null, savedProjects = [];
+  function rememberProject({ project: id, name }) {
+    savedProjects = [{ id, name }, ...savedProjects.filter(p => p.id !== id)];
+  }
+  function saveView() { try { sessionStorage.setItem(VIEW, JSON.stringify(pick(viewFields))); } catch {} }
+  function mirror(force = false) {
+    if (!projectContext?.committed || projectContext.stale) return;
+    try {
+      const current = JSON.parse(localStorage.getItem(KEY));
+      const { committed, version } = projectContext;
+      if (current?.project === S.project && (current.recordVersion || 0) > version) return;
+      if (!force && current?.project !== S.project) return;
+      localStorage.setItem(KEY, JSON.stringify({ ...pick(viewFields), ...JSON.parse(committed), recordVersion: version }));
+    } catch {}
+  }
+  function save() {
+    if (openingDrawing) return;
+    saveView();
+    if (!projectContext || storageUnavailable) return;
+    const state = JSON.stringify(pick(fields));
+    if (state !== projectContext.requested) writeProject(state);
+    else mirror();
+  }
   const newProjectId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
   const residentUrl = () => 'static/resident.html' + (MODEL && S.project ? `?project=${S.project}` : '');
 
-  // 도면 원문 저장: 큰 도면(수 MB)도 담도록 IndexedDB
-  const IDB = {
-    open() { return this.p || (this.p = new Promise((ok, no) => { const r = indexedDB.open('aura-field', 1); r.onupgradeneeded = () => r.result.createObjectStore('kv'); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); })); },
-    async put(k, v) { const db = await this.open(); return new Promise((ok, no) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = ok; t.onerror = () => no(t.error); }); },
-    async get(k) { const db = await this.open(); return new Promise((ok, no) => { const r = db.transaction('kv').objectStore('kv').get(k); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); },
-  };
+  function writeProject(state, drawing) {
+    const context = projectContext;
+    context.requested = state;
+    context.pending = context.pending.then(async () => {
+      if (context.stale) return false;
+      try {
+        const data = JSON.parse(state);
+        context.version = await Projects.write(data, context.version, drawing);
+        context.committed = state;
+        rememberProject(data);
+        if (context === projectContext) {
+          storageUnavailable = false;
+          document.getElementById('f-project-save-error')?.remove();
+          mirror(!!drawing);
+        }
+        return true;
+      } catch (error) {
+        context.stale = error?.code === 'STALE_PROJECT';
+        context.requested = context.committed;
+        if (context === projectContext) {
+          storageUnavailable ||= !!drawing;
+          if (context.stale) showStaleProject();
+          else showSaveError();
+        }
+        return false;
+      }
+    });
+    return context.pending;
+  }
 
   // DWG → DXF: 처음 DWG를 열 때만 변환기(LibreDWG, WebAssembly)를 내려받아 이 브라우저에서 변환
   const DWG_LIB = 'https://cdn.jsdelivr.net/npm/@mlightcad/libredwg-web@0.9.10';
@@ -48,18 +99,26 @@
   let ANCHORS = null;
   let DOC = null, DOCS = [], FILES = [], MODEL = null, CUR = null, CONF = [], CK = null, ADV = [], viewer = null, view3d = null, msg = null, busyMsg = null;
   let pickingDrawing = false, storageUnavailable = false;
+  function trackProject(record) {
+    const state = record ? JSON.stringify(pick(fields)) : null;
+    projectContext = { version: record?.version ?? 0, requested: state, committed: state, pending: Promise.resolve(true), stale: false };
+    storageUnavailable = false;
+    document.getElementById('f-stale-project')?.remove();
+    document.getElementById('f-project-save-error')?.remove();
+  }
   function resetProject() {
     Object.assign(S, { project: null, site: {}, profile: blankProfile(), kindManual: false, kindFor: null, siteOpen: false, plot: 'revised', present: false,
       name: null, files: null, text: null, enc: null, drawingRevision: null, layerMap: {}, changes: [], sel: null, tool: null, moving: false });
   }
-  function openSet(files, title, { fresh = false, anchors = ANCHORS, site = {}, layerMap = fresh ? {} : S.layerMap } = {}) {
+  function openSet(files, title, { fresh = false, record = null, anchors = ANCHORS, site = {}, layerMap = record?.state.layerMap ?? (fresh ? {} : S.layerMap) } = {}) {
     const r = C.loadSet(files, { layerMap });
     const nextFiles = r.docs.map(({ name, doc }) => ({ name, input: doc.lines.join('\r\n') + '\r\n', enc: doc.enc }));
-    const changed = MODEL && (FILES.length !== nextFiles.length || nextFiles.some((f, i) =>
+    const changed = !record && MODEL && (FILES.length !== nextFiles.length || nextFiles.some((f, i) =>
       f.name !== FILES[i].name || f.input !== FILES[i].input || f.enc !== FILES[i].enc) || layerMap !== S.layerMap);
-    const changes = fresh ? [] : changed && S.changes.length ? C.rebaseChanges({ docs: DOCS, model: MODEL }, r, S.changes) : S.changes;
+    const changes = record ? record.state.changes : fresh ? [] : changed && S.changes.length ? C.rebaseChanges({ docs: DOCS, model: MODEL }, r, S.changes) : S.changes;
     invalidateViewer();
     if (fresh) { resetProject(); S.site = { ...site }; }
+    if (record) { resetProject(); Object.assign(S, record.state); }
     if (changed) S.sel = null;
     if (changed || !S.drawingRevision) S.drawingRevision = newProjectId();
     Object.assign(S, { layerMap, changes });
@@ -74,14 +133,11 @@
     if (!S.kindManual) S.profile.kind = KIND_AUTO.kind;
     pickingDrawing = false;
     recompute();
+    if (record || fresh || !projectContext) trackProject(record);
   }
   async function storeFiles() {
     const files = FILES.map((f) => ({ name: f.name, text: f.input, enc: f.enc }));
-    try {
-      await IDB.put('drawing', { project: S.project, revision: S.drawingRevision, files, anchors: ANCHORS });
-      storageUnavailable = false;
-    } catch {
-      storageUnavailable = true;
+    if (!await writeProject(JSON.stringify(pick(fields)), { files, anchors: ANCHORS })) {
       msg = '이 기기에 도면을 저장하지 못했습니다. 브라우저를 닫기 전에 변경 도면과 기록을 받아 주세요.';
     }
   }
@@ -135,21 +191,29 @@
   const spacing = () => CK.items.filter((i) => SPACING.includes(i.key));
   const badCount = () => LAW.counts.bad + spacing().filter((i) => i.ok === false).length;
   const advice = () => (ADV = ADV || C.advise(CUR, S.profile, GUIDE));
+  const fileInputs = (files) => files.map(f => ({ name: f.name, input: f.text, enc: f.enc }));
+  function restoreStored(record) {
+    openSet(fileInputs(record.files), record.state.name, { record, anchors: record.anchors });
+    mirror(true);
+  }
+  async function projectList() { try { savedProjects = await Projects.list(); } catch { savedProjects = []; } }
   async function boot() {
     try {
-      if (S.files && S.files.length) {
+      const record = S.project && await Projects.project(S.project);
+      if (record) { restoreStored(record); return; }
+      if (S.files?.length) {
         if (S.project) {
-          const saved = await IDB.get('drawing');
+          const saved = await Projects.read('drawing');
           if (saved?.project === S.project && saved.files?.length && (!S.drawingRevision || !saved.revision || saved.revision === S.drawingRevision)) {
             const oldExample = saved.anchors?.exampleWalk && S.name?.startsWith('가상 노후 단지') && !saved.anchors.oldEntries;
             const anchors = oldExample ? { ...saved.anchors, oldEntries: true } : saved.anchors;
-            openSet(saved.files.map(f => ({ name: f.name, input: f.text, enc: f.enc })), S.name, { anchors });
-            if (!saved.revision || oldExample) await storeFiles();
+            openSet(fileInputs(saved.files), S.name, { anchors });
+            await storeFiles();
           }
         } else {
-          const [files, anchors] = await Promise.all([IDB.get('files'), IDB.get('anchors')]);
+          const [files, anchors] = await Promise.all([Projects.read('files'), Projects.read('anchors')]);
           if (files?.length && files.length === S.files.length && files.every((f, i) => f.name === S.files[i])) {
-            openSet(files.map(f => ({ name: f.name, input: f.text, enc: f.enc })), S.name, { anchors });
+            openSet(fileInputs(files), S.name, { anchors });
             await storeFiles();
           }
         }
@@ -172,6 +236,35 @@
     }
     if (!MODEL) { resetProject(); S.step = 1; }
   }
+
+  function showStaleProject() {
+    projectContext.stale = true;
+    if (document.getElementById('f-stale-project')) return;
+    const box = document.createElement('div');
+    box.id = 'f-stale-project';
+    box.className = 'f-msg warn';
+    box.setAttribute('role', 'alert');
+    box.innerHTML = '다른 탭에 이 단지의 더 최신 기록이 있습니다. <button class="btn sm" data-act="reload-project">최신 기록 열기</button>';
+    $app.before(box);
+  }
+  function showSaveError() {
+    if (document.getElementById('f-project-save-error')) return;
+    const box = document.createElement('div');
+    box.id = 'f-project-save-error';
+    box.className = 'f-msg warn';
+    box.setAttribute('role', 'alert');
+    box.textContent = '이 기기에 변경을 저장하지 못했습니다. 현재 화면에서 도면과 변경 내역을 받을 수 있습니다.';
+    $app.before(box);
+  }
+  window.addEventListener('storage', (event) => {
+    if (event.key !== KEY || !event.newValue) return;
+    try {
+      const saved = JSON.parse(event.newValue);
+      if (!saved.project || !saved.recordVersion) return;
+      rememberProject(saved);
+      if (projectContext && saved.project === S.project && saved.recordVersion > projectContext.version) showStaleProject();
+    } catch {}
+  });
 
   // ------------------------------------------------------------ 헤더
   function syncReview() { window.AuraSiteReview.sync(MODEL, ANCHORS, S.profile.kind, S.changes); }
@@ -205,6 +298,8 @@
             <div class="f-drop-btns"><button class="btn primary f-pick" data-act="pick">파일 고르기</button><button class="btn" data-act="sampleset">예시 단지 묶음 3장</button><button class="btn" data-act="sampleset" data-set="old-before">노후 단지 현황</button><button class="btn" data-act="sampleset" data-set="old-after">노후 단지 리모델링 계획</button><button class="btn" data-act="sample">예시 광장 1장</button></div>
           </div>
           ${MODEL ? '<button class="btn" data-act="cancel-reopen">현재 도면으로 돌아가기</button>' : ''}
+          ${savedProjects.length ? `<details class="f-group" open><summary>저장한 단지 열기</summary><ul class="f-files">${savedProjects.map(p =>
+            `<li><button class="link" data-project-open="${esc(p.id)}">${esc(p.name)}</button></li>`).join('')}</ul></details>` : ''}
           ${msg ? `<p class="f-msg warn">${esc(msg)}</p>` : ''}
           <p class="small muted f-privacy">도면은 이 기기 브라우저 안에서만 읽음. 서버로 보내지 않음</p>
         </div>
@@ -309,6 +404,8 @@
     openingDrawing = true;
     msg = null;
     try {
+      await projectContext?.pending;
+      if (append && projectContext?.stale) throw new Error('이 단지의 최신 기록을 먼저 열어 주세요.');
       busy('파일 살펴보는 중'); await tick();
       const { maps, rest } = await splitMaps(list);
       const drawings = rest.filter(f => /\.(dxf|dwg)$/i.test(f.name));
@@ -384,6 +481,7 @@
     openingDrawing = true;
     msg = null;
     try {
+      await projectContext?.pending;
       busy('예시 도면 읽는 중'); await tick();
       openSet(await loadFiles(), title, { fresh: true, anchors, site });
       await storeFiles();
@@ -950,6 +1048,15 @@
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
   async function exportFile(kind) {
+    const context = projectContext;
+    await context?.pending;
+    if (context !== projectContext) return;
+    try {
+      const latest = context?.version && await Projects.project(S.project);
+      if (context !== projectContext) return;
+      if (latest && latest.version > context.version) { showStaleProject(); return; }
+    } catch { /* The current drawing can still be recovered by downloading it. */ }
+    if (context?.stale) return;
     const base = (S.name || '도면').replace(/[\\/:*?"<>|]/g, '_'), d = today();
     if (kind === 'revised' || kind === 'asbuilt') {
       if (kind === 'asbuilt' && hasPendingApproval()) { alertMsg('모든 현장 변경을 승인한 뒤 준공도면을 받을 수 있습니다.'); return; }
@@ -994,6 +1101,7 @@
     return ['- 이 기기에 저장한 의견', ...(plan ? [`- 고른 배치안: ${plan}`] : []),
       ...(voice.comment ? [`- 의견: ${voice.comment.replace(/\r?\n/g, ' ')}`] : [])];
   };
+  const mdRow = (...cells) => `| ${cells.map(value => String(value ?? '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\r\n?|\n/g, ' ')).join(' | ')} |`;
   // 전달 표지: 설계사에게 수정 도면을 넘길 때 함께 보내는 한 장
   function coverMd() {
     const rows = C.changeRows(MODEL, S.changes), d = today(), base = (S.name || '도면').replace(/[\\/:*?"<>|]/g, '_');
@@ -1002,7 +1110,7 @@
     const pend = rows.filter((r) => !r.approved).length, hard = CONF.filter((c) => c.sev === '충돌').length;
     return [`# 조경 도면 현장 변경 전달 표지`, '',
       `| 항목 | 내용 |`, `|---|---|`,
-      `| 단지·도면 | ${S.name} |`, `| 보내는 쪽 | 조경 시공 담당 |`, `| 받는 쪽 | 조경 설계 담당 (CAD 반영) |`, `| 작성일 | ${d} |`,
+      mdRow('단지·도면', S.name), `| 보내는 쪽 | 조경 시공 담당 |`, `| 받는 쪽 | 조경 설계 담당 (CAD 반영) |`, `| 작성일 | ${d} |`,
       `| 현장 변경 | ${rows.length}건 (승인 ${rows.length - pend} · 검토중 ${pend}) |`, `| 남은 충돌 · 기준 미달 | ${hard} · ${badCount()} |`, '',
       '## 함께 보내는 파일', '',
       ...(docs.length ? docs.map((n) => `- ${n}_수정_${d}.dxf — 바뀐 객체만 고친 도면, REV-현장변경 레이어에 R번호 표시`) : ['- 수정 도면 없음 (현장 변경 없음)']),
@@ -1010,26 +1118,34 @@
       '## 입주민 의견', '', ...voiceMd(), '',
       '## 요청', '', '1. REV-현장변경 레이어의 R번호 위치를 원 CAD 도면에 반영', '2. 반영 뒤 REV 레이어는 끄거나 지우고 준공도면으로 확정', '3. 검토중 항목은 승인 뒤 반영', '',
       '## 변경 목록', '', '| 번호 | 내용 | 사유 | 승인 |', '|---|---|---|---|',
-      ...rows.map((r) => `| R${r.n} | ${r.id} ${r.what} | ${r.reason || '—'} | ${r.approved ? '승인' : '검토중'} |`), ''].join('\n');
+      ...rows.map(r => mdRow(`R${r.n}`, `${r.id} ${r.what}`, r.reason || '—', r.approved ? '승인' : '검토중')), ''].join('\n');
   }
   function reportMd() {
     syncReview();
     const rows = C.changeRows(MODEL, S.changes);
     return [`# ${S.name} 현장 변경 검토 보고서`, '', `- 작성: ${today()} · ${roleName()}`, `- 도면: ${(S.files || [S.name]).join(', ')} (단위 ${MODEL.units}, 대지 ${CK.site_m2}㎡, 식재지 ${CK.planting_m2}㎡)`, `- 거주자 옵션: ${profileText()}`, '',
-      `## 현장 변경 ${rows.length}건`, '', '| 번호 | 내용 | 사유 | 작성 | 승인 |', '|---|---|---|---|---|', ...rows.map((r) => `| R${r.n} | ${r.id} ${r.what} | ${r.reason || '—'} | ${r.by} ${r.at} | ${r.approved ? '승인' : '검토중'} |`), '',
+      `## 현장 변경 ${rows.length}건`, '', '| 번호 | 내용 | 사유 | 작성 | 승인 |', '|---|---|---|---|---|', ...rows.map(r => mdRow(`R${r.n}`, `${r.id} ${r.what}`, r.reason || '—', `${r.by} ${r.at}`, r.approved ? '승인' : '검토중')), '',
       ...window.AuraSiteReview.markdown(),
       '## 입주민 의견', '', ...voiceMd(), '',
       `## 충돌 ${CONF.length}건`, '', ...(CONF.length ? CONF.map((c) => `- [${c.sev}·${CAUSE[c.cause] || '원 설계'}] ${c.msg}`) : ['- 없음']), '',
       '## 변경 절차 (공동주택관리법)', '', ...(PROC.tier === 'none' ? ['- 변경 없음'] : [`- 판정: **${PROC.label}** · ${PROC.how}`, ...PROC.reasons.map((r) => `- ${r}`), `- 근거: ${PROC.basis}`]), '',
       '## 법령 기준', '', `- 단지 설정: ${L.REGIONS[LAW.site.region].label}, ${L.ZONES[LAW.site.zone].label}, ${LAW.site.households ? `${LAW.site.households}세대` : '세대수 미입력'}, 대지 ${LAW.site_m2}㎡, 의무 조경면적 ${LAW.duty_m2}㎡ (${Math.round(LAW.ratio * 1000) / 10}%)`, '',
       '| 구분 | 항목 | 도면 값 | 기준 | 판정 | 근거 | 확인 수준 |', '|---|---|---|---|---|---|---|',
-      ...LAW.groups.flatMap((g) => g.items.map((i) => `| ${g.label} | ${i.label} | ${i.value} | ${i.need} | ${STAT(i.ok)[1]} | ${i.basis} | ${i.level} |`)),
-      ...spacing().map((i) => `| 이격 거리 | ${i.label} | ${i.value} | ${i.need} | ${STAT(i.ok)[1]} | ${i.basis} | ${i.level} |`), '',
+      ...LAW.groups.flatMap((g) => g.items.map(i => mdRow(g.label, i.label, i.value, i.need, STAT(i.ok)[1], i.basis, i.level))),
+      ...spacing().map(i => mdRow('이격 거리', i.label, i.value, i.need, STAT(i.ok)[1], i.basis, i.level)), '',
       '> 기준값은 검토 보조용. 법령·조례·발주처 기준 원문 확인 필요. 정식 설계·시공 승인을 대신하지 않음.', ''].join('\n');
   }
 
   // ------------------------------------------------------------ 이벤트
   document.addEventListener('click', async (e) => {
+    const residentLink = e.target.closest('a[href*="resident.html?project="]');
+    if (residentLink && projectContext) {
+      e.preventDefault();
+      const context = projectContext, href = residentLink.href;
+      const saved = await context.pending;
+      if (saved && context === projectContext && !context.stale) location.assign(href);
+      return;
+    }
     const sm = e.target.closest('.f-site > summary'); if (sm) { S.siteOpen = !sm.parentElement.open; save(); return; }
     const rs = e.target.closest('details[data-rsec] > summary'); if (rs) { S.revOpen = { ...(S.revOpen || {}), [rs.parentElement.dataset.rsec]: !rs.parentElement.open }; save(); return; }   // 검토 구획 펼침 기억
     const lawRow = !e.target.closest('button') && e.target.closest('tr[data-law].tap');   // 법령 항목: 누르면 근거 펼침
@@ -1051,6 +1167,19 @@
       pickingDrawing = d.act === 'reopen';
       msg = null;
       render(); return;
+    }
+    if (d.act === 'reload-project') { location.reload(); return; }
+    if (d.projectOpen && !openingDrawing) {
+      openingDrawing = true;
+      try {
+        await projectContext?.pending;
+        const record = await Projects.project(d.projectOpen);
+        if (!record) throw new Error('이 기기에서 단지를 찾을 수 없습니다.');
+        restoreStored(record);
+        S.step = 1; msg = null;
+      } catch (error) { msg = `저장한 도면을 열지 못했습니다. ${error.message}`; }
+      finally { openingDrawing = false; render(); }
+      return;
     }
     if (d.act === 'print') { window.print(); return; }
     if (d.act === 'parcels') { S.parcelsOn = S.parcelsOn === false; if (viewer) viewer.setParcels(S.parcelsOn); renderSide(); save(); return; }   // 지적선 켜기·끄기 (앵커 parcels)
@@ -1143,7 +1272,7 @@
       S.siteOpen = true; refresh(); if (k === 'carsPer' || k === 'households' || k === 'built') loadViewer(); return;
     }
     if (t.dataset.layer) {
-      if (openingDrawing) return;
+      if (openingDrawing || projectContext?.stale) return;
       openingDrawing = true;
       msg = null;
       try {
@@ -1179,6 +1308,9 @@
     try {
       clearanceModules = await Promise.all([import('./zones.js'), import('./terrain.js'), import('./site-layout.js')]);
     } catch (e) { console.warn('현장 정리 제안 모듈을 열지 못했습니다.', e); }
+    if (S.project || S.files?.length) busy('저장한 도면 여는 중');
+    await boot();
+    await projectList();
     const sample = location.hash.slice(1);
     if (Object.hasOwn(SETS, sample) || sample === 'demo') {
       history.replaceState(null, '', location.pathname + location.search);
@@ -1187,8 +1319,7 @@
       else if (await openSample()) go(2);
       return;
     }
-    if (S.files?.length) busy('저장한 도면 여는 중');
-    await boot(); busy(null); render();
+    busy(null); render();
   }
   start();
 })();

@@ -36,6 +36,23 @@
 
   let S = (() => { try { return { ...fresh(), ...JSON.parse(localStorage.getItem(KEY)) }; } catch { return fresh(); } })();
   if (!ROLES[S.role]) S.role = 'pro';   // 예전 역할(관리사무소) 저장값
+  if (S.review.approved && !S.review.approved.version) {
+    // 예전 기록은 최종 도면의 검토가 끝나고 승인한 경우만 현재 버전에 연결한다.
+    const approval = S.review.log.findLastIndex(e => e.what === '시공 승인 기록');
+    const revision = S.review.log.findLastIndex(e => /^v\d+:/.test(e.what));
+    if (S.chosen && approval > revision && S.review.items?.every(it => it.judgement.trim())) {
+      Object.assign(S.review.approved, { plan: S.chosen.key, version: S.chosen.version });
+    } else S.review.approved = null;
+  }
+  const currentApproval = () => {
+    const a = S.review.approved;
+    return a && S.chosen && a.plan === S.chosen.key && a.version === S.chosen.version ? a : null;
+  };
+  function revokeApproval(reason) {
+    if (!S.review.approved) return;
+    S.review.approved = null;
+    S.review.log.push({ what: reason, who: ROLES[S.role], at: now() });
+  }
   const SRC = { claude: '자동 정리(Claude)', rules: '자동 정리(규칙)', user: '직접 입력' };
   const VOTES = [
     { k: 'A', label: 'A안 선호' }, { k: 'B', label: 'B안 선호' },
@@ -105,7 +122,7 @@
   // ------------------------------------------------------------ 헤더·탭
   function renderChrome() {
     document.getElementById('steps').innerHTML = STEPS.map((st, i) => {
-      const cls = st.n === S.step ? 'now' : st.n < S.step || (st.n === 2 && S.result && S.step !== 2) || (st.n === 3 && S.review.approved) ? 'done' : '';
+      const cls = st.n === S.step ? 'now' : st.n < S.step || (st.n === 2 && S.result && S.step !== 2) || (st.n === 3 && currentApproval()) ? 'done' : '';
       return `${i ? '<li class="sep" aria-hidden="true"></li>' : ''}<li><button class="step ${cls}" data-action="go" data-step="${st.n}" ${reachable(st.n) ? '' : 'disabled'} ${st.n === S.step ? 'aria-current="step"' : ''}><span class="num">${st.n}</span>${st.label}</button></li>`;
     }).join('');
     document.getElementById('compactStep').textContent = `${S.step}/3 ${STEPS[S.step - 1].label}`;
@@ -698,8 +715,10 @@
   // ------------------------------------------------------------ 3. 시공 전 검토
   async function ensureReview() {
     if (S.review.items) return;
+    const review = S.review, chosen = S.chosen, version = chosen?.version;
     const res = await api('/api/review', { other_requests: (S.req && S.req.other_requests) || [] });
-    S.review.items = res.items;
+    if (review !== S.review || chosen !== S.chosen || version !== S.chosen?.version || review.items) return;
+    review.items = res.items;
     STATUSES = res.statuses;
     render();
   }
@@ -800,10 +819,10 @@
           <h2>기록</h2>
           <ul class="log">
             ${Rv.log.map((l) => `<li><span class="dot"></span><span><b>${esc(l.what)}</b><br><span class="small muted">${esc(l.who)} · ${esc(l.at)}</span></span></li>`).join('')}
-            ${Rv.approved ? '' : '<li><span class="dot wait"></span><span><b>시공 승인</b><br><span class="small muted">미기록. 선호안 선택과 별도</span></span></li>'}
+            ${currentApproval() ? '' : '<li><span class="dot wait"></span><span><b>시공 승인</b><br><span class="small muted">현재 배치 버전 승인 대기</span></span></li>'}
           </ul>
         </div>
-        <button class="btn primary big" data-action="approve" ${S.role === 'pro' && judged === Rv.items.length && !Rv.approved ? '' : 'disabled'}>${Rv.approved ? '시공 승인 기록됨' : '시공 승인 기록'}</button>
+        <button class="btn primary big" data-action="approve" ${S.role === 'pro' && judged === Rv.items.length && !currentApproval() ? '' : 'disabled'}>${currentApproval() ? '시공 승인 기록됨' : '시공 승인 기록'}</button>
         ${S.role === 'pro' ? (judged < Rv.items.length ? `<p class="small muted" style="margin:-6px 0 0;text-align:center">모든 항목에 판단을 적어야 기록 가능 (${judged}/${Rv.items.length})</p>` : '') : '<p class="small muted" style="margin:-6px 0 0;text-align:center">시공 승인은 조경 설계·시공 담당만 기록</p>'}
         <div class="no-print exports">
           <button class="btn" data-action="download-md">보고서 MD</button>
@@ -882,7 +901,7 @@
       '## 4. 시공 전 점검', '', '| 항목 | 필요 자료 | 담당 | 자료 상태 | 담당자 판단 |', '|---|---|---|---|---|',
       ...S.review.items.map((i) => `| ${i.title} | ${i.docs} | ${i.owner} | ${i.status} | ${cell(i.judgement || '—')} |`),
       '', '### 기록', ...S.review.log.map((l) => `- ${l.at} · ${l.who} · ${l.what}`),
-      `- 시공 승인: ${S.review.approved ? `${S.review.approved.who} · ${S.review.approved.at}` : '아직 아님'}`, '',
+      `- 시공 승인: ${currentApproval() ? `${currentApproval().who} · ${currentApproval().at}` : '아직 아님'}`, '',
       '## 제외 범위', '',
       '- 실측, 정식 설계도, 구조 검토, 공사, 법적 승인, 복잡한 3D 모델링',
       '- 전문 설계·현장 안전 판정·법적 시공 승인을 대신하지 않음. 선호안 선택은 시공 승인이 아님',
@@ -1166,13 +1185,19 @@
         const E = S.edit, C = S.chosen;
         const d = E.preview.layout.planting_m2 - C.layout.planting_m2;
         const desc = `${E.selected} 이동 (식재 ${d >= 0 ? '+' : ''}${d}㎡)`;
+        revokeApproval(`v${C.version} 승인 해제 · 배치 수정`);
         C.layout = E.preview.layout; C.version += 1; C.edits.push(desc);
         S.review.log.push({ what: `v${C.version}: ${desc}`, who: ROLES[S.role], at: now() });
         S.review.items = null; E.preview = null; render(); break;
       }
       case 'edit-cancel': S.edit.preview = null; S.edit.error = null; render(); break;
       case 'to-review': S.step = 3; render(); window.scrollTo(0, 0); break;
-      case 'approve': S.review.approved = { who: ROLES[S.role], at: now() }; S.review.log.push({ what: '시공 승인 기록', who: ROLES[S.role], at: now() }); render(); break;
+      case 'approve':
+        if (S.role === 'pro' && S.chosen && S.review.items?.length && S.review.items.every(it => it.judgement.trim()) && !currentApproval()) {
+          S.review.approved = { plan: S.chosen.key, version: S.chosen.version, who: ROLES[S.role], at: now() };
+          S.review.log.push({ what: '시공 승인 기록', who: ROLES[S.role], at: now() }); render();
+        }
+        break;
       case 'download-md': download(`같은공간_납품보고서_${S.chosen.key}-v${S.chosen.version}.md`, summaryMarkdown(), 'text/markdown'); break;
       case 'download-json': download(`같은공간_계획안_${S.chosen.key}-v${S.chosen.version}.json`, JSON.stringify({ site: SITE.id, request: S.req, messages: S.messages.filter((m) => m.who === 'me').map((m) => m.text), chosen: S.chosen, reason: S.reason, votes: polling() ? { poll: S.poll.id, created: S.pollData.created, closed: S.pollData.closed, counts: S.pollData.counts, n: S.pollData.n, comments: S.pollData.comments, pins: pollPins() } : S.votes, explain: S.explain || null, digest: S.digest ? { ...S.digest, key: undefined } : null, quantities: quantities(S.chosen.layout).map(([item, qty, basis]) => ({ item, qty, basis })), confirm_log: S.confirmLog, review: S.review }, null, 2), 'application/json'); break;
       case 'print': window.print(); break;
@@ -1243,12 +1268,14 @@
       invalidate(); render();
     } else if (k === 'status') {
       const it = S.review.items[+t.dataset.i];
+      if (it.status !== t.value) revokeApproval(`v${S.chosen.version} 승인 해제 · 자료 상태 변경`);
       it.status = t.value;
       S.review.log.push({ what: `자료 상태: ${it.title} → ${t.value}`, who: ROLES[S.role], at: now() });
       render();
     } else if (k === 'judge') {
       const it = S.review.items[+t.dataset.i];
       const had = it.judgement.trim();
+      if (it.judgement !== t.value) revokeApproval(`v${S.chosen.version} 승인 해제 · 검토 판단 변경`);
       it.judgement = t.value;
       if (t.value.trim() && !had) S.review.log.push({ what: `담당자 판단 기록: ${it.title}`, who: ROLES[S.role], at: now() });
       renderReview({ sideOnly: true }); save();

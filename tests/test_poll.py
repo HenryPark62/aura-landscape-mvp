@@ -1,4 +1,7 @@
 """주민 투표방 API."""
+import json
+
+import httpx
 from fastapi.testclient import TestClient
 
 import aura.poll as poll
@@ -49,6 +52,57 @@ def test_poll_errors(tmp_path):
     assert c.post(f"/api/polls/{pid}/vote", json={"k": "A", "voter": "phone-001", "comment": "x" * 81}).status_code == 422
     # B안이 없는 투표방에 B 투표는 무시
     assert c.post(f"/api/polls/{pid}/vote", json={"k": "B", "voter": "phone-001"}).json()["n"] == 0
+
+
+def test_poll_persistence_failure_retries_without_losing_previous_votes(tmp_path, monkeypatch):
+    c = client(tmp_path)
+    room = c.post('/api/polls', json={'plans': plans()}).json()
+    voter = {'k': 'A', 'voter': 'phone-001'}
+    url = f"/api/polls/{room['id']}"
+    assert c.post(f'{url}/vote', json=voter).status_code == 200
+    with monkeypatch.context() as patch:
+        # A directory cannot be atomically replaced by the new file.
+        blocked = tmp_path / 'blocked'
+        blocked.mkdir()
+        patch.setattr(poll._store, 'path', blocked)
+        assert c.post(f'{url}/vote', json={**voter, 'k': 'B'}).status_code == 503
+        assert c.post(f'{url}/close', json={'admin': room['admin']}).status_code == 503
+        assert c.post('/api/polls', json={'plans': plans()}).status_code == 503
+        current = c.get(url).json()
+        assert current['counts']['A'] == 1 and current['closed'] is None
+    assert c.post(f'{url}/vote', json={**voter, 'k': 'B'}).status_code == 200
+    poll._store = poll.PollStore(tmp_path / 'polls.json')
+    current = c.get(url).json()
+    assert current['n'] == 1 and current['counts']['B'] == 1
+
+
+def test_gist_poll_requires_a_successful_write(tmp_path, monkeypatch):
+    monkeypatch.setenv('AURA_POLL_GIST_ID', 'fixture')
+    monkeypatch.setenv('AURA_GITHUB_TOKEN', 'fixture')
+    remote = {'data': '{}', 'offline': False}
+
+    def get(url, **_):
+        return httpx.Response(200, request=httpx.Request('GET', url),
+                              json={'files': {'polls.json': {'content': remote['data']}}})
+
+    def patch(url, *, json, **_):
+        if not remote['offline']:
+            remote['data'] = json['files']['polls.json']['content']
+        return httpx.Response(503 if remote['offline'] else 200, request=httpx.Request('PATCH', url))
+
+    monkeypatch.setattr(httpx, 'get', get)
+    monkeypatch.setattr(httpx, 'patch', patch)
+    c = client(tmp_path)
+    pid = c.post('/api/polls', json={'plans': plans()}).json()['id']
+    remote['offline'] = True
+    url = f'/api/polls/{pid}'
+    v = {'k': 'A', 'voter': 'phone-001'}
+    assert c.post(f'{url}/vote', json=v).status_code == 503
+    assert c.get(url).json()['n'] == 0
+    assert not json.loads(remote['data'])[pid]['votes']
+    remote['offline'] = False
+    assert c.post(f'{url}/vote', json=v).status_code == 200
+    assert json.loads(remote['data'])[pid]['votes']['phone-001']['k'] == 'A'
 
 
 def test_poll_pins(tmp_path):

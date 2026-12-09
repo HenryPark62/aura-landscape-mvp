@@ -90,15 +90,15 @@ ws.addEventListener('message', (ev) => {
   const m = JSON.parse(ev.data);
   if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.rej(new Error(m.error.message)) : p.res(m.result); }
 });
-const send = (method, params = {}) => new Promise((res, rej) => { const i = ++id; pending.set(i, { res, rej }); ws.send(JSON.stringify({ id: i, method, params })); });
-async function js(expr) {
-  const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
+const send = (method, params = {}, sessionId) => new Promise((res, rej) => { const i = ++id; pending.set(i, { res, rej }); ws.send(JSON.stringify({ id: i, method, params, sessionId })); });
+async function js(expr, sessionId) {
+  const r = await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }, sessionId);
   if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
   return r.result.value;
 }
-async function until(expr, what) {
+async function until(expr, what, sessionId) {
   stage = what;
-  for (let i = 0; i < 150; i++) { if (await js(expr)) return; await sleep(100); }
+  for (let i = 0; i < 150; i++) { if (await js(expr, sessionId)) return; await sleep(100); }
   throw new Error('기다리다 시간 초과: ' + what);
 }
 
@@ -170,8 +170,17 @@ async function verifyFieldHandoff(click) {
   await click('[data-dl=revised]');
   await until("!!window.__dxf", '검토용 수정 DXF 내려받기');
   if (!(await js("window.__dxf.then(d => d.name.includes('_수정_'))"))) throw Error('수정 DXF 이름');
+  const { targetId } = await send('Target.createTarget', { url:'about:blank' });
+  const { sessionId } = await send('Target.attachToTarget', { targetId, flatten:true });
+  await send('Page.navigate', { url:url+'?second-tab=1' }, sessionId);
+  await until("document.querySelector('[data-approve]:not(:checked)')", '두 번째 탭에서 승인 대기 기록 열기', sessionId);
   await click('[data-role="lh"]');
   await click('[data-act="approve-all"]');
+  await until("document.querySelector('#f-stale-project')", '다른 탭의 최신 기록 안내', sessionId);
+  await js("document.querySelector('button[data-go=\"1\"]').click()", sessionId);
+  const retained = await js(`AuraProjects.project('${project}').then(p => p.state.changes[0].approved)`);
+  if (!retained) throw Error('두 번째 탭에서 단계만 바꾸자 승인 기록이 사라짐');
+  await send('Target.closeTarget', { targetId });
   await until("!document.querySelector('[data-dl=asbuilt]').disabled", '승인 뒤 준공 열림');
   await js('delete window.__dxf');
   await click('[data-dl=asbuilt]');
@@ -203,6 +212,14 @@ async function verifyFieldHandoff(click) {
   await until("document.querySelector('[data-act=addfile]')", '다른 도면을 선택하지 않은 상태에서 기존 도면 복원');
   if (!(await js("JSON.parse(localStorage.getItem('aura-field-v1')).changes[0]?.approved"))) throw Error('파일 선택 취소로 승인 변경을 잃음');
 
+  await click('[data-act="reopen"]');
+  await click('[data-act="sample"]');
+  await until("document.querySelector('#app h1')?.innerText.includes('예시단지 중앙광장')", '다른 단지 저장');
+  await click('[data-act="reopen"]');
+  await click(`[data-project-open="${project}"]`);
+  await until("document.querySelector('#app h1')?.innerText.includes('예시 단지 조경 도면 묶음')", '저장한 단지 다시 열기');
+  if (!(await js(`AuraProjects.project('${project}').then(p => p.state.changes[0]?.approved)`))) throw Error('저장한 단지에서 승인 변경을 복원하지 못함');
+
   await click('[data-go="2"]');
   await click('button[role="tab"][data-tab="review"]');
   await js("const area=document.querySelector('[data-site=siteArea]');area.value='11111';area.dispatchEvent(new Event('change',{bubbles:true}));");
@@ -231,7 +248,7 @@ async function verifyFieldHandoff(click) {
   await click('[data-go="1"]');
   await click('[data-act="reopen"]');
   await click('[data-act="sample"]');
-  await until("document.querySelector('#app').innerText.includes('예시단지 중앙광장 조경 계획도')", '다른 도면 불러오기');
+  await until("document.querySelector('#app h1')?.innerText.includes('예시단지 중앙광장 조경 계획도')", '다른 도면 불러오기');
   await click('[data-go="2"]');
   await click('button[role="tab"][data-tab="review"]');
   const emptySite = await js("document.querySelector('[data-site=siteArea]').value === ''");
@@ -240,7 +257,7 @@ async function verifyFieldHandoff(click) {
   await click('[data-go="1"]');
   await click('[data-act="reopen"]');
   await click('[data-set="old-before"]');
-  await until("document.querySelector('#app').textContent.includes('가상 노후 단지 현황')", '노후 단지 현황 세트');
+  await until("document.querySelector('#app h1')?.textContent.includes('가상 노후 단지 현황')", '노후 단지 현황 세트');
   const oldId = await js("JSON.parse(localStorage.getItem('aura-field-v1')).project");
   await click('[data-go="2"]');
   await click('button[role="tab"][data-tab="review"]');
@@ -248,7 +265,7 @@ async function verifyFieldHandoff(click) {
   await click('[data-go="1"]');
   await click('[data-act="reopen"]');
   await click('[data-set="old-after"]');
-  await until("document.querySelector('#app').textContent.includes('가상 노후 단지 리모델링 조경 계획')", '노후 단지 계획 세트');
+  await until("document.querySelector('#app h1')?.textContent.includes('가상 노후 단지 리모델링 조경 계획')", '노후 단지 계획 세트');
   const preset = await js("JSON.parse(localStorage.getItem('aura-field-v1'))");
   const oldSets = preset.project !== oldId && preset.site.households === 504 && preset.site.built === 1990 && preset.site.carsPer === 1.25;
   return { exported, scoped: attach && emptySite && emptyVoice, oldSets };
@@ -324,6 +341,19 @@ async function fieldReview() {
   const report = await js('window.__report');
   await click('[data-go="2"]');
   await click('button[role="tab"][data-tab="review"]');   // 단지 종류는 상단 탭 대신 단지 설정의 선택 칸 (기본은 도면 자동 판정)
+  await click('.f-conf [data-selid^="T"]');
+  await click('[data-nudge]');
+  await js("const reason=document.querySelector('#reason');reason.value='현장 | 조경 협의';reason.dispatchEvent(new Event('input',{bubbles:true}));");
+  await click('[data-go="3"]');
+  await js('delete window.__report');
+  await click('[data-dl="md"]');
+  await until('window.__report', '세로줄이 든 사유의 보고서 내려받기');
+  const escaped = await js('window.__report');
+  if (!escaped.includes('현장 \\| 조경 협의')) throw Error('변경 사유의 세로줄이 표 열을 나눕니다.');
+  await click('[data-go="2"]');
+  await click('button[role="tab"][data-tab="edit"]');
+  await click('[data-act="undo"]');
+  await click('button[role="tab"][data-tab="review"]');
   await until("!!document.querySelector('select[data-kindsel]') && document.querySelector('select[data-kindsel]').options[0].text.includes('자동 · 아파트 단지')", '단지 종류 자동 판정');
   await js("const k=document.querySelector('select[data-kindsel]');k.value='villa';k.dispatchEvent(new Event('change',{bubbles:true}))");
   await until("!!document.querySelector('.f-sun-map') && document.querySelector('#site-analysis').innerText.includes('아파트 유형에서 계산')", '주택 유형으로 변경 뒤 자동 재계산');
@@ -386,6 +416,21 @@ if (process.argv.includes('--field')) {
   await until('!!window.__dl', '보고서 내려받기');
   out.md = await js(`fetch(__dl.href).then((r) => r.text())`);
   out.mdName = await js('__dl.name');
+
+  await js(`__t.role('pro'); document.querySelector('[data-action="go"][data-step="2"]').click();`);
+  await until("document.querySelector('#editPanel [data-shelter]')", '승인 뒤 배치 수정');
+  const move = await js(`(() => {
+    const layout = JSON.parse(localStorage.getItem('aura-mvp-v1')).chosen.layout;
+    for (const shelter of layout.shelters) for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      if (AuraLocal.handle('api/edit/move', {layout, target_id:shelter.id, dx, dy}).ok) return {id:shelter.id, dx, dy};
+    }
+  })()`);
+  if (!move) throw Error('수정 테스트에 이동 가능한 쉼터가 없습니다.');
+  await js(`document.querySelector('#editPanel [data-shelter="${move.id}"]').dispatchEvent(new MouseEvent('click', {bubbles:true}));
+    document.querySelector('[data-action="move"][data-dx="${move.dx}"][data-dy="${move.dy}"]').click();`);
+  await until("document.querySelector('[data-action=edit-apply]')", '새 버전 미리보기');
+  await js("document.querySelector('[data-action=edit-apply]').click(); document.querySelector('[data-action=to-review]').click();");
+  await until("document.querySelector('[data-action=approve][disabled]')?.textContent.trim() === '시공 승인 기록' && JSON.parse(localStorage.getItem('aura-mvp-v1')).chosen.version === 2", 'v2의 승인 대기 확인');
   finish(0, out);
 } catch (e) {
   console.error(e.stack || String(e));

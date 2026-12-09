@@ -14,7 +14,7 @@ def test_cad_engine():
     out = subprocess.run([NODE, str(ROOT / "tests" / "cad_check.js")], capture_output=True, text=True,
                          encoding="utf-8", timeout=240, stdin=subprocess.DEVNULL)
     assert out.returncode == 0, out.stderr[-3000:]
-    assert "cad ok 23" in out.stdout
+    assert "cad ok 24" in out.stdout
 
 
 @pytest.mark.skipif(NODE is None, reason="node 없음")
@@ -23,7 +23,7 @@ def test_law_rules():
     out = subprocess.run([NODE, str(ROOT / "tests" / "law_check.js")], capture_output=True, text=True,
                          encoding="utf-8", timeout=240, stdin=subprocess.DEVNULL)
     assert out.returncode == 0, out.stderr[-3000:]
-    assert "law ok 10" in out.stdout
+    assert "law ok 11" in out.stdout
 
 
 @pytest.mark.skipif(NODE is None, reason="node 없음")

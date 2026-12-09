@@ -9,10 +9,9 @@
  * - margin: 기준까지 남은 여유 (수량·면적). 편집할 때 "몇 주까지 빼도 되는지"에 씀
  */
 (function (root, factory) {
-  const api = factory();
-  if (typeof module === 'object' && module.exports) module.exports = api;
-  else root.AuraLaw = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./cad.js'));
+  else root.AuraLaw = factory(root.AuraCad);
+})(typeof self !== 'undefined' ? self : this, function (Cad) {
   'use strict';
 
   const r1 = (v) => Math.round(v * 10) / 10;
@@ -107,7 +106,7 @@
     const planting = model.areas.filter((a) => a.cls === 'planting'), hedges = model.areas.filter((a) => a.cls === 'shrubmass');
     const paving = model.areas.filter((a) => a.cls === 'paving'), buildings = model.areas.filter((a) => a.cls === 'building');
     const sum = (arr) => arr.reduce((s, a) => s + a.area, 0);
-    const natural = sum(planting.filter((a) => groundOf(a) === 'natural')), artificial = sum(planting.filter((a) => groundOf(a) === 'artificial'));
+    const { total: plantA, natural, artificial } = Cad.plantingAreas(model.areas);
     const trees = live.filter((o) => o.cat === 'tree');
     const credit = trees.reduce((s, o) => s + creditOf(o), 0);
     const everCredit = trees.filter((o) => o.evergreen).reduce((s, o) => s + creditOf(o), 0);
@@ -117,7 +116,7 @@
     const hasSpecies = hedges.some((a) => a.species && a.species.length);
     const everShrubs = hedges.filter((a) => (a.species || []).some((s) => EVERGREEN_SHRUB_STRICT.test(s))).reduce((s, a) => s + hedgeCount(a), 0)
       + soloShrubs.filter((o) => o.evergreen || EVERGREEN_SHRUB_STRICT.test(o.label || '')).length;
-    return { live, site, planting, hedges, paving, buildings, plantA: sum(planting), natural, artificial, groundKnown: natural + artificial > 0, pavA: sum(paving),
+    return { live, site, planting, hedges, paving, buildings, plantA, natural, artificial, groundKnown: natural + artificial > 0, pavA: sum(paving),
       trees, credit, everCredit, shrubs, everShrubs, hasSpecies };
   }
 

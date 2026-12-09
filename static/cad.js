@@ -210,7 +210,10 @@
   ];
   const LAYER_CLASSES = { boundary: '대지 경계', building: '건물', paving: '포장', planting: '식재지', shrubmass: '관목군', tree: '수목', facility: '시설물', obstacle: '매설물·장애물', text: '문자', other: '기타 (3D 제외)' };
 
-  const classifyLayer = (name) => { for (const [k, re] of LAYER_RULES) if (re.test(name)) return k; return 'other'; };
+  const fieldLayer = (type) => type === 'manhole' ? '현장-장애물' : `현장-객체-${type}`;
+  const fieldType = (layer) => layer === '현장-장애물' ? 'manhole' : /^현장-객체-([a-z][a-z0-9]*)$/i.exec(layer)?.[1];
+  const fieldClass = (type) => TYPES[type]?.cat === 'shrub' ? 'shrubmass' : TYPES[type]?.cat;
+  const classifyLayer = (name) => { const cls = fieldClass(fieldType(name)); if (cls) return cls; for (const [k, re] of LAYER_RULES) if (re.test(name)) return k; return 'other'; };
   // 결합된 외부참조 이름 "xref-plan$0$놀이시설" → "놀이시설"
   const plainName = (n) => String(n || '').replace(/^.*\$0\$/, '');
   const blockType = (name, layerCls, layer = '') => {
@@ -535,13 +538,15 @@
       }
       if (e.type === 'LEADER') {   // 인출선: 화살 끝(수목)과 꼬리(수종명) 연결
         const xs = e.all(10), ys = e.all(20);
-        if (xs.length >= 2) out.texts.push({ leader: true, layer: e.layer, pts: xs.map((x, i) => [X(x), Y(ys[i])]) });
+        if (xs.length >= 2) out.texts.push({ leader: true, layer: e.layer, src, ent: ei, pts: xs.map((x, i) => [X(x), Y(ys[i])]) });
         return;
       }
       if (e.type === 'CIRCLE' && ['tree', 'shrubmass', 'obstacle', 'facility'].includes(cls)) {
-        const type = cls === 'tree' ? 'tree' : cls === 'shrubmass' ? 'shrub' : cls === 'obstacle' ? 'manhole' : 'facility';
+        const tagged = fieldType(e.layer);
+        const type = fieldClass(tagged) === cls ? tagged : cls === 'tree' ? 'tree' : cls === 'shrubmass' ? 'shrub' : cls === 'obstacle' ? 'manhole' : 'facility';
         const r = S(e.num(40));
-        out.objects.push(mk(type, { x: X(e.num(10)), y: Y(e.num(20)), r, w: 2 * r, d: 2 * r, ent: ei, layer: e.layer, src }));
+        const shape = tagged === type && cls === 'facility' ? {} : { r, w: 2 * r, d: 2 * r };
+        out.objects.push(mk(type, { x: X(e.num(10)), y: Y(e.num(20)), ...shape, ent: ei, layer: e.layer, src }));
         return;
       }
       if (e.type === 'INSERT') {
@@ -605,7 +610,7 @@
   }
 
   // 시설 이름 표기 + 인출선: 블록 없이 선으로만 그린 시설(파고라·의자·앉음벽·수경시설 등)을 화살 끝 자리에 종류 기본 크기로 세움
-  // 같은 종류 시설이 이미 그 근처에 있으면(블록으로 읽힌 것) 더하지 않음. 원본 엔티티가 없어 수정 도면에는 위치 표시만 남음
+  // 같은 종류 시설이 이미 그 근처에 있으면 더하지 않는다. 인출선의 원본을 기록해 도면에 변경할 수 있게 한다.
   function readFacilityLabels(m, boundary) {
     const leaders = m.texts.filter((t) => t.leader && t.pts.length >= 2);
     const labels = m.texts.filter((t) => !t.leader && /[가-힣]{2,}/.test(t.s) && !/_(Name|Size)$/i.test(t.layer) && !/^\d+\s*-/.test(t.s));
@@ -622,7 +627,7 @@
         if (boundary && !inPoly(tip, boundary)) continue;
         const T = TYPES[type];
         if (m.objects.some((o) => o.type === type && Math.hypot(o.x - tip[0], o.y - tip[1]) < Math.max(5, o.w || 0, o.d || 0))) continue;
-        m.objects.push({ id: '', type, cat: T.cat, label: t.s.replace(/\s+/g, ''), r: T.r, w: T.w, d: T.d, h: T.h, rot: 0, evergreen: false, origin: 'design', x: tip[0], y: tip[1], layer: t.layer, byLabel: true, src: 0 });
+        m.objects.push({ id: '', type, cat: T.cat, label: t.s.replace(/\s+/g, ''), r: T.r, w: T.w, d: T.d, h: T.h, rot: 0, evergreen: false, origin: 'design', x: tip[0], y: tip[1], layer: t.layer, byLabel: true, src: l.src, ent: l.ent });
         n += 1;
       }
     }
@@ -807,7 +812,7 @@
     const key = (drawing, o) => {
       const source = drawing.docs[o.src || 0];
       const ent = source?.doc.entities[o.ent];
-      return JSON.stringify([o.byLabel ? null : source?.name.toLowerCase(), ent?.handle ?? o.ent,
+      return JSON.stringify([source?.name.toLowerCase(), ent?.handle ?? o.ent,
         o.layer, o.type, o.label, o.x0, o.y0, o.rot, o.r, o.w, o.d, o.h, o.pts]);
     };
     const oldObjects = new Map(before.model.objects.map(o => [o.id, o]));
@@ -1001,10 +1006,75 @@
     return out;
   }
 
+  // 꼭짓점과 변 교차점 사이에서는 단면 구간의 양끝이 선형이다.
+  // 각 구간의 중앙 단면에서 겹친 높이를 한 번만 세면 합집합 면적을 얻는다.
+  function coverageArea(shapes) {
+    const xs = new Set(), edges = [];
+    let areaWithoutOutline = 0;
+    for (const [id, shape] of shapes.entries()) {
+      const pts = shape.pts;
+      if (!pts || pts.length < 3) { areaWithoutOutline += shape.area || 0; continue; }
+      for (const [i, [x, y]] of pts.entries()) {
+        const [u, v] = pts[(i + 1) % pts.length];
+        xs.add(x);
+        if (x === u) continue;
+        edges.push(x < u ? { id, x, y, u, v } : { id, x: u, y: v, u: x, v: y });
+      }
+    }
+    edges.sort((a, b) => a.x - b.x);
+    const at = (e, x) => e.y + (e.v - e.y) * (x - e.x) / (e.u - e.x);
+    for (const [i, a] of edges.entries()) {
+      for (let j = i + 1; j < edges.length && edges[j].x < a.u; j++) {
+        const b = edges[j];
+        if (a.id === b.id || Math.max(a.y, a.v) < Math.min(b.y, b.v) || Math.max(b.y, b.v) < Math.min(a.y, a.v)) continue;
+        const right = Math.min(a.u, b.u), left = b.x;
+        const da = at(a, left) - at(b, left), db = at(a, right) - at(b, right);
+        if (da * db < 0) xs.add(left + (right - left) * da / (da - db));
+      }
+    }
+    const boundaries = [...xs].sort((a, b) => a - b);
+    let total = areaWithoutOutline, first = 0, active = [];
+    for (let i = 1; i < boundaries.length; i++) {
+      const dx = boundaries[i] - boundaries[i - 1];
+      if (dx <= 1e-9) continue;
+      const x = boundaries[i - 1] + dx / 2, atPolygon = new Map();
+      while (first < edges.length && edges[first].x < x) active.push(edges[first++]);
+      active = active.filter(e => e.u > x);
+      for (const e of active) {
+        if (!atPolygon.has(e.id)) atPolygon.set(e.id, []);
+        atPolygon.get(e.id).push(at(e, x));
+      }
+      const segments = [];
+      for (const ys of atPolygon.values()) {
+        ys.sort((a, b) => a - b);
+        for (let j = 1; j < ys.length; j += 2) segments.push([ys[j - 1], ys[j]]);
+      }
+      let top = -Infinity;
+      for (const [lo, hi] of segments.sort((a, b) => a[0] - b[0])) {
+        total += Math.max(0, hi - Math.max(lo, top)) * dx;
+        top = Math.max(top, hi);
+      }
+    }
+    return total;
+  }
+
+  const plantingCache = new WeakMap();
+  function plantingAreas(areas) {
+    if (plantingCache.has(areas)) return plantingCache.get(areas);
+    const planting = areas.filter(a => a.cls === 'planting');
+    const natural = planting.filter(a => /자연/.test(a.layer || ''));
+    const formed = planting.filter(a => !natural.includes(a) && /인공|옥상|데크/.test(a.layer || ''));
+    const ground = coverageArea(natural);
+    const amounts = { total: coverageArea(planting), natural: ground,
+      artificial: Math.max(0, coverageArea([...natural, ...formed]) - ground) };
+    plantingCache.set(areas, amounts);
+    return amounts;
+  }
+
   function checks(m, guide = GUIDE) {
     const live = m.objects.filter((o) => !o.deleted);
     const site = area(m.boundary);
-    const plantA = m.areas.filter((a) => a.cls === 'planting').reduce((s, a) => s + a.area, 0);
+    const plantA = plantingAreas(m.areas).total;
     const shrubA = m.areas.filter((a) => a.cls === 'shrubmass').reduce((s, a) => s + a.area, 0);
     const trees = live.filter((o) => o.cat === 'tree'), ever = trees.filter((o) => o.evergreen).length;
     const credit = trees.reduce((s, o) => s + creditOf(o), 0), big = trees.filter((o) => creditOf(o) > 1).length;
@@ -1091,15 +1161,20 @@
     const mode = opts.mode || 'revised';   // 'revised' 수정 도면 | 'asbuilt' 준공도면
     const cur = applyChanges(model, changes);
     const W = writer(doc), inv = 1 / model.scale, U = (v) => v * inv;
-    const byEnt = new Map(cur.objects.filter((o) => o.ent != null).map((o) => [o.ent, o]));
-    const REV = 'REV-현장변경', OBS = '현장-장애물', ABL = '준공-표기';
+    const byEnt = new Map(cur.objects.filter(o => o.ent != null && !o.byLabel).map(o => [o.ent, o]));
+    const replacedLeaders = new Set(cur.objects.filter(o => o.byLabel && o.ent != null && (o.deleted || o.moved)).map(o => o.ent));
+    const REV = 'REV-현장변경', ABL = '준공-표기';
     const out = [];
     const emit = (pairs) => { for (let k = 0; k < pairs.length; k += 2) out.push(pairs[k].length < 3 ? pairs[k].padStart(3, ' ') : pairs[k], pairs[k + 1]); };
     const L = doc.lines;
     const E = doc.sections.ENTITIES;
     const lt = doc.layerTable;
-    const added = cur.objects.filter((o) => o.origin === 'field' && !o.deleted);
     const blockFor = (type) => { const o = model.objects.find((q) => q.type === type && q.block); return o ? o.block : null; };
+    const added = cur.objects.filter(o => !o.deleted && (o.origin === 'field' || (o.byLabel && replacedLeaders.has(o.ent)))).map(o => {
+      const block = o.origin === 'field' && o.cat !== 'obstacle' ? blockFor(o.type) : null;
+      const layer = block ? model.objects.find(q => q.type === o.type && q.block === block).layer : fieldLayer(o.type);
+      return { o, layer, block };
+    });
     const date = opts.date || new Date().toISOString().slice(0, 10);
     const ext = model.ext, tx = U(ext[2] + 3), th = U(0.6);
     let i = 0;
@@ -1113,8 +1188,15 @@
     if (lt) {
       copy(0, P[lt.end].li);
       if (mode === 'revised') emit(W.layer(REV, 1));
-      if (cur.objects.some((o) => o.cat === 'obstacle' && o.origin === 'field')) emit(W.layer(OBS, 6));
       if (mode === 'asbuilt') emit(W.layer(ABL, 5));
+      const knownLayers = new Set(doc.layers.map(l => l.name.toLowerCase()));
+      for (const { o, layer, block } of added) {
+        for (const name of (!block && o.cat === 'facility' ? [layer, `${layer}-Name`] : [layer])) {
+          if (knownLayers.has(name.toLowerCase())) continue;
+          emit(W.layer(name, o.cat === 'obstacle' ? 6 : 7));
+          knownLayers.add(name.toLowerCase());
+        }
+      }
       i = P[lt.end].li;
     }
     copy(i, firstEnt);
@@ -1122,7 +1204,7 @@
     doc.entities.forEach((e, ei) => {
       const o = byEnt.get(ei);
       const a = P[e.start].li, b = e.end < P.length ? P[e.end].li : L.length;
-      if (o && o.deleted) return;
+      if (replacedLeaders.has(ei) || (o && o.deleted)) return;
       if (o && (o.x !== o.x0 || o.y !== o.y0)) {
         const seg = L.slice(a, b);
         const mainLen = P[e.mainEnd] ? P[e.mainEnd].li - a : seg.length;
@@ -1136,15 +1218,13 @@
       } else copy(a, b);
     });
     // 3) 현장 추가 객체
-    for (const o of added) {
-      const layer = o.cat === 'obstacle' ? OBS : (model.objects.find((q) => q.type === o.type) || model.objects.find((q) => q.cat === o.cat) || { layer: REV }).layer;
-      const blk = o.cat !== 'obstacle' && blockFor(o.type);
-      if (blk) emit(W.insert(layer, blk, [U(o.x), U(o.y)]));
+    for (const { o, layer, block } of added) {
+      if (block) emit(W.insert(layer, block, [U(o.x), U(o.y)]));
       else if (o.cat === 'facility') {   // 블록 없는 시설: 중심 원(다시 읽을 때 위치 유지) + 외곽선 + 이름
         emit(W.circle(layer, [U(o.x), U(o.y)], U(Math.min(o.w, o.d) / 2)));
         const cs = corners(o);
         cs.forEach((c, k) => emit(W.line(layer, [U(c[0]), U(c[1])], [U(cs[(k + 1) % 4][0]), U(cs[(k + 1) % 4][1])])));
-        emit(W.text(layer, [U(o.x - Math.min(o.w, 2.4) / 2), U(o.y - 0.15)], U(0.3), `${o.id} ${o.label}`));
+        emit(W.text(`${layer}-Name`, [U(o.x - Math.min(o.w, 2.4) / 2), U(o.y - 0.15)], U(0.3), `${o.id} ${o.label}`));
       }
       else emit(W.circle(layer, [U(o.x), U(o.y)], U(o.r || Math.max(o.w, o.d) / 2), o.cat === 'obstacle' ? 6 : null));
       if (o.cat === 'obstacle') emit(W.text(layer, [U(o.x + (o.r || 0.5) + 0.2), U(o.y)], U(0.35), `${o.id} ${o.label} (현장 확인 ${date})`));
@@ -1450,5 +1530,5 @@
     }));
   }
 
-  return { reviewSurfaces, GUIDE, TYPES, KINDS, detectKind, UI_CATS, PROFILE, advise, placeCheck, moveCheck, findSpots, nearestClear, LAYER_CLASSES, classifyLayer, blockType, decode, encode, readDoc, buildModel, buildSet, load, loadSet, applyChanges, rebaseChanges, planVersion, conflicts, checks, exportDxf, exportSet, changeRows, creditOf, parseSpec, lineWalkWidths, geom: { area, inPoly, stripWidth, corners, distTo, isRound } };
+  return { reviewSurfaces, GUIDE, TYPES, KINDS, detectKind, UI_CATS, PROFILE, advise, placeCheck, moveCheck, findSpots, nearestClear, LAYER_CLASSES, classifyLayer, blockType, decode, encode, readDoc, buildModel, buildSet, load, loadSet, applyChanges, rebaseChanges, planVersion, conflicts, checks, plantingAreas, exportDxf, exportSet, changeRows, creditOf, parseSpec, lineWalkWidths, geom: { area, inPoly, stripWidth, corners, distTo, isRound } };
 });
