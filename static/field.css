@@ -302,3 +302,35 @@ button.f-stat:hover{border-color:var(--hair-strong)}
 .f-voice-bars em{grid-column:2;grid-row:auto;font-style:normal;color:var(--muted);margin-top:-2px}
 .f-voice a{color:var(--accent-text);font-weight:600}
 .f-voice a.btn{color:var(--ink);text-decoration:none;display:inline-flex}
+/* 1단계 첫 화면 */
+.f-kicker{margin:0 0 6px;font-size:13px;font-weight:700;color:var(--accent-text);letter-spacing:.01em}
+.f-drop-btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.f-drop-btns .f-pick{grid-column:1/-1}
+.f-anchor{margin:-2px 0 10px}
+@media (min-width:721px){ .f-drop-btns{grid-template-columns:auto auto auto;justify-content:start} .f-drop-btns .f-pick{grid-column:auto} }
+@media (max-width:720px){
+  .f-when li:not(.on):not(.also):not(.ask){padding:7px 12px;background:transparent}
+  .f-when li:not(.on):not(.also):not(.ask) b{font-size:14px}
+}
+/* 옵션 탭 */
+.f-optbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0 4px}
+.f-jump{flex:none;border:0;cursor:pointer;padding:4px 10px;border-radius:14px;background:var(--tint-green);color:var(--accent-text);font-size:13px;font-weight:700;text-decoration:none}
+.f-advice li{border-left-width:3px}
+.f-advice li.law{border-left-color:var(--warn)}
+.f-advice li.law .tag{border-color:var(--warn);color:var(--warn)}
+.f-advice li.age{border-left-color:var(--accent-line)}
+.f-advice li.age .tag{border-color:var(--accent-line);color:var(--accent-text);background:var(--tint-green)}
+#f-recs{scroll-margin-top:70px}
+/* 충돌 한 번에 정리 */
+.f-resolve{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 4px;padding:12px 14px;border:1px solid #F0C7C2;border-left:3px solid var(--warn);border-radius:10px;background:#FDF3F2}
+.f-resolve p{margin:0}
+.f-resolve .btn{flex:none}
+@media (max-width:720px){ .f-resolve{flex-direction:column;align-items:stretch} }
+/* 되돌리기·초기화 */
+.f-resetbar{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 10px}
+.f-resetbar .btn.danger{color:var(--warn);border-color:#F0C7C2;background:#fff}
+.f-resetbar .btn.danger-solid{color:#fff;border-color:var(--warn);background:var(--warn)}
+.f-done{font-size:13px;font-weight:600;color:var(--accent-text);align-self:center}
+.f-log li:has(.f-undo1){position:relative;padding-right:52px}
+.f-log .f-undo1{position:absolute;right:0;top:6px;padding:2px 6px;border:1px solid var(--hair);border-radius:6px;font-size:12px;color:var(--muted);text-decoration:none;background:#fff}
+.f-log .f-undo1:hover{color:var(--warn)}
