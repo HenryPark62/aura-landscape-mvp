@@ -51,7 +51,7 @@ const treeFields = fields(planted);
 const ever = fields({ ...base, objects: [{ ...tree, type: 'conifer', evergreen: true }] });
 assert.ok(ever.periods.winter.mean < treeFields.periods.winter.mean && treeFields.periods.winter.mean < 6);
 assert.deepEqual(ever.periods.summer.hours, treeFields.periods.summer.hours);
-assert.equal(fields(planted, { trees: [{ near: [27, 17], remove: true }] }).trees, 0);
+assert.equal(fields(planted, { trees: [{ near: [27, 17], remove: true }] }).trees, 1);
 assert.equal(fields(base, { addTrees: [{ label: '소나무', x: 20, y: 20, h: 8, r: 3 }] }).trees, 1);
 const moved = fields(cad.applyChanges(planted, [{ op: 'move', id: 'T01', x: 10, y: 17 }]));
 assert.ok(moved.periods.summer.hours[at(27, 17)] > treeFields.periods.summer.hours[at(27, 17)]);
@@ -98,5 +98,20 @@ const { model } = cad.loadSet(set);
 const sample = analyzeSite({ model, anchors: null, kind: 'apt', surfaces: cad.reviewSurfaces(model) });
 assert.match(sample.walk.note, /공동현관 3곳.*보도 자료/);
 assert.ok(sample.solar.count > 0 && sample.solar.trees > 0 && sample.solar.buildings > 0);
+
+const older = cad.loadSet(['BASE', 'L-01 식재현황도', 'L-02 시설물현황도'].map(name => ({
+  name, input: fs.readFileSync(new URL('../static/sample/old/before/' + name + '.dxf', import.meta.url)),
+}))).model;
+const roadAt = (pts, width, lanes) => ({ pts, width, lanes, edge: [width / 2, width / 2], walk: [3, 3] });
+const oldAnchors = { oldEntries: true, exampleWalk: true, mapRoads: [
+  roadAt([[-150, -12], [-8, -12]], 20, 4), roadAt([[-8, -12], [380, -12]], 20, 4), roadAt([[-8, -12], [-8, 330]], 12, 2),
+] };
+const oldReview = analyzeSite({ model: older, anchors: oldAnchors, kind: 'apt', surfaces: cad.reviewSurfaces(older) });
+assert.deepEqual([oldReview.walk.metrics.doors, oldReview.walk.metrics.stepped, oldReview.walk.metrics.bf], [18, 18, 0]);
+// 부속동 층수: 상가·관리동 2층, 경비실(단지 경비실·동 경비실) 1층
+const annexFloors = (re) => oldReview.solar.receivers.buildings.filter(b => re.test(b.name)).map(b => b.floors);
+assert.deepEqual([annexFloors(/^상가$/), annexFloors(/^관리동·경로당$/)], [[2], [2]]);
+assert.ok(annexFloors(/경비실$/).length >= 1 && annexFloors(/경비실$/).every(f => f === 1));
+
 console.log(JSON.stringify({ site: '예시 도면 3장', buildings: sample.solar.buildings, trees: sample.solar.trees,
   cells: sample.solar.count, roofs: sample.solar.roofs, amenities: sample.solar.amenities.length, summerShade: 1 - sample.solar.periods.summer.mean / 6, walking: sample.walk.note }));

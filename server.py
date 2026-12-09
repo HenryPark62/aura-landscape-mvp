@@ -18,7 +18,7 @@ from typing import Optional
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -27,7 +27,7 @@ from aura import requirements as rq
 from aura.compare import SolveRequest, compare
 from aura.edit import MoveRequest, move_shelter
 from aura.layout import default_site
-from aura.poll import CloseIn, PollClosed, PollCreate, VoteIn, store as poll_store
+from aura.poll import CloseIn, PollClosed, PollCreate, PollStorageError, VoteIn, store as poll_store
 from aura.review import STATUSES, build_items
 from aura.sandbox import CheckRequest, catalog as sandbox_catalog, check as sandbox_check
 
@@ -36,6 +36,11 @@ app = FastAPI(title="AURA 같은공간 MVP")
 # 웹 체험판(GitHub Pages)에서 투표방 API를 부를 수 있게 허용
 app.add_middleware(CORSMiddleware, allow_origins=["https://henrypark62.github.io"], allow_methods=["GET", "POST"],
                    allow_headers=["Content-Type"])
+
+
+@app.exception_handler(PollStorageError)
+async def poll_storage_unavailable(_request: Request, _error: PollStorageError):
+    return JSONResponse(status_code=503, content={"detail": "투표를 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요."})
 
 
 class ParseRequest(BaseModel):

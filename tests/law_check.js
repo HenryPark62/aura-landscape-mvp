@@ -38,6 +38,16 @@ t('단지 설정: 대지면적·비율·용도지역', () => {
   assert.equal(com.needTrees, Math.ceil(com.duty_m2 * 0.1 - 1e-9));           // 상업지역 0.1주
 });
 
+t('식재 면적은 완전 중복과 사선 교차 구역을 한 번만 계산', () => {
+  const p = { cls:'planting', layer:'녹지', pts:[[0,0],[10,0],[0,10]], area:50 };
+  const q = { ...p, pts:[[0,0],[10,0],[10,10]] };
+  const overlapping = { ...cur, areas:[p, q, { ...p, pts:[...p.pts].reverse() }] };
+  const result = L.evaluate(overlapping, { siteArea:1000, ratio:0.1 });
+  assert.equal(C.checks(overlapping).planting_m2, 75);
+  assert.equal(item(result, 'landscapeArea').ok, false);
+  assert.equal(item(result, 'landscapeArea').margin, -25);
+});
+
 t('세대수에 따른 시설 기준', () => {
   const ev = L.evaluate(cur, { households: 699 });
   assert.match(item(ev, 'communityArea').need, /^1747\.5㎡/);                 // 세대당 2.5㎡
