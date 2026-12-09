@@ -585,6 +585,7 @@ export function mount(el, opts0) {
   // 포장 재질: 레이어 이름으로 고르고, 이름에 단서가 없으면 넓은 광장(300㎡ 넘는 한 덩어리)은 화강석 판석, 나머지 보도는 베이지·연분홍 블록
   // (실제 신축 단지 로드뷰에서 보도 기본이 베이지 계열 콘크리트 블록이었음. 적갈색 점토블록은 레이어 이름에 점토·벽돌이 있을 때만)
   const pavingKey = (a) => {
+    if (a.mat) return a.mat;   // 계획 생성기가 정한 포장 재질 (역할별 위계)
     const L = a.layer || '';
     if (/모래|마사토|SAND/i.test(L)) return 'ground:sand';   // 놀이터 모래·반려견 놀이터 마사토
     if (/탄성|고무|EPDM|RUBBER/i.test(L)) return /주황|오렌지|ORANGE/i.test(L) ? 'ground:rubber_orange' : /파랑|청색|BLUE/i.test(L) ? 'ground:rubber_blue' : 'ground:rubber_green';
@@ -604,6 +605,8 @@ export function mount(el, opts0) {
   };
   for (const a of model.areas) {
     if (a.cls === 'planting') surfs.push([slab(a.pts, C.planting, 0.02), 'ground:groundcover', 1]);   // 식재지: 맥문동 같은 지피
+    else if (a.cls === 'pattern') surfs.push([slab(a.pts, 0x6c6f72, 0.036), a.mat || 'ground:block_dots', 1]);   // 포장 무늬 (계획 생성기: 포장 면 위에 겹쳐 그리는 띠)
+    else if (a.cls === 'lawn') surfs.push([slab(a.pts, 0x8fbf6a, 0.028), 'lawn', 1]);   // 잔디마당 (계획 생성기: 식재지 위에 겹쳐 그리는 표시 면)
     else if (a.cls === 'paving') { const rub = /탄성/.test(a.layer); surfs.push([slab(a.pts, rub ? C.rubber : C.paving, 0.03), pavingKey(a)]); }
   }
   // 앵커 포장 구역 (surfaces: 진입 광장 컬러 스탬프 포장 등, 로드뷰로 확인한 곳): 구획 면·포장보다 위
@@ -909,7 +912,7 @@ export function mount(el, opts0) {
       const E = pts.map((A, i) => { const B = pts[(i + 1) % pts.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]), d = [(B[0] - A[0]) / L, (B[1] - A[1]) / L]; let n = [d[1], -d[0]];
         if (ptIn([(A[0] + B[0]) / 2 + n[0] * 0.3, (A[1] + B[1]) / 2 + n[1] * 0.3], pts)) n = [-n[0], -n[1]]; return { A, B, L, d, n }; });
       const longest = E.reduce((m, e) => (e.L > m.L ? e : m), E[0]), opposite = E.filter((e) => e !== longest).reduce((m, e) => (e.d[0] * longest.d[0] + e.d[1] * longest.d[1] < -0.9 && (!m || e.L > m.L) ? e : m), null);
-      const bayW = type === 'shop' ? 4 : type === 'office' ? 3.6 : 3;
+      const bayW = type === 'shop' || type === 'community' ? 4 : type === 'office' ? 3.6 : 3;
       E.forEach((e, ei) => {
         if (e.L < 0.5) return;
         const nb = Math.max(1, Math.round(e.L / bayW)), bl = e.L / nb, flip = e.n[0] * e.d[1] - e.n[1] * e.d[0] < 0;   // 바깥에서 볼 때 왼쪽→오른쪽이 되게 (글자가 거울상이 되지 않게)
@@ -917,10 +920,11 @@ export function mount(el, opts0) {
           const A = [e.A[0] + e.d[0] * bl * k + e.n[0] * 0.04, e.A[1] + e.d[1] * bl * k + e.n[1] * 0.04], B = [A[0] + e.d[0] * bl, A[1] + e.d[1] * bl];
           for (let f = 0; f < NF; f++) {
             const r = Math.floor(hash(e.A[0] * 0.37 + k * 1.3 + ei * 2.1, e.A[1] * 0.29 + f * 3.7) * 8) % 8, mid = k === Math.floor((nb - 1) / 2);
-            const key = type === 'shop' ? (e.L >= 6 ? (f === 0 ? 'shopG' : 'shopU') + r : 'tile')
+            const key = type === 'community' ? (f === 0 ? (mid && e === longest ? 'comDoor' : 'comG') : 'comU') : type === 'shop' ? (e.L >= 6 ? (f === 0 ? 'shopG' : 'shopU') + r : 'tile')
               : type === 'office' ? (f === 0 && mid && e === longest ? 'door관리사무소' : f === 0 && mid && e === opposite ? 'door경로당' : e.L >= 5 ? 'brick' : 'brickPlain') : 'guard';
             const [x0, z0] = P(A[0], A[1]), [x1, z1] = P(B[0], B[1]);
             (acc[key] ||= []).push([x0, z0, x1, z1, f * fh, (f + 1) * fh, flip ? 1 : 0, flip ? 0 : 1, e.n[0], -e.n[1]]);
+            if (f === 0 && key === 'comDoor') { const m = [(A[0] + B[0]) / 2 + e.n[0] * 1.0, (A[1] + B[1]) / 2 + e.n[1] * 1.0], [X, Z] = P(m[0], m[1]), alongX = Math.abs(e.d[0]) > Math.abs(e.d[1]); put('doorW', X, fh - 0.5, Z, alongX ? 5.0 : 2.0, 0.14, alongX ? 2.0 : 5.0); }   // 목재 캐노피
             if (f === 0 && key.startsWith('door')) {   // 출입구 캐노피
               const m = [(A[0] + B[0]) / 2 + e.n[0] * 0.75, (A[1] + B[1]) / 2 + e.n[1] * 0.75], [X, Z] = P(m[0], m[1]), alongX = Math.abs(e.d[0]) > Math.abs(e.d[1]);
               put('coping', X, 2.55, Z, alongX ? 3.0 : 1.5, 0.16, alongX ? 1.5 : 3.0);
@@ -937,7 +941,8 @@ export function mount(el, opts0) {
         const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx); ctxGeoms.push(g);
         const m = new THREE.Mesh(g, annexM[k]); m.position.y = base; m.userData.flat = { base, ly: 0 }; m.receiveShadow = true; ctx.add(m);
       }
-      // 옥상: 녹색 우레탄 방수 바닥 + 난간벽 + 물탱크 (+ 상가 이름 간판)
+      // 옥상: 녹색 우레탄 방수 바닥 + 난간벽 + 물탱크 (+ 상가 이름 간판). 커뮤니티센터는 옥상 녹화 + 흰 난간
+      if (type === 'community') { slab(pts, 0x8fae7c, H, 0.1); for (const e of E) { if (e.L < 0.4) continue; const [X, Z] = P((e.A[0] + e.B[0]) / 2 - e.n[0] * 0.1, (e.A[1] + e.B[1]) / 2 - e.n[1] * 0.1), alongX = Math.abs(e.d[0]) > Math.abs(e.d[1]); put('trim', X, H + 0.3, Z, alongX ? e.L + 0.3 : 0.3, 0.6, alongX ? 0.3 : e.L + 0.3); } return; }
       slab(pts, 0x6f8b68, H, 0.08);
       for (const e of E) {
         if (e.L < 0.4) continue;
@@ -1030,8 +1035,16 @@ export function mount(el, opts0) {
       const F = { X, Z, w, d };
       const rect = area(a.pts) / Math.max(1e-6, w * d) > 0.85;   // 직사각형이 아니면 외관 부품 없이 덩어리 + 층선
       let top = H;
-      const ax = OLD_SITE ? axI : null;   // 부속동 외관(구축 상가·관리동·경비실 모습)은 구축 단지만. 층수는 buildingInfo (일조 계산과 같은 값)
-      if (ax) { if (ax === 'guard') H = 2.8; body(a, ax === 'office' ? 0x8e4a38 : ax === 'shop' ? 0xcbb998 : 0xe9e5da, H); annexFacade(a, H, NF, K.fh, ax); top = H + (ax === 'shop' ? 3.2 : 2.2); }
+      const ax = axI === 'community' || axI === 'teahouse' ? axI : OLD_SITE ? axI : null;   // 부속동 외관(구축 상가·관리동·경비실 모습)은 구축 단지만, 새 커뮤니티센터는 언제나. 층수는 buildingInfo (일조 계산과 같은 값)
+      // 에셋 건물 (주민 카페 티하우스): 모형의 긴 변(x)을 외곽선 긴 변에, 모형 정면(+z)을 a.face 쪽으로
+      const asset = ax === 'teahouse' && a.asset && GLB.FILES[a.asset] ? a.asset : null;
+      if (asset) {   // 모형을 아직 안 받았으면 받은 뒤에 끼움 (건물은 다시 그리지 않음)
+        const fc = a.face || [0, -1], ry = Math.atan2(fc[0], -fc[1]), base = lift, host = ctx;
+        const putM = () => { const tm = GLB.place(asset, { w: Math.max(w, d), d: Math.min(w, d), h: 0, fit: 'footprint' }); /* 높이는 바닥 크기 비율대로 */ if (!tm) return; tm.rotation.y = ry; tm.position.set(X, base, Z); host.add(tm); invalidate(true); };
+        if (GLB.get(asset)) putM(); else GLB.preload([asset]).then(() => { if (!disposed) putM(); });
+        top = (7 * Math.max(w, d)) / 12;
+      } else if (ax === 'community' || ax === 'teahouse') { H = NF * 3.6; body(a, 0xf4f2ec, H); annexFacade(a, H, NF, 3.6, 'community'); top = H + 1.2; }
+      else if (ax) { if (ax === 'guard') H = 2.8; body(a, ax === 'office' ? 0x8e4a38 : ax === 'shop' ? 0xcbb998 : 0xe9e5da, H); annexFacade(a, H, NF, K.fh, ax); top = H + (ax === 'shop' ? 3.2 : 2.2); }
       else if (kind === 'apt') { body(a, PAL.wall.c, H); aptFacade(a, H, NF, K.fh, (ab && ab.name) || (OLD_SITE && a.name ? String(a.name).replace(/\s*동$/, '') : null), !!(ab && ab.shops)); top = H + 5.0; }
       else if (!rect) { body(a, kind === 'mall' ? 0xf3ead8 : PAL.wall.c, H); for (let y = K.fh; y < H; y += K.fh) lines(a, y, C.buildingEdge); }
       else if (kind === 'mall') { mall(F, a); top = H + 1.9; }
@@ -1129,6 +1142,7 @@ export function mount(el, opts0) {
     // 앵커 수종 바꾸기(as): 도면 수종과 현장 수종이 다를 때 (예: 도면 배롱나무 자리에 실제로는 키 큰 소나무 군식)
     const ov = (o.type === 'tree' || o.type === 'conifer') ? treeOv(o) : null;
     if (ov && ov.as) o = { ...o, label: ov.as, type: /소나무|해송|곰솔|적송|잣나무|전나무|주목|향나무/.test(ov.as) ? 'conifer' : 'tree', _ov: ov };
+    if (o.asset && (o.asset.startsWith('kr:') || GLB.FILES[o.asset])) return o.asset;   // 계획 생성기가 고른 에셋
     const lb = o.label || '';
     // 구축 단지(OLD) 놀이터: 그 시절 철제 놀이기구 (tools/make_old_assets.py, KR-OLD)
     if (OLD && o.cat !== 'tree') {
@@ -1554,6 +1568,27 @@ export function mount(el, opts0) {
   // ---------- 미리보기 (놓을 자리)
   const ghostMat = new THREE.MeshBasicMaterial({ color: C.select, transparent: true, opacity: 0.35, depthWrite: false });
   const ghost = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 24), ghostMat); geoms.push(ghost.geometry); ghost.visible = false; scene.add(ghost);
+  // 고치기 탭 '도로' 그리는 중: 중심선 띠(종류 색, 반투명) + 찍은 점. pts 도면 좌표, w 폭 m. null이면 지움
+  let draft = null;
+  const DRAFT_C = { car: 0x2f6fd6, fire: 0xd8453a, walk: 0x2f9a5a };
+  function setDraft(pts, w, kindR) {
+    if (draft) { scene.remove(draft); draft.traverse((q) => { q.geometry?.dispose(); q.material?.dispose(); }); draft = null; }
+    invalidate();
+    if (!pts || !pts.length) return;
+    draft = new THREE.Group(); draft.renderOrder = 5;
+    const col = DRAFT_C[kindR] || 0x2f6fd6, mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide });
+    const h = (w || 4) / 2, pos = [], idx = [];
+    for (let k = 1; k < pts.length; k++) {
+      const [ax, az] = P(...pts[k - 1]), [bx, bz] = P(...pts[k]), L = Math.hypot(bx - ax, bz - az); if (L < 0.01) continue;
+      const nx = -(bz - az) / L * h, nz = (bx - ax) / L * h, o = pos.length / 3;
+      for (const [x, z] of [[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]]) pos.push(x, TY(x, z) + 0.25, z);
+      idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
+    }
+    if (pos.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); draft.add(new THREE.Mesh(g, mat)); }
+    const dot = new THREE.SphereGeometry(0.45, 12, 8), dm = new THREE.MeshBasicMaterial({ color: col });
+    pts.forEach(([x, y], k) => { const [X, Z] = P(x, y), m = new THREE.Mesh(k ? dot : dot.clone(), k ? dm : dm.clone()); m.position.set(X, TY(X, Z) + 0.5, Z); draft.add(m); });
+    scene.add(draft);
+  }
   function setGhost(gh) {
     invalidate();
     if (!gh) { ghost.visible = false; return; }
@@ -1818,7 +1853,10 @@ export function mount(el, opts0) {
     [/조팝|황매화|산수국|수수꽃다리|화살|병꽃|말발도리/, { gap: 0.75, h: 0.95, tint: [1.0, 1.06, 0.82], loose: true }],
     [/./, { gap: 0.55, h: 0.6, tint: [0.84, 0.95, 0.76] }],   // 영산홍·철쭉·산철쭉
   ];
-  const shrubOf = (a) => { const sp = (a.species || []).join(' '); for (const [re, v] of SHRUB) if (re.test(sp)) return v; return SHRUB[SHRUB.length - 1][1]; };
+  // 꽃·단풍 색 (계획 생성기의 관목 띠 bloom: true만): 영산홍·철쭉 분홍, 수국 푸른빛, 황매화 노랑, 남천·화살나무 붉은 단풍
+  const BLOOM = [[/영산홍/, { gap: 0.6, h: 0.6, tint: [3.6, 0.7, 3.0] }], [/철쭉/, { gap: 0.6, h: 0.65, tint: [3.0, 0.7, 4.6] }], [/수국/, { gap: 0.75, h: 0.9, tint: [1.5, 1.05, 6.0], loose: true }],
+    [/황매화|개나리/, { gap: 0.75, h: 0.95, tint: [3.2, 1.7, 0.6], loose: true }], [/남천|화살/, { gap: 0.65, h: 0.8, tint: [3.0, 0.45, 0.8], loose: true }], [/조팝/, { gap: 0.75, h: 0.95, tint: [3.0, 1.8, 6.0], loose: true }]];   // 잎 텍스처(녹색, 파랑이 아주 낮음)에 곱하는 값이라 붉은·푸른 쪽을 크게
+  const shrubOf = (a) => { const sp = (a.species || []).join(' '); if (a.bloom) for (const [re, v] of BLOOM) if (re.test(sp)) return v; for (const [re, v] of SHRUB) if (re.test(sp)) return v; return SHRUB[SHRUB.length - 1][1]; };
   const shrubGroup = new THREE.Group(); scene.add(shrubGroup);
   let shrubGeoms = [], shrubMats = [], shrubsBuilt = false;
   function domeGeometry(loose) {   // 아래가 잘린 구에 울퉁불퉁한 면 (같은 모양 반복이 덜 보이게 세 가지 시드 중 하나)
@@ -1874,11 +1912,18 @@ export function mount(el, opts0) {
     if (curbBuilt || !pavingAreas.length || !GLB.get('ground:curb')) return;
     curbBuilt = true;
     const segs = [];
+    // 포장 면끼리 맞닿거나 겹친 변에는 경계석을 놓지 않음 (길 조각을 이어 그린 도면: 변 양쪽이 모두 포장이면 건너뜀). 1m 토막으로 보고 이어진 토막은 다시 합침
+    const pavBB = pavingAreas.map((a) => { const xs = a.pts.map((q) => q[0]), ys = a.pts.map((q) => q[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; });
+    const inPav = (x, y) => { for (let q = 0; q < pavingAreas.length; q++) { const bb = pavBB[q]; if (x < bb[0] || x > bb[2] || y < bb[1] || y > bb[3]) continue; if (ptIn([x, y], pavingAreas[q].pts)) return true; } return false; };
     for (const a of pavingAreas) for (let i = 0, j = a.pts.length - 1; i < a.pts.length; j = i++) {
-      const [A, B] = [P(...a.pts[j]), P(...a.pts[i])], L = Math.hypot(B[0] - A[0], B[1] - A[1]);
-      if (L <= 0.15) continue;
-      const nS = TER ? Math.max(1, Math.ceil(L / 2.5)) : 1, ang = Math.atan2(B[1] - A[1], B[0] - A[0]);   // 지형: 2.5m 토막으로 땅을 따라감
-      for (let k = 0; k < nS; k++) { const u = (k + 0.5) / nS, x = A[0] + (B[0] - A[0]) * u, z = A[1] + (B[1] - A[1]) * u; segs.push({ x, z, y: TY(x, z), L: L / nS + (k === nS - 1 ? 0.12 : 0.02), ang }); }
+      const p0 = a.pts[j], p1 = a.pts[i], Lm = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]); if (Lm <= 0.15) continue;
+      const ux = (p1[0] - p0[0]) / Lm, uy = (p1[1] - p0[1]) / Lm, nP = Math.max(1, Math.ceil(Lm / 1.0)), keep = [];
+      for (let k = 0; k < nP; k++) { const t = ((k + 0.5) / nP) * Lm, mx = p0[0] + ux * t, my = p0[1] + uy * t; keep.push(!(inPav(mx - uy * 0.2, my + ux * 0.2) && inPav(mx + uy * 0.2, my - ux * 0.2))); }
+      for (let k = 0; k < nP; k++) { if (!keep[k]) continue; let e = k; while (e + 1 < nP && keep[e + 1]) e++;
+        const t0 = (k / nP) * Lm, t1 = ((e + 1) / nP) * Lm, [A, B] = [P(p0[0] + ux * t0, p0[1] + uy * t0), P(p0[0] + ux * t1, p0[1] + uy * t1)], L = Math.hypot(B[0] - A[0], B[1] - A[1]);
+        const nS = TER ? Math.max(1, Math.ceil(L / 2.5)) : 1, ang = Math.atan2(B[1] - A[1], B[0] - A[0]);   // 지형: 2.5m 토막으로 땅을 따라감
+        for (let q = 0; q < nS; q++) { const u = (q + 0.5) / nS, x = A[0] + (B[0] - A[0]) * u, z = A[1] + (B[1] - A[1]) * u; segs.push({ x, z, y: TY(x, z), L: L / nS + (q === nS - 1 ? 0.12 : 0.02), ang }); }
+        k = e; }
     }
     if (!segs.length) return;
     const geo = new THREE.BoxGeometry(1, 0.08, 0.12); shrubGeoms.push(geo);
@@ -1912,7 +1957,7 @@ export function mount(el, opts0) {
   function ensure(m) {
     GLB.loadSpecies().then(() => {   // 수종 목록을 읽은 뒤에 필요한 모형을 정함
       if (disposed) return;
-      const keys = [...surfs.map((q) => gKey(q[1])), ...zoneLayers.map((q) => gKey(q.key)), ...new Set(zones.props.map(ruleKey).filter(Boolean)), ...m.objects.filter((o) => !o.deleted).map(glbKey).filter(Boolean), ...zones.props.filter((q) => q.type === 'streettree' || q.type === 'bgtree').map((q) => glbKey({ type: /소나무/.test(q.label) ? 'conifer' : 'tree', label: q.label, x: q.x, y: q.y, h: q.h })).filter(Boolean), ...(m.objects.some((o) => o.type === 'play') ? ['ground:play_teal'] : []),
+      const keys = [...surfs.map((q) => gKey(q[1])), ...zoneLayers.map((q) => gKey(q.key)), ...new Set(zones.props.map(ruleKey).filter(Boolean)), ...m.objects.filter((o) => !o.deleted).map(glbKey).filter(Boolean), ...m.areas.filter((a) => a.cls === 'building' && a.asset && GLB.FILES[a.asset]).map((a) => a.asset), ...zones.props.filter((q) => q.type === 'streettree' || q.type === 'bgtree').map((q) => glbKey({ type: /소나무/.test(q.label) ? 'conifer' : 'tree', label: q.label, x: q.x, y: q.y, h: q.h })).filter(Boolean), ...(m.objects.some((o) => o.type === 'play') ? ['ground:play_teal'] : []),
         ...(hedgeAreas.length ? ['ground:hedge', 'ground:mulch'] : []), ...(pavingAreas.length ? ['ground:curb'] : [])];
       const finish = () => { applySurfaces(); buildShrubs(); buildCurbs(); invalidate(true); };
       if (keys.every((k) => GLB.get(k))) { finish(); if (!el.__glbReady) { el.__glbReady = true; draw(curModel, lastConf, lastSel); } return; }   // 처음 한 번은 수종 형상으로 다시 그림
@@ -1951,6 +1996,9 @@ export function mount(el, opts0) {
       }
     },
     setStakes(on) { stakesOn = !!on; draw(curModel, lastConf, lastSel); },
+    setDraft,
+    // 도로 중심선 (도면 좌표 꺾은선): 규칙 차도(zones.routes) + 도로망 도로 (고치기 탭 '도로'에서 끝점을 붙일 때)
+    roadLines: () => [...(zones.routes || []), ...((roadNet && roadNet.roads) || []).map((r) => r.centerline).filter(Boolean)],
     setParcels(on) { if (parcelLines) { parcelLines.visible = !!on; invalidate(); } },
     hasParcels: () => !!parcelLines,
     setPresent(on) { present = !!on; controls.autoRotate = present; controls.autoRotateSpeed = 0.45; draw(curModel, lastConf, lastSel); },

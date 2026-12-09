@@ -110,7 +110,18 @@
     Object.assign(S, { project: null, site: {}, profile: blankProfile(), kindManual: false, kindFor: null, siteOpen: false, plot: 'revised', present: false,
       name: null, files: null, text: null, enc: null, drawingRevision: null, layerMap: {}, changes: [], sel: null, tool: null, moving: false });
   }
-  function openSet(files, title, { fresh = false, record = null, anchors = ANCHORS, site = {}, layerMap = record?.state.layerMap ?? (fresh ? {} : S.layerMap) } = {}) {
+  // 계획 자동 생성 (plan.js): 연 도면(현황)을 바탕으로 현행 기준 계획 도면 데이터를 만들어 그것을 보여 줌. S.planGen이 켜져 있으면 다시 열 때도 생성
+  let PLANLIB = null, BASEMODEL = null, BASEANCH = null, PLANINFO = null;
+  async function loadPlanLib() { if (!PLANLIB) { const [P, SL, Z] = await Promise.all([import('./plan.js'), import('./site-layout.js'), import('./zones.js')]); PLANLIB = { P, SL, Z }; } return PLANLIB; }
+  function applyPlan() {
+    const { P, SL, Z } = PLANLIB, base = C.applyChanges(BASEMODEL, []);
+    const { zones } = SL.buildLayout(base, BASEANCH, { kind: 'apt', autoGate: false, fireZones: false });
+    const g = P.generate(base, { Zones: Z, entrances: zones.entrances.filter((e) => e.edge).map((e) => ({ at: e.edge.at, n: e.edge.n })), households: S.site.households, name: 'plan' });
+    if (!g) return false;
+    MODEL = g.model; PLANINFO = g.plan; ANCHORS = { ...(BASEANCH || {}), ...g.plan.anchors }; window.__plan = g.plan;
+    return true;
+  }
+  function openSet(files, title, { fresh = false, record = null, anchors = ANCHORS, site = {}, plan = null, layerMap = record?.state.layerMap ?? (fresh ? {} : S.layerMap) } = {}) {
     const r = C.loadSet(files, { layerMap });
     const nextFiles = r.docs.map(({ name, doc }) => ({ name, input: doc.lines.join('\r\n') + '\r\n', enc: doc.enc }));
     const changed = !record && MODEL && (FILES.length !== nextFiles.length || nextFiles.some((f, i) =>
@@ -126,6 +137,9 @@
     ANCHORS = anchors;
     DOCS = r.docs; MODEL = r.model; DOC = DOCS[0].doc;
     FILES = nextFiles;
+    if (fresh) S.planGen = !!plan;
+    BASEMODEL = r.model; BASEANCH = anchors; PLANINFO = null;
+    if (S.planGen) { if (PLANLIB) applyPlan(); else loadPlanLib().then(() => { if (S.planGen && MODEL === BASEMODEL && applyPlan()) { invalidateViewer(); recompute(); render(); } }); }
     const main = MODEL.docs.slice().sort((a, b) => b.n - a.n)[0];
     S.name = title || (!fresh && !changed && S.name) || (FILES.length > 1 ? `${main.name} 외 ${FILES.length - 1}장` : FILES[0].name);
     S.files = FILES.map((f) => f.name); S.enc = DOC.enc;
@@ -290,7 +304,7 @@
     else step3();
     save();
   }
-  function go(n) { if (n > 1 && !MODEL) return; pickingDrawing = false; S.step = n; S.tool = null; S.moving = false; render(); window.scrollTo(0, 0); }
+  function go(n) { if (n > 1 && !MODEL) return; pickingDrawing = false; S.step = n; S.tool = null; S.moving = false; roadDraft = null; render(); window.scrollTo(0, 0); }
 
   // ------------------------------------------------------------ 1. 도면 올리기
   function step1() {
@@ -302,7 +316,7 @@
           <div class="f-drop" id="drop">
             <input type="file" id="file" accept=".dxf,.dwg,.json,.zip,.shp,.dbf,.shx,.prj,.cpg" multiple hidden>
             <p><b>파일을 여기에 끌어 놓기</b><br><span class="muted small">배경도·식재·시설 도면을 여러 장 한 번에. 수치지도(zip·SHP·DXF)를 같이 올리면 땅 높이도 반영</span></p>
-            <div class="f-drop-btns"><button class="btn primary f-pick" data-act="pick">파일 고르기</button><button class="btn" data-act="sampleset">예시 단지 묶음 3장</button><button class="btn" data-act="sampleset" data-set="old-before">노후 단지 현황</button><button class="btn" data-act="sampleset" data-set="old-after">노후 단지 리모델링 계획</button><button class="btn" data-act="sample">예시 광장 1장</button></div>
+            <div class="f-drop-btns"><button class="btn primary f-pick" data-act="pick">파일 고르기</button><button class="btn" data-act="sampleset">예시 단지 묶음 3장</button><button class="btn" data-act="sampleset" data-set="old-before">노후 단지 현황</button><button class="btn" data-act="sampleset" data-set="old-plan">노후 단지 → 계획 자동 생성</button><button class="btn" data-act="sampleset" data-set="old-after">노후 단지 리모델링 계획 (손 도면)</button><button class="btn" data-act="sample">예시 광장 1장</button></div>
           </div>
           ${MODEL ? '<button class="btn" data-act="cancel-reopen">현재 도면으로 돌아가기</button>' : ''}
           ${savedProjects.length ? `<details class="f-group" open><summary>저장한 단지 열기</summary><ul class="f-files">${savedProjects.map(p =>
@@ -486,16 +500,18 @@
   const SETS = {
     set: { dir: 'set', names: ['BASE', 'L-01 식재계획도', 'L-02 시설물계획도'], label: '예시 단지 조경 도면 묶음', anchors: SAMPLE_WALK },
     'old-before': { dir: 'old/before', names: ['BASE', 'L-01 식재현황도', 'L-02 시설물현황도'], label: '가상 노후 단지 현황 (1990년 준공 가정)', anchors: OLD_WALK_BEFORE, site: { households: 504, carsPer: 1.25, built: 1990 } },
+    'old-plan': { dir: 'old/before', names: ['BASE', 'L-01 식재현황도', 'L-02 시설물현황도'], label: '가상 노후 단지 → 리모델링 계획 자동 생성', anchors: OLD_WALK, plan: true, site: { households: 504, carsPer: 1.25, built: 1990, remodeled: true } },
     'old-after': { dir: 'old/after', names: ['BASE', 'L-01 식재계획도', 'L-02 시설물계획도'], label: '가상 노후 단지 리모델링 조경 계획', anchors: OLD_WALK, site: { households: 504, carsPer: 1.25, built: 1990, remodeled: true } },
   };
-  async function openExample(loadFiles, title, { anchors = null, site = {} } = {}) {
+  async function openExample(loadFiles, title, { anchors = null, site = {}, plan = null } = {}) {
     if (openingDrawing) return false;
     openingDrawing = true;
     msg = null;
     try {
       await projectContext?.pending;
       busy('예시 도면 읽는 중'); await tick();
-      openSet(await loadFiles(), title, { fresh: true, anchors, site });
+      if (plan) await loadPlanLib();
+      openSet(await loadFiles(), title, { fresh: true, anchors, site, plan });
       await storeFiles();
       return true;
     } catch (e) {
@@ -556,14 +572,15 @@
     if (!floorSet().opts.some((o) => o[0] === P.floor)) P.floor = null;   // 상가·주택에는 고층이 없음
     if (S.tool && !C.TYPES[S.tool].kinds.includes(v)) S.tool = null;
   }
-  let viewerRequest = 0, viewerGates;
+  let viewerRequest = 0, viewerGates, keepView = null;
   function invalidateViewer() {
     viewerRequest++;
     if (viewer) viewer.dispose();
     viewer = null;
     document.getElementById('stage')?.remove();
   }
-  const gateKey = (m) => JSON.stringify(m.objects.filter((o) => !o.deleted && /^(pedgate|gate)$/.test(o.type)).map((o) => [o.type, o.x, o.y]));
+  // 3D를 다시 만들어야 하는 변경: 문주(출입구 경로)·현장 도로(도로망·구획)
+  const gateKey = (m) => JSON.stringify([m.objects.filter((o) => !o.deleted && /^(pedgate|gate)$/.test(o.type)).map((o) => [o.type, o.x, o.y]), (m.roads || []).filter((r) => !r.deleted).map((r) => [r.id, r.kind, r.pts])]);
   async function loadViewer() {
     const request = ++viewerRequest, box = document.getElementById('stage');
     viewerFailed = false;
@@ -574,6 +591,9 @@
       box.innerHTML = '';
       viewer = view3d.mount(box, { model: CUR, conflicts: ACTION(), selected: S.sel, onPick, onHover, kind: S.profile.kind, present: S.present, anchors: ANCHORS, parcels: S.parcelsOn !== false, cars: { perHousehold: S.site.carsPer, households: S.site.households }, built: S.site.built, remodeled: !!S.site.remodeled });
       viewerGates = gateKey(CUR);
+      drawDraft();
+      if (keepView && keepView !== 'oblique') { keepView === 'floor' ? viewer.setView('floor', floorOf()) : viewer.setView(keepView); setTimeout(renderViews, 0); }
+      keepView = null;
       if (S.present) viewer.setPresent(true);
       if (viewer.zoneConflicts(CUR).length || viewer.fire()?.placed) refresh();   // 규칙 배치·앵커 충돌을 개수·목록·3D 표시에 더함
       renderOverlay();
@@ -588,7 +608,7 @@
   function refresh(opts = {}) {
     recompute();
     if (viewer && viewerGates !== gateKey(CUR)) {
-      viewer.dispose(); viewer = null; loadViewer();
+      keepView = viewer.view(); viewer.dispose(); viewer = null; loadViewer();   // 도로·문주가 바뀌어 3D를 다시 만들어도 보던 시점은 그대로
     } else if (viewer) viewer.update(CUR, { conflicts: ACTION(), selected: S.sel });   // 3D 링은 고칠 것만 (원 설계 참고는 검토 탭에서)
     renderStatus(); renderSide(opts); save();
   }
@@ -799,15 +819,24 @@
       </div>`;
   }
   // 객체 분류 색: 3D·2D와 같은 계열
-  const SW = { tree: 'tree', shrub: 'shrub', facility: 'fac', obstacle: 'obs', building: 'bld', structure: 'fac', art: 'art' };
+  const SW = { tree: 'tree', shrub: 'shrub', facility: 'fac', obstacle: 'obs', building: 'bld', structure: 'fac', art: 'art', road: 'road' };
   const swOf = (t, cat) => (cat === 'shrub' ? 'shrub' : SW[t.ui] || SW[cat] || 'fac');
   const sizeOf = (t) => (t.r && !t.w ? `ø${r1(t.r * 2)}m` : `${r1(t.w)}×${r1(t.d)}m`);
   // 고치기: 추가 목록과 변경 기록 (선택한 객체는 패널 맨 위 카드)
+  const ROAD_NOTE = { car: '왕복 2차로 · 단지 안 도로', fire: '편도 1차로 · 소방차 진입', walk: '포장 보행로 · 녹지를 포장으로' };
+  function roadPane() {
+    const btn = ([k, t]) => `<button data-roadkind="${k}" aria-pressed="${roadDraft?.kind === k}"><i class="f-sw road ${k}"></i><span><b>${t.label}</b><small>폭 ${t.w}m · ${ROAD_NOTE[k]}</small></span></button>`;
+    const bar = roadDraft ? `<div class="f-toolbar road"><span><b>${esc(C.ROAD_KINDS[roadDraft.kind].label)}</b> 그리는 중 · 점 ${roadDraft.pts.length}개${roadDraft.pts.length >= 2 ? ` · ${r1(C.roadLen(roadDraft.pts))}m` : ''}<small>3D 바닥을 차례로 누름 · 처음·끝 점은 기존 도로 ${ROAD_SNAP}m 안이면 붙음 · Enter 완료 · Backspace 한 점 빼기 · Esc 그만</small></span>
+      <button class="btn sm primary" data-act="road-done"${roadDraft.pts.length < 2 ? ' disabled' : ''}>완료</button><button class="btn sm" data-act="road-back"${roadDraft.pts.length ? '' : ' disabled'}>한 점 빼기</button><button class="btn sm" data-roadkind="">그만</button></div>` : '';
+    return `<p class="small muted">그린 도로는 도로망·주차·소방·동선 판정을 다시 계산하고, 겹치는 나무·시설·건물은 충돌로 알림. 덮인 주차면과 식재지는 수량에서 빠짐</p>
+      <div class="f-items">${Object.entries(C.ROAD_KINDS).map(btn).join('')}</div>${bar}`;
+  }
   function editPane() {
     const items = Object.entries(C.TYPES).filter(([, t]) => t.ui === S.ui && t.kinds.includes(S.profile.kind));
-    return `<div class="f-group"><h3>추가하기 <small>고른 뒤 3D에서 놓을 자리를 누름</small></h3>
-        <div class="f-cats" role="tablist">${C.UI_CATS.map((c) => `<button role="tab" data-ui="${c.key}" aria-selected="${S.ui === c.key}"><i class="f-sw ${SW[c.key] || 'fac'}"></i>${c.label}</button>`).join('')}</div>
-        ${(() => {
+    const cats = [...C.UI_CATS, { key: 'road', label: '도로' }];
+    return `<div class="f-group"><h3>추가하기 <small>${S.ui === 'road' ? '종류를 고른 뒤 3D에서 점을 찍음' : '고른 뒤 3D에서 놓을 자리를 누름'}</small></h3>
+        <div class="f-cats" role="tablist">${cats.map((c) => `<button role="tab" data-ui="${c.key}" aria-selected="${S.ui === c.key}"><i class="f-sw ${SW[c.key] || 'fac'}"></i>${c.label}</button>`).join('')}</div>
+        ${S.ui === 'road' ? roadPane() : (() => {
           const btn = ([k, t]) => `<button data-tool="${k}" aria-pressed="${S.tool === k}"><i class="f-sw ${swOf(t, t.cat)}"></i><span><b>${t.label}</b><small>${sizeOf(t)}</small></span></button>`;
           if (!items.length) return '<div class="f-items"><span class="small muted">이 단지 종류에서 쓰는 항목 없음</span></div>';
           const grps = [...new Set(items.map(([, t]) => t.grp || ''))];
@@ -1045,8 +1074,46 @@
     S.sel = null; S.moving = false;
   }
 
+  // 고치기 탭 '도로': 3D 바닥을 차례로 눌러 중심선 점을 찍고 '완료'로 변경 기록 한 줄 (op 'road').
+  //   첫 점·마지막 점은 기존 도로 중심선(규칙 차도·도로망) ROAD_SNAP m 안이면 그 위로 붙여 교차로가 되게 함
+  let roadDraft = null;   // { kind, pts }
+  const ROAD_SNAP = 3;
+  function snapRoad(x, y) {
+    let best = null;
+    for (const L of (viewer && viewer.roadLines ? viewer.roadLines() : [])) for (let k = 1; k < L.length; k++) {
+      const [ax, ay] = L[k - 1], [bx, by] = L[k], vx = bx - ax, vy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy || 1)));
+      const q = [ax + vx * t, ay + vy * t], d = Math.hypot(q[0] - x, q[1] - y);
+      if (d < ROAD_SNAP && (!best || d < best.d)) best = { d, q };
+    }
+    return best ? [r1(best.q[0]), r1(best.q[1])] : [r1(x), r1(y)];
+  }
+  function drawDraft() { if (viewer && viewer.setDraft) viewer.setDraft(roadDraft ? roadDraft.pts : null, roadDraft ? C.ROAD_KINDS[roadDraft.kind].w : 0, roadDraft && roadDraft.kind); }
+  function roadStart(kind) {
+    roadDraft = kind && C.ROAD_KINDS[kind] ? { kind, pts: [] } : null;
+    S.tool = null; S.moving = false; if (viewer) viewer.setGhost(null);
+    drawDraft(); renderSide(); renderStatus();
+  }
+  function roadFinish() {
+    if (!roadDraft) return;
+    if (roadDraft.pts.length < 2) { flash('점을 두 개 이상 찍어야 도로가 됨'); return; }
+    const { kind } = roadDraft, pts = roadDraft.pts.slice();
+    pts[pts.length - 1] = snapRoad(...pts[pts.length - 1]);
+    if (!pts.some((p) => C.geom.inPoly(p, MODEL.boundary))) { flash('대지 안을 지나는 도로만 그릴 수 있음'); return; }
+    roadDraft = null; drawDraft();
+    pushChange({ op: 'road', kind, pts, w: C.ROAD_KINDS[kind].w, reason: '' });
+    recompute();
+    const added = S.changes[S.changes.length - 1], hits = CONF.filter((c) => c.a === added.id || c.b === added.id);
+    refresh();
+    flash(`${added.id} ${C.ROAD_KINDS[kind].label} ${r1(C.roadLen(pts))}m 추가${hits.length ? ` · 충돌·확인 ${hits.length}건: ${hits[0].msg}` : ' · 충돌 없음'}`);
+  }
+
   // 3D 누르기
   function onPick({ id, pt, receiver }) {
+    if (roadDraft) {
+      if (!pt) return;
+      roadDraft.pts.push(roadDraft.pts.length ? [r1(pt.x), r1(pt.y)] : snapRoad(pt.x, pt.y));
+      drawDraft(); renderSide(); return;
+    }
     if (receiver && !S.tool && !S.moving) {
       if (receiver.door != null) {
         walkTarget = walkTarget === receiver.door ? null : receiver.door; walkAt = walkTarget == null ? null : (lastTap || null);
@@ -1329,8 +1396,16 @@
       refresh(); if (proposed.length) flash(`제거 변경 ${proposed.length}건 추가 · 승인 대기`);
       return;
     }
-    if (d.ui) { S.ui = d.ui; S.tool = null; renderSide(); renderStatus(); return; }
-    if (d.tool != null) { S.tool = d.tool || null; S.moving = false; if (!S.tool && viewer) viewer.setGhost(null); renderSide(); renderStatus(); return; }
+    if (d.ui) { S.ui = d.ui; S.tool = null; if (d.ui !== 'road' && roadDraft) { roadDraft = null; drawDraft(); } renderSide(); renderStatus(); return; }
+    if (d.roadkind != null) { roadStart(d.roadkind === roadDraft?.kind ? null : d.roadkind); return; }
+    if (d.act === 'road-done') { roadFinish(); return; }
+    if (d.act === 'road-back') { if (roadDraft) { roadDraft.pts.pop(); drawDraft(); renderSide(); } return; }
+    if (d.tool != null) { S.tool = d.tool || null; S.moving = false; if (roadDraft) { roadDraft = null; drawDraft(); } if (!S.tool && viewer) viewer.setGhost(null); renderSide(); renderStatus(); return; }
+    if (d.selid && /^D\d+$/.test(d.selid)) {   // 현장 도로: 객체 선택 대신 그 도로 가운데로 화면 이동
+      const rd = (CUR.roads || []).find((q) => q.id === d.selid), m = rd && rd.pts[Math.floor((rd.pts.length - 1) / 2)];
+      if (viewer && m) { viewer.focus(m[0], m[1]); setTimeout(renderViews, 0); }
+      return;
+    }
     if (d.selid) {
       S.sel = d.selid;
       const o = CUR.objects.find((q) => q.id === d.selid);
@@ -1410,6 +1485,12 @@
   });
   window.addEventListener('keydown', (e) => {
     if (S.step !== 2 || e.target.closest('input,textarea,select')) return;
+    if (roadDraft) {   // 도로 그리는 중: Enter 완료 · Backspace 한 점 빼기 · Esc 그만
+      if (e.key === 'Enter') { e.preventDefault(); roadFinish(); }
+      else if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); roadDraft.pts.pop(); drawDraft(); renderSide(); }
+      else if (e.key === 'Escape') roadStart(null);
+      return;
+    }
     if (e.key === 'Escape') { S.tool = null; S.moving = false; if (viewer) viewer.setGhost(null); renderSide(); renderStatus(); }
     const k = { ArrowLeft: [-0.5, 0], ArrowRight: [0.5, 0], ArrowUp: [0, 0.5], ArrowDown: [0, -0.5] }[e.key];
     if (k && S.sel) { e.preventDefault(); const o = CUR.objects.find((q) => q.id === S.sel); if (o) { moveTo(o.id, o.x + k[0], o.y + k[1]); refresh(); } }

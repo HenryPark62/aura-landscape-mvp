@@ -412,4 +412,55 @@ t('노후 단지 전후: 큰 옛 나무는 자리 그대로 남고, 새 나무�
   assert.ok(OB.objects.filter((o) => o.label === '느티나무').every((o) => o.spec === 'H12.0xR50'));
 });
 
+// 현장 도로 (고치기 탭 '도로'): 변경 기록 한 줄 → 도로 목록·덮인 주차면·충돌·식재 면적·변경 내역·DXF
+t('현장 도로: 덮인 주차면은 빠지고, 그 위 나무는 충돌, 식재 면적은 줄어듦', () => {
+  const st = OB.stalls[0], sc = [st.pts.reduce((s, p) => s + p[0], 0) / st.pts.length, st.pts.reduce((s, p) => s + p[1], 0) / st.pts.length];
+  const tree = OB.objects.filter((o) => o.cat === 'tree').sort((a, b) => Math.hypot(a.x - sc[0], a.y - sc[1]) - Math.hypot(b.x - sc[0], b.y - sc[1]))[0];
+  const road = { op: 'road', kind: 'car', pts: [sc, [tree.x, tree.y]], w: 6, n: 1 };
+  const cur = C.applyChanges(OB, [road]);
+  assert.equal(road.id, 'D01');
+  assert.deepEqual(cur.roads.map((r) => [r.id, r.kind, r.w, r.label]), [['D01', 'car', 6, '단지 차로']]);
+  assert.ok(cur.stalls.length < OB.stalls.length && cur.stallsCovered.length === OB.stalls.length - cur.stalls.length);
+  assert.ok(cur.stallsCovered.every((q) => q.road === 'D01'));
+  const cf = C.conflicts(cur);
+  assert.ok(cf.some((c) => c.kind === '도로 위 객체' && c.a === tree.id && c.b === 'D01' && c.sev === '충돌' && c.cause === 'field'));
+  assert.ok(cf.some((c) => c.kind === '도로가 덮은 주차면' && c.a === 'D01' && c.sev === '주의'));
+  const loss = C.roadPlantingLoss(cur);
+  assert.ok(loss.total > 0, '식재지 위를 지남');
+  const before = C.checks(C.applyChanges(OB, [])).planting_m2, after = C.checks(cur).planting_m2;
+  assert.ok(Math.abs(before - after - loss.total) < 1.01, `${before} - ${after} ≈ ${loss.total}`);
+  // 되돌리면(변경 기록에서 빼면) 그대로
+  const back = C.applyChanges(OB, []);
+  assert.equal(back.stalls.length, OB.stalls.length); assert.ok(!back.roads);
+  const rows = C.changeRows(OB, [road]);
+  assert.match(rows[0].what, /^단지 차로 추가 \(길이 [\d.]+m · 폭 6m\)$/);
+});
+t('현장 도로: 건물을 지나면 충돌, 빼기 변경으로 지움, 번호는 이어서', () => {
+  const b = OB.areas.find((a) => a.cls === 'building'), xs = b.pts.map((q) => q[0]), ys = b.pts.map((q) => q[1]);
+  const cy = (Math.min(...ys) + Math.max(...ys)) / 2, ch = [
+    { op: 'road', kind: 'walk', pts: [[Math.min(...xs) - 10, cy], [Math.max(...xs) + 10, cy]], n: 1 },
+    { op: 'road', kind: 'fire', pts: [[0, 0], [5, 0]], n: 2 },
+  ];
+  const cur = C.applyChanges(OB, ch);
+  assert.deepEqual(cur.roads.map((r) => [r.id, r.w]), [['D01', 3], ['D02', 4]]);
+  assert.ok(C.conflicts(cur).some((c) => c.kind === '건물을 지나는 도로' && c.a === 'D01'));
+  const del = C.applyChanges(OB, [...ch, { op: 'delete', id: 'D01', n: 3 }]);
+  assert.ok(del.roads.find((r) => r.id === 'D01').deleted);
+  assert.ok(!C.conflicts(del).some((c) => c.a === 'D01'));
+  assert.equal(C.changeRows(OB, [...ch, { op: 'delete', id: 'D01', n: 3 }])[2].what, '보행로 삭제');
+});
+t('현장 도로 DXF: 도로 레이어에 중심선·가장자리 선, 수정 도면에 R번호, 다시 읽어도 객체 수 그대로', () => {
+  const ch = [{ op: 'road', kind: 'car', pts: [[10, 5], [30, 5], [30, 20]], by: '시공사 현장', reason: '차로 신설', n: 1 }];
+  const text = C.exportDxf(doc, model, ch, { mode: 'revised', date: '2026-12-09' });
+  assert.ok(text.includes('현장-도로-car'));
+  const lines = text.split(/\r?\n/), layerLines = lines.filter((l, i) => l === '현장-도로-car' && lines[i - 1].trim() === '8').length;
+  assert.equal(layerLines, 2 * 3 + 1, '꺾은선 2변 × 3줄 + 이름');
+  assert.ok(text.includes('D01 단지 차로 폭 6m') && text.includes('R1 D01 단지 차로 추가'));
+  const back = C.load(C.encode(text, doc.enc));
+  assert.equal(back.model.objects.length, model.objects.length);
+  // 준공도면에도 도로 선은 들어감 (변경 표시는 없음)
+  const built = C.exportDxf(doc, model, ch, { mode: 'asbuilt', date: '2026-12-09' });
+  assert.ok(built.includes('현장-도로-car') && !built.includes('REV-현장변경'));
+});
+
 console.log(`cad ok ${n}`);

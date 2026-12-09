@@ -128,9 +128,11 @@ export function annexName(model, a) {
 export function annexKind(model, a) {
   if (!a || a.cls !== 'building' || !a.pts || a.pts.length < 3) return null;
   const nm = String(annexName(model, a) || ''); let ar = 0; for (let i = 0, j = a.pts.length - 1; i < a.pts.length; j = i++) ar += a.pts[j][0] * a.pts[i][1] - a.pts[i][0] * a.pts[j][1];
-  if (/\d+\s*동/.test(nm) && !/상가|관리|경로|경비/.test(nm)) return null;
+  if (/\d+\s*동/.test(nm) && !/상가|관리|경로|경비|커뮤니티|티하우스/.test(nm)) return null;
   if (/경비/.test(nm) || Math.abs(ar) / 2 < 40) return 'guard';
   if (/상가|점포|근린|판매/.test(nm)) return 'shop';
+  if (/티하우스|카페/.test(nm)) return 'teahouse';   // 주민 카페 티하우스 (계획 생성기, 에셋 건물)
+  if (/커뮤니티|주민공동/.test(nm)) return 'community';   // 새로 짓는 주민공동시설 건물 (계획 생성기)
   if (/관리|경로|노인|주민/.test(nm)) return 'office';
   return null;
 }
@@ -368,6 +370,16 @@ export function build(model, opts = {}) {
   const keepPave = new Uint8Array(N);   // 차도로 바꾸지 않는 포장: 현장 보행 동선(walks)·앵커 포장 구역(surfaces)
   for (const w of walkPolys) fill(w.poly, K.HARD, (c, id) => { keepPave[id] = 1; if (c === K.PLANTING || c === K.BED) { forced[id] = 1; return true; } return false; });   // 동선 위 녹지 → 포장
   for (const sf of anchors.surfaces || []) if (sf.pts && sf.pts.length >= 3) fill(sf.pts, 0, (c, id) => { keepPave[id] = 1; return false; });
+  // 고치기 탭에서 그린 보행로 (opts.fieldWalks: 중심선 pts·폭 w): 녹지를 포장으로 바꾸고 차도로 쓰지 않음. 꺾인 점은 팔각형으로 메움
+  for (const r of opts.fieldWalks || []) {
+    const h = (r.w || 3) / 2, pave = (c, id) => { keepPave[id] = 1; if (c === K.PLANTING || c === K.BED) { forced[id] = 1; return true; } return false; };
+    for (let k = 1; k < r.pts.length; k++) {
+      const [ax, ay] = r.pts[k - 1], [bx, by] = r.pts[k], L = Math.hypot(bx - ax, by - ay); if (L < 0.01) continue;
+      const nx = -(by - ay) / L * h, ny = (bx - ax) / L * h;
+      fill([[ax + nx, ay + ny], [bx + nx, by + ny], [bx - nx, by - ny], [ax - nx, ay - ny]], K.HARD, pave);
+    }
+    for (const [x, y] of r.pts.slice(1, -1)) fill(Array.from({ length: 8 }, (_, i) => [x + Math.cos(i * Math.PI / 4) * h, y + Math.sin(i * Math.PI / 4) * h]), K.HARD, pave);
+  }
   // 도로망 (opts.roadNet = roads.js build 결과: 앵커 roads·도로변 선의 road). 대지 안 차도·교차로는 차도 칸, 보도·연석·분리대는 포장면
   // 대지 밖은 대지 밖 띠로만 둠 (단지 규칙이 바깥 도로를 단지 차도·주차 통로로 쓰지 않게). net: 도로망이 덮은 칸 (1 차도, 2 보도)
   // 3D는 net 칸을 격자 판으로 그리지 않고 roads.js 면·노면표시로 그림

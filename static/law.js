@@ -106,7 +106,8 @@
     const planting = model.areas.filter((a) => a.cls === 'planting'), hedges = model.areas.filter((a) => a.cls === 'shrubmass');
     const paving = model.areas.filter((a) => a.cls === 'paving'), buildings = model.areas.filter((a) => a.cls === 'building');
     const sum = (arr) => arr.reduce((s, a) => s + a.area, 0);
-    const { total: plantA, natural, artificial } = Cad.plantingAreas(model.areas);
+    const pa = Cad.plantingAreas(model.areas), loss = Cad.roadPlantingLoss ? Cad.roadPlantingLoss(model) : { total: 0, natural: 0 };   // 현장 도로가 덮은 식재지는 뺌
+    const plantA = Math.max(0, pa.total - loss.total), natural = Math.max(0, pa.natural - loss.natural), artificial = Math.max(0, pa.artificial - (loss.total - loss.natural));
     const trees = live.filter((o) => o.cat === 'tree');
     const credit = trees.reduce((s, o) => s + creditOf(o), 0);
     const everCredit = trees.filter((o) => o.evergreen).reduce((s, o) => s + creditOf(o), 0);
@@ -187,10 +188,12 @@
     const fireApplies = site.households == null ? null : site.households >= RULES.fireHouseholds;
     // 도면에 표기가 없으면 구획 계층이 규칙으로 놓은 결과(ctx.fire: zones.fire)로 판정 (한 판정은 한 곳에서: 3D에 놓인 구역과 표가 같은 말을 함)
     const rule = !zones && ctx.fire && ctx.fire.placed ? ctx.fire : null;
+    // 전용구역은 '동마다': 2층 이하·바닥 200㎡ 미만 부속 건물(경비실·티하우스 등)은 세지 않음
+    const fireB = M.buildings.filter((b) => !((b.floors || 0) > 0 && b.floors <= 2 && polyArea(b.pts) < 200));
     add({ id: 'fireZone', label: '소방자동차 전용구역', value: zones ? `${zones}곳` : rule ? `규칙 배치 ${rule.placed}곳 (${rule.covered}/${rule.buildings}개 동${rule.shared ? `, ${rule.shared}개 동 공유` : ''})` : '도면에 표기 없음',
-      need: `동마다 1곳 이상 (${rule ? rule.buildings : M.buildings.length}개 동) · ${RULES.fireZone[0]}m × ${RULES.fireZone[1]}m`,
-      ok: fireApplies === false ? 'na' : rule ? rule.covered >= rule.buildings : zones >= M.buildings.length && M.buildings.length ? true : zones ? false : null,
-      margin: rule ? rule.covered - rule.buildings : zones ? zones - M.buildings.length : null, unit: rule ? '개 동' : '곳',
+      need: `동마다 1곳 이상 (${rule ? rule.buildings : fireB.length}개 동) · ${RULES.fireZone[0]}m × ${RULES.fireZone[1]}m`,
+      ok: fireApplies === false ? 'na' : rule ? rule.covered >= rule.buildings : zones >= fireB.length && fireB.length ? true : zones ? false : null,
+      margin: rule ? rule.covered - rule.buildings : zones ? zones - fireB.length : null, unit: rule ? '개 동' : '곳',
       detail: '100세대 이상 아파트. 한 구역에서 여러 동에 접근할 수 있으면 동별로 두지 않을 수 있음. 전용구역은 식재·시설과 겹치면 안 됨. 2018년 8월 이후 승인 신청 단지부터 의무', basis: '소방기본법 시행령 제7조의12·제7조의13, 별표 2의5', level: '별표 원문 확인 필요' });
     if (ctx.walk) add({ id: 'walkWidth', label: '접근로 유효폭', value: ctx.walk.value, need: ctx.walk.need, ok: ctx.walk.ok, detail: `${ctx.walk.detail || ''} · 기울기 1/18 이하, 단차 2cm 이하는 평면 도면으로 판정 못 함`, basis: '장애인·노인·임산부 등의 편의증진 보장에 관한 법률 시행규칙 별표 1', level: '법령 해설 자료 기준' });
     const close = M.trees.filter((o) => near(o, RULES.openingClear, true));
@@ -231,7 +234,13 @@
     const M = measure(base), facA = base.objects.filter((o) => o.cat === 'facility').reduce((s, o) => s + (o.w || 0) * (o.d || 0), 0);
     const baseA = M.plantA + facA;
     let plants = 0, minor = 0, moved = 0, area = 0; const fac = [];
+    const RK = Cad.ROAD_KINDS || {};
     for (const c of changes) {
+      if (c.op === 'road') {   // 현장 도로: 포장 면적(길이 × 폭)을 시설 추가로 봄
+        const k = RK[c.kind] || {}, a = (c.pts && Cad.roadLen ? Cad.roadLen(c.pts) : 0) * (c.w || k.w || 0);
+        area += a; fac.push({ op: 'add', type: 'road', label: k.label || '도로', area: r1(a) }); continue;
+      }
+      if (/^D\d+$/.test(c.id || '') && !byId.has(c.id)) continue;   // 현장 도로 빼기는 추가를 되돌린 것
       const o = byId.get(c.id), type = c.type || (o && o.type), t = types[type] || {}, cat = (o && o.cat) || t.cat;
       if (cat === 'obstacle') continue;                       // 현장 확인 장애물 기록은 시설 변경이 아님
       if (cat === 'tree' || cat === 'shrub') { plants += 1; continue; }
