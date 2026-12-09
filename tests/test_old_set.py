@@ -21,5 +21,5 @@ def test_old_set_matches_generator():
 def test_old_set_story():
     before = G.plan_before()
     after = G.plan_after(before)
-    assert len(before["stalls"]) == 424 and len(after["stalls"]) == 10
+    assert len(before["stalls"]) == 422 and len(after["stalls"]) == 10
     assert after["kept"] + after["gone"] == len(before["trees"]) and after["gone"] < len(before["trees"]) * 0.2

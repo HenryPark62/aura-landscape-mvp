@@ -247,7 +247,11 @@ export function mount(el, opts0) {
   // 구획 계층 (zones.js): 도면에 면으로 그려지지 않은 포장면·차도·주차구획과 규칙 배치(볼라드·보안등)
   // 도로망 (roads.js): 앵커 roads(직접 그린 도로망)와 도로변 선 streets[].road(단지 밖 도로) → 차도·보도·교차로 면 + 노면표시. 구획 격자에도 차도·보도로 찍음
   const hgt = (x, y) => TY(...P(x, y));   // 땅 높이 (도면 좌표 → 장면 높이 m): 현관 계단 계산용
-  const { roadNet, zones } = buildLayout(model, opts0.anchors, { height: TER ? hgt : null });
+  // 준공 연도(단지 설정)가 2000년 전이면 구축
+  //   OLD_SITE: 단지 나이 (부속동 상가·관리동·경비실은 구축 모습). REMOD: 리모델링 계획 (동 외벽·바닥·놀이시설은 신축 구성)
+  //   OLD = 구축 그대로 (외벽·실외기·현관 계단·바닥 재질·옛 놀이시설·지주목 없는 큰 나무)
+  const OLD_SITE = !!(opts0.built && opts0.built < 2000), REMOD = !!opts0.remodeled, OLD = OLD_SITE && !REMOD;
+  const { roadNet, zones } = buildLayout(model, opts0.anchors, { height: TER ? hgt : null, autoGate: !OLD, fireZones: !OLD });   // 구축 현황: 문주·소방차 전용구역 규칙 배치 없음 (그 시절 단지에는 없음)
   el.__zones = zones;
   el.__roads = roadNet ? { roads: roadNet.roads.length, junctions: roadNet.junctions.length, lanes: roadNet.lanes.length, checks: roadNet.checks, issues: roadNet.issues, edge: zones.edge } : null;
   // 보행 네트워크 (walknet.js): 처음 읽을 때 한 번만 계산 (공동현관 → 단지 밖 보도·무장애 경로·우회율·둘레 우회거리). net: 경로·거리 필드 함수
@@ -520,7 +524,26 @@ export function mount(el, opts0) {
         dbl.push(c); addCar(c.p[0], c.p[1], c.a, c.b, pickType(c.p[0], c.p[1], 4.9), 0.5);
       }
     }
-    el.__parking = { stalls: open.length, parked: nPark, demand, doubled: dbl.length, short: demand == null ? 0 : Math.max(0, demand - open.length - dbl.length), under };
+    // 갓길 주차: 앵커 도로 간선에 park: true면 바깥 차로 가장자리를 따라 평행주차 (주차면·이중주차로도 모자란 차, 보유 차량 정보가 없으면 자리의 절반)
+    //   대지 안, 도로 끝에서 12m 넘게, 바로 옆이 녹지·포장 보도인 곳만 (차로·주차 통로와 만나는 곳은 비움). 차는 진행 방향(우측 통행)으로
+    const parkEdges = new Set((((opts0.anchors && opts0.anchors.roads) || {}).edges || []).filter((e) => e.park).map((e) => String(e.id)));
+    const curb = [];
+    if (roadNet && parkEdges.size) {
+      const inB = (p) => ptIn(p, model.boundary || []);
+      for (const r of roadNet.roads) {
+        if (!(r.edges || []).some((id) => parkEdges.has(String(id).split('~')[0]))) continue;
+        const pts = r.centerline, cs = Roads.cum(pts), L = cs[cs.length - 1], sp = r.spec || {}, half = ((sp.fwd || 0) + (sp.bwd || 0)) * (sp.laneW || 3) / 2 + (sp.median || 0) / 2;
+        for (let sAt = 12; sAt <= L - 12; sAt += 5.9) for (const side of [1, -1]) {
+          const { p, t } = Roads.pointAt(pts, cs, sAt), n = [t[1] * side, -t[0] * side], c = [p[0] + n[0] * (half - 1.1), p[1] + n[1] * (half - 1.1)];
+          const out = clsAt(p[0] + n[0] * (half + 1.3), p[1] + n[1] * (half + 1.3)), back = clsAt(p[0] + n[0] * (half + 4), p[1] + n[1] * (half + 4));
+          if (!inB(c) || out === Zones.K.ROAD || out === Zones.K.STALL || back === Zones.K.ROAD || back === Zones.K.STALL) continue;
+          curb.push({ c, a: c, b: [c[0] + t[0] * side, c[1] + t[1] * side], r: hash(c[0] * 0.53, c[1] * 0.91) });
+        }
+      }
+    }
+    const nCurb = demand == null ? Math.round(curb.length * 0.5) : Math.min(curb.length, Math.max(0, demand - open.length - dbl.length));
+    curb.sort((x, y) => x.r - y.r).slice(0, nCurb).forEach((q) => addCar(q.c[0], q.c[1], q.a, q.b, pickType(q.c[0], q.c[1], 4.9), 2));
+    el.__parking = { stalls: open.length, parked: nPark, demand, doubled: dbl.length, curb: nCurb, curbSlots: curb.length, short: demand == null ? 0 : Math.max(0, demand - open.length - dbl.length - nCurb), under };
     const mx4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), up4 = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), col4 = new THREE.Color(); let nCars = 0;
     const carGroup = new THREE.Group(); scene.add(carGroup);
     // 차종마다 메시 하나·재질 하나 (그린 아틀라스). 나무처럼 가까운 차만 고운 형상, 먼 차는 같은 그림을 쓰는 거친 형상
@@ -563,6 +586,7 @@ export function mount(el, opts0) {
   // (실제 신축 단지 로드뷰에서 보도 기본이 베이지 계열 콘크리트 블록이었음. 적갈색 점토블록은 레이어 이름에 점토·벽돌이 있을 때만)
   const pavingKey = (a) => {
     const L = a.layer || '';
+    if (/모래|마사토|SAND/i.test(L)) return 'ground:sand';   // 놀이터 모래·반려견 놀이터 마사토
     if (/탄성|고무|EPDM|RUBBER/i.test(L)) return /주황|오렌지|ORANGE/i.test(L) ? 'ground:rubber_orange' : /파랑|청색|BLUE/i.test(L) ? 'ground:rubber_blue' : 'ground:rubber_green';
     if (/잔디블록|잔디블럭|GRASS.?BLOCK/i.test(L)) return 'ground:grassblock';
     if (/적색|컬러|칼라|COLOR/i.test(L)) return 'ground:red_pave';
@@ -612,7 +636,6 @@ export function mount(el, opts0) {
 
   // 아파트 벽 그림 (facade.js: 한 층 높이 그림 9종). 화면을 닫을 때 mats와 함께 지움
   // 준공 연도(단지 설정)가 2000년 전이면 구축 외벽 (베이지 도장·알루미늄 섀시·실외기, 옥상 태양광 없음, 끝벽 위쪽 큰 동 번호)
-  const OLD = !!(opts0.built && opts0.built < 2000);
   let facM = null;
   function facadeMats() {
     if (facM) return facM;
@@ -828,8 +851,59 @@ export function mount(el, opts0) {
     let annexM = null;
     // 부속동 이름·종류는 zones.js와 같이 씀 (상가 앞 경계를 여는 규칙 9와 같은 판정)
     const annexName = (a) => Zones.annexName(model, a), annexType = (a) => Zones.annexKind(model, a);
+    // 동 경비실 (구축): 적벽돌 + 큰 녹색 섀시 감시 창 + 녹색 철문(가장 가까운 동 쪽) + 맞은편 벽 실외기.
+    //   지붕은 경비실마다 결정론 난수로 두꺼운 흰 콘크리트 처마(정면에 동 번호) 또는 낮은 슁글 모임지붕
+    function guardHouse(a, H, nm) {
+      const base = typeof lift === 'number' ? lift : 0, acc = {};
+      const pts = a.pts, b = bbox(pts), c = [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
+      const E = pts.map((A, i) => { const B = pts[(i + 1) % pts.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]), d = [(B[0] - A[0]) / L, (B[1] - A[1]) / L]; let n = [d[1], -d[0]];
+        if (ptIn([(A[0] + B[0]) / 2 + n[0] * 0.3, (A[1] + B[1]) / 2 + n[1] * 0.3], pts)) n = [-n[0], -n[1]]; return { A, B, L, d, n }; }).filter((e) => e.L > 0.3);
+      // 문: 가장 가까운 큰 건물(동) 쪽 면
+      const big = model.areas.filter((q) => q.cls === 'building' && q !== a && area(q.pts) >= 150).map((q) => { const bb = bbox(q.pts); return [(bb.x0 + bb.x1) / 2, (bb.y0 + bb.y1) / 2, Math.hypot(Math.max(bb.x0 - c[0], 0, c[0] - bb.x1), Math.max(bb.y0 - c[1], 0, c[1] - bb.y1))]; }).sort((p, q) => p[2] - q[2])[0];
+      const dir = big ? [big[0] - c[0], big[1] - c[1]] : [0, 1];
+      const door = E.reduce((m, e) => (e.n[0] * dir[0] + e.n[1] * dir[1] > m.n[0] * dir[0] + m.n[1] * dir[1] ? e : m), E[0]);
+      const acE = E.reduce((m, e) => (e.n[0] * door.n[0] + e.n[1] * door.n[1] < m.n[0] * door.n[0] + m.n[1] * door.n[1] ? e : m), E[0]);
+      for (const e of E) {
+        const key = e === door ? 'gDoor' : e === acE ? 'gWall' : 'gWin', flip = e.n[0] * e.d[1] - e.n[1] * e.d[0] < 0;
+        const A = [e.A[0] + e.n[0] * 0.04, e.A[1] + e.n[1] * 0.04], B = [e.B[0] + e.n[0] * 0.04, e.B[1] + e.n[1] * 0.04], [x0, z0] = P(A[0], A[1]), [x1, z1] = P(B[0], B[1]);
+        (acc[key] ||= []).push([x0, z0, x1, z1, 0, H, flip ? 1 : 0, flip ? 0 : 1, e.n[0], -e.n[1]]);
+        if (e === door) {   // 문 앞 두 단 + 문 위 작은 차양
+          const s0 = (flip ? 1 - 0.26 : 0.26) * e.L, at = (off) => P(e.A[0] + e.d[0] * s0 + e.n[0] * off, e.A[1] + e.d[1] * s0 + e.n[1] * off), alongX = Math.abs(e.d[0]) > Math.abs(e.d[1]);
+          for (const [off, h] of [[0.25, 0.3], [0.55, 0.15]]) { const [X, Z] = at(off); put('plinth', X, h / 2, Z, alongX ? 1.3 : 0.3, h, alongX ? 0.3 : 1.3); }
+          const [cXd, cZd] = at(0.45); put('coping', cXd, 2.25, cZd, alongX ? 1.5 : 0.9, 0.06, alongX ? 0.9 : 1.5);
+        }
+        if (e === acE) { const [X, Z] = P((e.A[0] + e.B[0]) / 2 - e.d[0] * e.L * 0.18 + e.n[0] * 0.21, (e.A[1] + e.B[1]) / 2 - e.d[1] * e.L * 0.18 + e.n[1] * 0.21); OX.ac.push([X, 1.55, Z, 1, 1, 1, base, Math.atan2(e.n[0], -e.n[1])]); }
+      }
+      for (const [k, list] of Object.entries(acc)) {
+        const pos = [], uv = [], nor = [], idx = [];
+        for (const [x0, z0, x1, z1, y0, y1, u0, u1, nx, nz] of list) {
+          const o = pos.length / 3; pos.push(x0, y0, z0, x1, y0, z1, x1, y1, z1, x0, y1, z0); uv.push(u0, 0, u1, 0, u1, 1, u0, 1); for (let q = 0; q < 4; q++) nor.push(nx, 0, nz);
+          if ((z1 - z0) * nx - (x1 - x0) * nz < 0) idx.push(o, o + 1, o + 2, o, o + 2, o + 3); else idx.push(o, o + 2, o + 1, o, o + 3, o + 2);
+        }
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx); ctxGeoms.push(g);
+        const m = new THREE.Mesh(g, annexM[k]); m.position.y = base; m.userData.flat = { base, ly: 0 }; m.receiveShadow = true; m.castShadow = true; ctx.add(m);
+      }
+      // 지붕 (장면 좌표 상자: 도면 사각형 + 처마 OV)
+      const OV = 0.55, [X, Z] = P(c[0], c[1]), w = b.x1 - b.x0 + 2 * OV, d = b.y1 - b.y0 + 2 * OV, flat = hash(c[0] * 0.71, c[1] * 0.37) < 0.6;
+      if (flat) {
+        put('trim', X, H + 0.2, Z, w, 0.4, d); put('frameD', X, H + 0.005, Z, w - 0.1, 0.01, d - 0.1);
+        const no = (/(\d+)\s*동/.exec(nm) || [])[1];
+        if (no) {   // 처마 정면(문 쪽)에 동 번호
+          const cv = document.createElement('canvas'); cv.width = 256; cv.height = 96; const g2 = cv.getContext('2d'); g2.fillStyle = '#2f3134'; g2.font = '700 78px Pretendard, sans-serif'; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillText(no, 128, 52);
+          const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; ctxGeoms.push(tx); const pg = new THREE.PlaneGeometry(0.85, 0.32); ctxGeoms.push(pg);
+          const alongX = Math.abs(door.d[0]) > Math.abs(door.d[1]), half = alongX ? d / 2 : w / 2, [nx2, nz2] = [door.n[0], -door.n[1]];
+          const lab = new THREE.Mesh(pg, own(new THREE.MeshBasicMaterial({ map: tx, transparent: true, depthWrite: false })));
+          lab.position.set(X + nx2 * (half + 0.01), base + H + 0.2, Z + nz2 * (half + 0.01)); lab.rotation.y = Math.atan2(door.n[0], -door.n[1]); lab.userData.flat = { base, ly: H + 0.2 }; ctx.add(lab);
+        }
+      } else {
+        put('trim', X, H + 0.09, Z, w, 0.18, d);
+        const rh = 0.75, rg = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4, 1); rg.rotateY(Math.PI / 4); rg.scale(w, rh, d); ctxGeoms.push(rg);
+        const rm = new THREE.Mesh(rg, own(new THREE.MeshStandardMaterial({ color: 0x55595c, roughness: 0.9, flatShading: true }))); rm.position.set(X, base + H + 0.18 + rh / 2, Z); rm.castShadow = true; rm.userData.flat = { base, ly: H + 0.18 + rh / 2 }; ctx.add(rm);
+      }
+    }
     function annexFacade(a, H, NF, fh, type) {
       if (!annexM) { annexM = Facade.annexMaterials(scene.environment); for (const [k, m] of Object.entries(annexM)) mats.set('annex_' + k, m); }
+      if (type === 'guard') { guardHouse(a, H, String(annexName(a) || '')); return; }
       const base = typeof lift === 'number' ? lift : 0, acc = {}, nm = String(annexName(a) || '');
       let pts = a.pts.filter((p, i, arr) => { const q = arr[(i + 1) % arr.length]; return Math.hypot(q[0] - p[0], q[1] - p[1]) > 0.05; });
       const E = pts.map((A, i) => { const B = pts[(i + 1) % pts.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]), d = [(B[0] - A[0]) / L, (B[1] - A[1]) / L]; let n = [d[1], -d[0]];
@@ -956,19 +1030,20 @@ export function mount(el, opts0) {
       const F = { X, Z, w, d };
       const rect = area(a.pts) / Math.max(1e-6, w * d) > 0.85;   // 직사각형이 아니면 외관 부품 없이 덩어리 + 층선
       let top = H;
-      const ax = OLD && kind === 'apt' ? annexType(a) : null;
-      if (ax) { NF = a.floors || (ax === 'guard' ? 1 : 2); H = NF * K.fh; body(a, ax === 'office' ? 0x8e4a38 : ax === 'shop' ? 0xcbb998 : 0xe9e5da, H); annexFacade(a, H, NF, K.fh, ax); top = H + (ax === 'shop' ? 3.2 : 2.2); }
-      else if (kind === 'apt') { body(a, PAL.wall.c, H); aptFacade(a, H, NF, K.fh, (ab && ab.name) || (OLD && a.name ? String(a.name).replace(/\s*동$/, '') : null), !!(ab && ab.shops)); top = H + 5.0; }
+      const ax = OLD_SITE && kind === 'apt' ? annexType(a) : null;
+      if (ax) { NF = a.floors || (ax === 'guard' ? 1 : 2); H = ax === 'guard' ? 2.8 : NF * K.fh; body(a, ax === 'office' ? 0x8e4a38 : ax === 'shop' ? 0xcbb998 : 0xe9e5da, H); annexFacade(a, H, NF, K.fh, ax); top = H + (ax === 'shop' ? 3.2 : 2.2); }
+      else if (kind === 'apt') { body(a, PAL.wall.c, H); aptFacade(a, H, NF, K.fh, (ab && ab.name) || (OLD_SITE && a.name ? String(a.name).replace(/\s*동$/, '') : null), !!(ab && ab.shops)); top = H + 5.0; }
       else if (!rect) { body(a, kind === 'mall' ? 0xf3ead8 : PAL.wall.c, H); for (let y = K.fh; y < H; y += K.fh) lines(a, y, C.buildingEdge); }
       else if (kind === 'mall') { mall(F, a); top = H + 1.9; }
       else top = H + villa(F, a);
       // 이름표: 아파트는 도면 문자, 그 밖은 단지 종류 이름
-      const named = [a.name, a.floors && `${a.floors}층`].filter(Boolean).join(' · ');
+      const named = [a.name || (kind === 'apt' && Zones.annexKind(model, a) ? Zones.annexName(model, a) : null), a.floors && `${a.floors}층`].filter(Boolean).join(' · ');   // 부속동은 외곽선 안 글자(상가·관리동)
       const tops = kind === 'apt' ? (named ? [{ s: named, x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }] : model.texts.filter((q) => !q.leader && /동/.test(q.s) && ptIn([q.x, q.y], a.pts)).slice(0, 1)) : [{ s: kind === 'mall' ? `상가 ${String.fromCharCode(65 + i)}동` : (i ? '별채' : '주택'), x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }];
+      if (ax === 'guard') tops.length = 0;   // 경비실은 이름표 없음 (동마다 있어 화면이 어수선함)
       for (const t of tops) { const sp = label(t.s); const [tx, tz] = P(t.x, t.y); sp.position.set(tx, top + 1.6 + lift, tz); sp.userData.flat = { base: lift, ly: top + 1.6 }; sp.scale.multiplyScalar(kind === 'apt' ? 2.2 : 1.6); ctx.add(sp); }
     });
     lift = 'ground'; skirtD = 0;
-    if (OLD && (OX.lip.length || OX.ac.length)) {   // 구축 외관 형상: 같은 것끼리 InstancedMesh 하나 (위에서 보기 납작하게도 ctxInst로)
+    if (OX.lip.length || OX.ac.length) {   // 구축 외벽(OLD)·구축 경비실 실외기   // 구축 외관 형상: 같은 것끼리 InstancedMesh 하나 (위에서 보기 납작하게도 ctxInst로)
       const tm = new THREE.Object3D();
       const inst = (geo, mat, list, shadow) => {
         if (!list.length) return; ctxGeoms.push(geo);
@@ -1055,6 +1130,18 @@ export function mount(el, opts0) {
     const ov = (o.type === 'tree' || o.type === 'conifer') ? treeOv(o) : null;
     if (ov && ov.as) o = { ...o, label: ov.as, type: /소나무|해송|곰솔|적송|잣나무|전나무|주목|향나무/.test(ov.as) ? 'conifer' : 'tree', _ov: ov };
     const lb = o.label || '';
+    // 구축 단지(OLD) 놀이터: 그 시절 철제 놀이기구 (tools/make_old_assets.py, KR-OLD)
+    if (OLD && o.cat !== 'tree') {
+      if (/회전\s*무대|뺑뺑이|회전놀이/.test(lb)) return 'kr:KR-OLD-004_merry_go_round';
+      if (/정글\s*짐/.test(lb)) return 'kr:KR-OLD-005_jungle_gym';
+      if (/철봉/.test(lb)) return 'kr:KR-OLD-006_chin_bars';
+      if (o.type === 'swing') return 'kr:KR-OLD-001_steel_swing';
+      if (o.type === 'slide') return 'kr:KR-OLD-002_steel_slide';
+      if (o.type === 'seesaw') return 'kr:KR-OLD-003_steel_seesaw';
+      if (o.type === 'shelter') return 'kr:KR-OLD-007_wisteria_pergola';   // 그 시절 쉼터는 등나무 퍼걸러 (평지붕·태양광 쉼터는 신축)
+      if (o.type === 'bench') return 'kr:KR-OLD-008_wood_bench';
+      if (/허리/.test(lb)) return 'kr:KR-OLD-009_waist_twister';
+    }
     switch (o.type) {
       // 수목: 도면 수종 이름으로 수종별 형상(tree:*)을 먼저 찾고, 없으면 기본 4종
       case 'tree': return /메타|낙우송/.test(lb) ? 'metasequoia' : /느티|팽나무|푸조/.test(lb) ? 'hackberry' : GLB.speciesKey(lb) || (treeTop(o) >= 7 ? 'hackberry' : 'multistem');
@@ -1138,7 +1225,7 @@ export function mount(el, opts0) {
       if (name) tag(name, h + 1.2);
     };
     const gk = glbKey(o), gm = gk && GLB.get(gk) && o.cat !== 'tree' ? glbModel(o, gk) : null;   // 수목은 draw()에서 수종별로 묶어 그림
-    if (gm && o.type === 'play' && GLB.get('ground:play_teal')) {   // 놀이시설 밑 탄성포장 (안전거리만큼 넓게, 모서리 둥글게)
+    if (gm && o.type === 'play' && !OLD && GLB.get('ground:play_teal')) {   // 구축 놀이터는 모래 바닥 그대로   // 놀이시설 밑 탄성포장 (안전거리만큼 넓게, 모서리 둥글게)
       const pw = (o.w || 3) + 3, pd = (o.d || 3) + 3, r = 1.2, sh = new THREE.Shape();
       sh.moveTo(-pw / 2 + r, -pd / 2); sh.lineTo(pw / 2 - r, -pd / 2); sh.quadraticCurveTo(pw / 2, -pd / 2, pw / 2, -pd / 2 + r); sh.lineTo(pw / 2, pd / 2 - r); sh.quadraticCurveTo(pw / 2, pd / 2, pw / 2 - r, pd / 2);
       sh.lineTo(-pw / 2 + r, pd / 2); sh.quadraticCurveTo(-pw / 2, pd / 2, -pw / 2, pd / 2 - r); sh.lineTo(-pw / 2, -pd / 2 + r); sh.quadraticCurveTo(-pw / 2, -pd / 2, -pw / 2 + r, -pd / 2);
@@ -1398,7 +1485,7 @@ export function mount(el, opts0) {
       const tk = o.cat === 'tree' ? glbKey(o) : null;
       if (tk && GLB.get(tk)) {   // 수목: 수종별로 모아 한 번에 그림 (아래). 좌표 시드로 방향·키(0.88~1.12배)·수관 폭(0.9~1.1배)을 따로 흔듦
         const hk = 0.88 + hash(o.x * 1.7, o.y) * 0.24, rk = 0.9 + hash(o.y, o.x * 1.3) * 0.2;
-        (batches.get(tk) || batches.set(tk, []).get(tk)).push({ id: o.id, x: X, y: TY(X, Z), z: Z, r: treeR(o) * rk, h: treeTop(o) * hk, yaw: hash(o.y, o.x) * Math.PI * 2, trunk: trunkR(o), field: o.origin === 'field', noPick: !!o.anchorTree, stake: !o.anchorTree || !!o.stake });
+        (batches.get(tk) || batches.set(tk, []).get(tk)).push({ id: o.id, x: X, y: TY(X, Z), z: Z, r: treeR(o) * rk, h: treeTop(o) * hk, yaw: hash(o.y, o.x) * Math.PI * 2, trunk: trunkR(o), field: o.origin === 'field', noPick: !!o.anchorTree, stake: (!o.anchorTree || !!o.stake) && !OLD && !(OLD_SITE && treeTop(o) >= 7.5) });   // 구축 단지의 자란 나무(리모델링 계획에서 보존한 나무 포함)는 지주목 없음
       } else {
         const g = model3d(o, X, Z);
         g.userData.id = o.id; g.traverse((q) => { q.userData.id = o.id; });

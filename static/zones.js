@@ -689,7 +689,7 @@ export function build(model, opts = {}) {
   const bigs = buildings.filter((b) => (b.area || 0) >= 150);   // 경비실·부속동 제외
   const haveFire = (model.objects || []).filter((o) => o.type === 'firezone' && !o.deleted).length;
   let fireCovered = 0, fireShared = 0;
-  if (planted && !haveFire) {
+  if (planted && !haveFire && opts.fireZones !== false) {   // opts.fireZones false: 규칙 배치 없이 판정만 (구축 현황: 소방차 전용구역 기준 전에 지은 단지)
     const [FW, FD] = LAW.fireZone.v, placed = [], REACH = FW / 2 + 10;
     const dSeg = (px, py, a, b) => { const vx = b[0] - a[0], vy = b[1] - a[1], L = vx * vx + vy * vy || 1, t = Math.max(0, Math.min(1, ((px - a[0]) * vx + (py - a[1]) * vy) / L)); return Math.hypot(px - a[0] - vx * t, py - a[1] - vy * t); };
     const dPoly = (px, py, pts) => { let d = Infinity; for (let a = 0, b = pts.length - 1; a < pts.length; b = a++) d = Math.min(d, dSeg(px, py, pts[a], pts[b])); return d; };
@@ -761,7 +761,7 @@ export function build(model, opts = {}) {
   // 규칙 9: 대지 경계 처리 (자료 우선순위: 앵커 → 도면 울타리·방음벽 선 → 수치지도 도로 → 도면 경계)
   // 문주: 앵커·도면에 없고 수치지도 도로가 닿은 경계로 출입구를 정했으면, 출입구 경계 안쪽 4m에 차량 문주 (정면이 도로 쪽, 폭은 경계를 따라)
   const hasGate = (anchors.objects || []).some((o) => o.type === 'gate') || (model.objects || []).some((o) => o.type === 'gate' && !o.deleted);
-  const autoGate = !hasGate && rimRoad ? entrances.find((e) => e.edge && e.edge.road) : null;
+  const autoGate = !hasGate && rimRoad && opts.autoGate !== false ? entrances.find((e) => e.edge && e.edge.road) : null;   // opts.autoGate false: 문주 없이 (구축 단지)
   if (autoGate) { const { at, n } = autoGate.edge; props.push({ type: 'gate', x: at[0] - n[0] * 4, y: at[1] - n[1] * 4, rot: (Math.atan2(n[0], -n[1]) * 180) / Math.PI, rule: 'map-gate' }); }
   // 비울 자리 [x, y, 반폭]: 문주·보행 문주·출입구 (방음벽·울타리·가로수가 막지 않게)
   // 보행 문주 반폭: 에셋 폭 × 배율 s(앵커) / 2 + 0.33m (배율 1이면 2.7m)

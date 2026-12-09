@@ -15,4 +15,4 @@ def test_roads():
     out = subprocess.run([NODE, str(ROOT / "tests" / "roads_check.mjs")], capture_output=True, text=True,
                          encoding="utf-8", timeout=120, stdin=subprocess.DEVNULL)
     assert out.returncode == 0, out.stderr[-3000:]
-    assert "roads ok 25" in out.stdout
+    assert "roads ok 26" in out.stdout

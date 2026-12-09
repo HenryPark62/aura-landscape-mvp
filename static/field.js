@@ -288,7 +288,7 @@
   // 가상 예시 단지: 배경도 + 식재계획도 + 시설물계획도 (외부참조로 묶인 실무 구성)
   // 가상 노후 단지 (1990년 준공 가정) 전후: 현황 / 리모델링 조경 계획 (tools/make_old_set.py)
   //   단지 설정도 함께: 504세대, 보유 차량 세대당 1.25대 (주차면 0.84대/세대라 현황은 차로에 이중주차, 계획은 지하주차장), 준공 1990 (구축 외벽)
-  //   예시 앵커: 단지 밖 도로 (남쪽 왕복 4차로, 서쪽 왕복 2차로) → 보행 분석·경계 처리
+  //   예시 앵커: 단지 밖 도로 (남쪽 왕복 4차로, 서쪽·북쪽 왕복 2차로) → 보행 분석·경계 처리
   const SAMPLE_WALK = {
     exampleWalk: true,
     mapRoads: [{ pts: [[-6, -50], [-6, 130]], width: 8, lanes: 2, edge: [4, 4], walk: [3, 3] }],
@@ -299,13 +299,18 @@
     mapRoads: [
       { pts: [[-150, -12], [-8, -12]], width: 20, lanes: 4, edge: [10, 10], walk: [3, 3] },
       { pts: [[-8, -12], [380, -12]], width: 20, lanes: 4, edge: [10, 10], walk: [3, 3] },
-      { pts: [[-8, -12], [-8, 330]], width: 12, lanes: 2, edge: [6, 6], walk: [3, 3] },
+      { pts: [[-8, -12], [-8, 178]], width: 12, lanes: 2, edge: [6, 6], walk: [3, 3] },
+      { pts: [[-8, 178], [-8, 330]], width: 12, lanes: 2, edge: [6, 6], walk: [3, 3] },
+      { pts: [[-8, 178], [380, 178]], width: 12, lanes: 2, edge: [6, 6], walk: [3, 3] },   // 북쪽 이면도로 (북쪽 보행 쪽문이 닿는 길)
     ],
   };
+  // 노후 단지 현황: 중앙 도로는 왕복 4차로(3m × 4) + 양쪽 갓길 주차 (단지 안 도로라도 차선 표시). 남쪽 끝은 큰길 중심선(y=-12) 위 점에서 시작해 T자 교차로로 이어짐
+  const OLD_WALK_BEFORE = { ...OLD_WALK, roads: { nodes: [{ id: 'cmA', x: 94.5, y: -12 }, { id: 'cmB', x: 94.5, y: 158.9 }],
+    edges: [{ id: 'main', a: 'cmA', b: 'cmB', spec: { cls: 'complex', fwd: 2, bwd: 2, laneW: 3.0, sidewalk: [0, 0], markings: true }, park: true }] } };
   const SETS = {
     set: { dir: 'set', names: ['BASE', 'L-01 식재계획도', 'L-02 시설물계획도'], label: '예시 단지 조경 도면 묶음', anchors: SAMPLE_WALK },
-    'old-before': { dir: 'old/before', names: ['BASE', 'L-01 식재현황도', 'L-02 시설물현황도'], label: '가상 노후 단지 현황 (1990년 준공 가정)', anchors: OLD_WALK, site: { households: 504, carsPer: 1.25, built: 1990 } },
-    'old-after': { dir: 'old/after', names: ['BASE', 'L-01 식재계획도', 'L-02 시설물계획도'], label: '가상 노후 단지 리모델링 조경 계획', anchors: OLD_WALK, site: { households: 504, carsPer: 1.25, built: 1990 } },
+    'old-before': { dir: 'old/before', names: ['BASE', 'L-01 식재현황도', 'L-02 시설물현황도'], label: '가상 노후 단지 현황 (1990년 준공 가정)', anchors: OLD_WALK_BEFORE, site: { households: 504, carsPer: 1.25, built: 1990 } },
+    'old-after': { dir: 'old/after', names: ['BASE', 'L-01 식재계획도', 'L-02 시설물계획도'], label: '가상 노후 단지 리모델링 조경 계획', anchors: OLD_WALK, site: { households: 504, carsPer: 1.25, built: 1990, remodeled: true } },
   };
   async function setSampleAnchors(anchors = null) {
     ANCHORS = anchors;
@@ -373,12 +378,13 @@
       view3d = view3d || await import('./site3d.js');
       if (S.step !== 2 || request !== viewerRequest || document.getElementById('stage') !== box) return;
       box.innerHTML = '';
-      viewer = view3d.mount(box, { model: CUR, conflicts: ACTION(), selected: S.sel, onPick, onHover, kind: S.profile.kind, present: S.present, anchors: ANCHORS, parcels: S.parcelsOn !== false, cars: { perHousehold: S.site.carsPer, households: S.site.households }, built: S.site.built });
+      viewer = view3d.mount(box, { model: CUR, conflicts: ACTION(), selected: S.sel, onPick, onHover, kind: S.profile.kind, present: S.present, anchors: ANCHORS, parcels: S.parcelsOn !== false, cars: { perHousehold: S.site.carsPer, households: S.site.households }, built: S.site.built, remodeled: !!S.site.remodeled });
       viewerGates = gateKey(CUR);
       if (S.present) viewer.setPresent(true);
       if (viewer.zoneConflicts && viewer.zoneConflicts(CUR).length) refresh();   // 규칙 배치·앵커 충돌을 개수·목록·3D 표시에 더함
       renderOverlay();
     } catch (e) {
+      console.error('3D 열기 실패', e);   // 화면에는 짧은 안내만, 원인은 콘솔에
       if (request !== viewerRequest || document.getElementById('stage') !== box) return;
       viewerFailed = true;
       box.innerHTML = '<p class="viewer-msg">이 기기에서는 3D를 열 수 없음. 인터넷 연결을 확인해 주세요.</p>';
@@ -738,12 +744,13 @@
         ${num('households', '세대수', '예: 699', '세대')}
         ${num('carsPer', '보유 차량', '예: 1.2', '대/세대')}
         ${num('built', '준공 연도', '예: 1990', '년')}
+        <label>리모델링<span><input type="checkbox" data-site="remodeled"${S.site.remodeled ? ' checked' : ''}> 외관 새 단장</span></label>
         ${num('siteArea', '대지면적', `도면 ${LAW.drawn_m2}`, '㎡')}
         ${num('ratioPct', '조경면적 비율', `${Math.round(LAW.ratio * 1000) / 10}`, '%')}
         ${num('road', '접한 도로 폭', st.road != null ? String(st.road) : '예: 20', 'm')}
       </div>
       <p class="small muted">단지 종류 자동 판정: ${esc(KIND_AUTO.why || '도면을 열면 판정')} (건물 모양·추가 시설 목록·추천 기준이 이걸 따름)</p>
-      <p class="small muted">조경면적 비율은 지자체 건축 조례가 정함. 법정 대지면적이 도면 경계선 면적과 다르면 직접 입력. 보유 차량을 넣으면 3D에 그만큼 차를 세움 (지하주차장이 없으면 주차면을 넘는 차는 차로에 이중주차). 준공 연도가 2000년 전이면 3D 외벽을 구축 모습으로</p></details>`;
+      <p class="small muted">조경면적 비율은 지자체 건축 조례가 정함. 법정 대지면적이 도면 경계선 면적과 다르면 직접 입력. 보유 차량을 넣으면 3D에 그만큼 차를 세움 (지하주차장이 없으면 주차면을 넘는 차는 차로에 이중주차). 준공 연도가 2000년 전이면 3D 외벽·바닥·놀이시설을 구축 모습으로 (리모델링을 켜면 동 외벽·바닥·놀이시설은 새 단장, 상가·관리동은 그대로)</p></details>`;
   }
   // 현장 변경으로 달라진 법령 기준 (원 설계 대비)
   function lawDiff() {
@@ -1127,9 +1134,10 @@
     if (t.dataset.site) {
       const k = t.dataset.site, v = t.value.trim();
       if (k === 'region' || k === 'zone') S.site[k] = v;
+      else if (k === 'remodeled') { if (t.checked) S.site.remodeled = true; else delete S.site.remodeled; }
       else if (k === 'ratioPct') { if (v && +v > 0) S.site.ratio = +v / 100; else delete S.site.ratio; }
       else if (v && +v >= 0) S.site[k] = +v; else delete S.site[k];
-      S.siteOpen = true; refresh(); if (k === 'carsPer' || k === 'households' || k === 'built') loadViewer(); return;
+      S.siteOpen = true; refresh(); if (k === 'carsPer' || k === 'households' || k === 'built' || k === 'remodeled') loadViewer(); return;
     }
     if (t.dataset.layer) { S.layerMap[t.dataset.layer] = t.value; S.changes = []; S.sel = null; openSet(FILES, S.name); render(); }
     if (t.dataset.approve != null && S.role === 'lh') { S.changes[+t.dataset.approve].approved = t.checked; render(); }
