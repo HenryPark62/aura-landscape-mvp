@@ -68,7 +68,8 @@ function finish(code, out) {
   setTimeout(() => { try { chrome.kill(); } catch {} }, 3000).unref();
   setTimeout(() => process.exit(code), 15000).unref();
 }
-setTimeout(() => { console.error('timeout'); finish(1); }, 60000);
+let stage = 'Chrome 시작';
+setTimeout(() => { console.error(`timeout: ${stage}`); finish(1); }, 60000);
 
 // --remote-debugging-port=0 → 실제 포트는 stderr에 나옴
 const wsUrl = await new Promise((resolve, reject) => {
@@ -96,6 +97,7 @@ async function js(expr) {
   return r.result.value;
 }
 async function until(expr, what) {
+  stage = what;
   for (let i = 0; i < 150; i++) { if (await js(expr)) return; await sleep(100); }
   throw new Error('기다리다 시간 초과: ' + what);
 }
@@ -103,6 +105,11 @@ async function until(expr, what) {
 
 async function fieldReview() {
   await send('Runtime.enable');
+  // 이 테스트는 검토 UI와 Worker를 확인한다. 외부 3D 모듈 다운로드와 WebGL 초기화 시간은 CI 환경에 따라 다르다.
+  stage = '현장 UI 네트워크 설정';
+  await send('Network.enable');
+  await send('Network.setBlockedURLs', { urls: ['https://cdn.jsdelivr.net/npm/three@*'] });
+  stage = '현장 도면 페이지 열기';
   await send('Page.navigate', { url: url + '#set' });
   await until("document.querySelector('[data-go=\"2\"]:not([disabled])') && document.body.innerText.includes('예시 단지 조경 도면 묶음')", '예시 도면 3장');
   const click = (selector) => js(`document.querySelector(${JSON.stringify(selector)}).click()`);
@@ -151,6 +158,7 @@ async function fieldReview() {
   await click('[data-season="winter"]');
   const winterMap = await js("document.querySelector('.f-sun-map').toDataURL()");
   await click('[data-go="3"]');
+  stage = '현장 보고서 내려받기';
   await js(`HTMLAnchorElement.prototype.click = function () { if (this.download) window.__report = fetch(this.href).then(r => r.text()); }`);
   await click('[data-dl="md"]');
   const report = await js('window.__report');
