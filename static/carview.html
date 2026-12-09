@@ -1,0 +1,41 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><title>차량 에셋 보기 · AURA</title>
+<style>html,body{margin:0;height:100%;background:#b9c9d6;font:13px Pretendard,system-ui,sans-serif}canvas{display:block}#list{position:fixed;left:10px;top:10px;background:rgba(255,255,255,.92);padding:8px 10px;border-radius:8px;line-height:1.7}#list b{cursor:pointer}#atlas{position:fixed;right:10px;bottom:10px;width:340px;border:1px solid #889;background:repeating-conic-gradient(#ccc 0 25%,#eee 0 50%) 0 0/16px 16px}</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<div id="list"></div><canvas id="atlas" width="512" height="512"></canvas>
+<script type="module">
+// 개발용: 차량 에셋(cars.js CATALOG)을 한 줄로 세워 보고, 고른 차의 아틀라스 이미지를 오른쪽 아래에 보여 줌
+// ?only=<번호> 한 대만, ?az=&el=&d=&tz=&fov= 카메라, ?fine=0 낮은 단계
+// ?ortho=side|front|rear&pxm=<화소/m>: 정사영 (사진 윤곽 대조용). 자홍색 바탕, 땅 없음, 땅(y=0)은 아래 끝에서 0.1m 위, 옆은 앞이 왼쪽
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import * as Cars from './cars.js';
+const q = new URLSearchParams(location.search), only = q.get('only'), hq = q.get('fine') !== '0';
+const r = new THREE.WebGLRenderer({ antialias: true }); r.setSize(innerWidth, innerHeight); r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap; r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 0.95; document.body.appendChild(r.domElement);
+const sc = new THREE.Scene(); sc.background = new THREE.Color(0xbcd3e6);
+sc.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture; sc.environmentIntensity = 0.3;
+sc.add(new THREE.HemisphereLight(0xdcecff, 0x9aa58e, 0.45));
+const sun = new THREE.DirectionalLight(0xfff1dc, 3); sun.position.set(-10, 18, 7); sun.castShadow = true; sun.shadow.mapSize.set(4096, 4096); Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16 }); sun.shadow.bias = -0.0004; sc.add(sun);
+const ortho = q.get('ortho'), PXM = +q.get('pxm') || 300; if (ortho) sc.background = new THREE.Color(0xff00ff);
+const g = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: 0x55575b, roughness: 0.95 })); g.rotation.x = -Math.PI / 2; g.receiveShadow = true; if (!ortho) sc.add(g);
+const cols = [0xcfcfcb, 0x17181b, 0xa9adb2, 0x23324f, 0xcfcfcb, 0xd9d4c6, 0x5d6269, 0x2f5fa8], made = [];
+let tris = 0, loaded = 0, need = 0;
+Cars.CATALOG.forEach((t, i) => { if (only !== null && +only !== i) return;
+  const m = Cars.make(t, { hq, env: sc.environment }); m.material.color.set(q.get('col') ? '#' + q.get('col') : cols[i % cols.length]); made[i] = m; tris += m.triangles;
+  const me = new THREE.Mesh(m.geometry, m.material); me.castShadow = me.receiveShadow = true; me.position.z = only !== null ? 0 : (i - (Cars.CATALOG.length - 1) / 2) * 2.9; sc.add(me); });
+const show = (i) => { const c = made[i] && made[i].textures[0].image; if (c && !c.getContext) return; if (c) { const a = document.getElementById('atlas').getContext('2d'); a.clearRect(0, 0, 512, 512); a.drawImage(c, 0, 0, 512, 512); } };
+document.getElementById('list').innerHTML = Cars.CATALOG.map((t, i) => `<div><b data-i="${i}">${t.id}</b> · ${t.maker} ${t.model} · ${t.cls} · ${t.L}×${t.W}×${t.H}m${made[i] ? ' · 삼각형 ' + made[i].triangles : ''}</div>`).join('');
+document.getElementById('list').onclick = (e) => { if (e.target.dataset.i) show(+e.target.dataset.i); }; show(only !== null ? +only : 0);
+if (q.get('ui') === '0') { document.getElementById('list').style.display = 'none'; if (q.get('atlas') !== '1') document.getElementById('atlas').style.display = 'none'; else Object.assign(document.getElementById('atlas').style, { width: '100vh', height: '100vh', right: 0, bottom: 0 }); }
+// ?persp=f,D,Hc,cx,cy: 사진과 같은 원근 카메라 (초점 f px, 옆면까지 거리 D m, 높이 Hc m, 주점 cx·cy px). 옆에서 보고 앞이 왼쪽
+const persp = q.get('persp') && q.get('persp').split(',').map(Number);
+if (persp) { sc.background = new THREE.Color(0xff00ff); g.visible = false; }
+const cam = persp ? (() => { const [f, D, Hc, px, py] = persp, W = innerWidth, H = innerHeight, FW = 2 * Math.max(px, W - px), FH = 2 * Math.max(py, H - py);
+  const c = new THREE.PerspectiveCamera(2 * Math.atan(FH / 2 / f) * 180 / Math.PI, FW / FH, 0.5, 100); const hw = Cars.CATALOG[+only].W / 2;
+  c.position.set(0, Hc, -(D + hw)); c.lookAt(0, Hc, 0); c.setViewOffset(FW, FH, FW / 2 - px, FH / 2 - py, W, H); return c; })() : ortho ? (() => { const w = innerWidth / PXM / 2, h = innerHeight / PXM; const c = new THREE.OrthographicCamera(-w, w, h - 0.1, -0.1, 0.1, 100); const d = { side: [0, 0, -30], front: [30, 0, 0], rear: [-30, 0, 0] }[ortho]; c.position.set(...d); c.lookAt(0, 0, 0); return c; })() : new THREE.PerspectiveCamera(+q.get('fov') || 35, innerWidth / innerHeight, 0.1, 200);
+const az = (+q.get('az') || 40) * Math.PI / 180, el = (+q.get('el') || 14) * Math.PI / 180, d = +q.get('d') || 26, tz = +q.get('tz') || 0;
+if (!ortho && !persp) cam.position.set(d * Math.cos(el) * Math.cos(az), d * Math.sin(el) + 0.7, tz + d * Math.cos(el) * Math.sin(az));
+const ctl = new OrbitControls(cam, r.domElement); if (ortho || persp) { ctl.enabled = false; cam.lookAt(0, persp ? persp[2] : 0, 0); } else { ctl.target.set(0, 0.7, tz); ctl.update(); }
+const draw = () => r.render(sc, cam); ctl.addEventListener('change', draw); addEventListener('resize', () => { r.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); draw(); });
+draw(); if (!need) window.__ready = true; window.__tris = tris;
+</script></html>

@@ -125,7 +125,32 @@ export function groundMat(key, { tint = 1, repeat = null, scale = 1 } = {}) {
   for (const t of [map, normal]) { t.repeat.set(k, k); t.needsUpdate = true; }
   const m = new THREE.MeshStandardMaterial({ map, normalMap: normal, roughness: a.meta.rough, metalness: 0 });
   if (Array.isArray(tint)) m.color.setRGB(tint[0], tint[1], tint[2]); else m.color.setScalar(tint);
+  if (a.meta.blocks) blockColors(m, a.meta);
   return m;
+}
+// 블록 포장: 텍스처는 회색 블록(줄눈·결)만 담고, 블록 색은 블록 자리(미터 좌표의 줄·칸)를 해시해 팔레트에서 뽑음
+// → 타일(1.6m)마다 같은 색 배열이 되풀이되지 않음. 일자 엇갈림 깔기(블록 2u×u, 홀수 줄은 u만큼 밀림: tools/make_ground.py pavers)
+function blockColors(m, meta) {
+  const B = meta.blocks, n = Math.min(8, B.palette.length), tot = B.palette.slice(0, n).reduce((s, p) => s + p[3], 0), c = new THREE.Color();
+  const base = c.setRGB(B.base / 255, B.base / 255, B.base / 255, THREE.SRGBColorSpace).r, pal = [], cum = []; let acc = 0;
+  for (let i = 0; i < 8; i++) { const p = B.palette[Math.min(i, n - 1)]; c.setRGB(p[0] / 255, p[1] / 255, p[2] / 255, THREE.SRGBColorSpace); pal.push(new THREE.Vector3(c.r / base, c.g / base, c.b / base)); acc += i < n ? p[3] / tot : 0; cum.push(i < n - 1 ? acc : 2); }
+  m.onBeforeCompile = (sh) => {
+    const avg = new THREE.Vector3(); for (let i = 0; i < n; i++) avg.addScaledVector(pal[i], B.palette[i][3] / tot);
+    Object.assign(sh.uniforms, { uBlkTile: { value: meta.tile }, uBlkU: { value: B.unit }, uBlkPal: { value: pal }, uBlkCum: { value: cum }, uBlkAvg: { value: avg } });
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+uniform float uBlkTile; uniform float uBlkU; uniform vec3 uBlkPal[8]; uniform float uBlkCum[8]; uniform vec3 uBlkAvg;`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        vec2 bm = vMapUv * uBlkTile;
+        float brow = floor(-bm.y / uBlkU), bcol = floor((bm.x - mod(brow, 2.0) * uBlkU) / (2.0 * uBlkU));
+        float bh = fract(sin(dot(vec2(bcol, brow), vec2(127.1, 311.7))) * 43758.5453), bv = fract(sin(dot(vec2(bcol, brow), vec2(269.5, 183.3))) * 43758.5453);
+        vec3 bc = uBlkPal[7];
+        for (int i = 6; i >= 0; i--) if (bh < uBlkCum[i]) bc = uBlkPal[i];
+        float bfw = max(fwidth(bm.x), fwidth(bm.y));   // 화소 하나가 덮는 길이: 블록보다 커지면 평균색으로 (멀리서 자글거림 방지)
+        diffuseColor.rgb *= mix(bc * (0.9 + 0.18 * bv), uBlkAvg, smoothstep(uBlkU * 0.35, uBlkU * 1.6, bfw));
+      }`);
+  };
+  m.customProgramCacheKey = () => 'blk2';
 }
 
 // ---------- 한국 신축 단지 시설 (tools/make_kr_assets.py): 키는 'kr:<ID_slug>'

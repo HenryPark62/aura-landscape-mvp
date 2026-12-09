@@ -1,4 +1,4 @@
-// 나무 임포스터: 먼 나무를 3D 형상 대신 "미리 찍어 둔 사진 판"으로 그림
+// 임포스터: 먼 나무·차를 3D 형상 대신 "미리 찍어 둔 사진 판"으로 그림 (차는 흰 차로 굽고 인스턴스 색을 곱함)
 //
 // - 수종마다 처음 한 번, 앱 안에서 형상을 N방향(기본 8)으로 렌더해 이미지 묶음(가로로 N칸)을 만듦. 해·하늘빛은 장면과 같음
 //   (해는 세계 기준으로 고정, 찍는 카메라만 나무 둘레를 돎 → 칸마다 그 방향에서 본 밝기가 맞음)
@@ -67,13 +67,13 @@ export function material(e) {
 }
 
 // 판 묶음: 수종 하나의 모든 나무 자리(items)를 담을 InstancedMesh. setIdx(번호들)로 보일 나무만 채움
-const _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+const _c = new THREE.Color(), _m = new THREE.Matrix4(), _p = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
 export function mesh(e, items, aSize) {
   const im = new THREE.InstancedMesh(quad, e.mat || (e.mat = material(e)), items.length);   // 재질은 수종마다 하나 (다시 그려도 재사용)
   const span = Math.max(aSize.x, aSize.z);
   im.userData.setIdx = (idx) => {
-    idx.forEach((j, i) => { const it = items[j]; const k = (2 * it.r) / span; im.setMatrixAt(i, _m.compose(_p.set(it.x, it.y || 0, it.z), _q.setFromAxisAngle(_up, it.yaw || 0), _s.set(k, it.h / aSize.y, k))); });
-    im.count = idx.length; im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere();
+    idx.forEach((j, i) => { const it = items[j]; const k = (2 * it.r) / span; im.setMatrixAt(i, _m.compose(_p.set(it.x, it.y || 0, it.z), _q.setFromAxisAngle(_up, it.yaw || 0), _s.set(k, it.h / aSize.y, k))); if (it.color != null) im.setColorAt(i, _c.set(it.color)); });   // 차: 흰 차로 구운 판에 차마다 색을 곱함
+    im.count = idx.length; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; im.computeBoundingSphere();
   };
   im.frustumCulled = false; im.castShadow = false; im.receiveShadow = false; im.userData.glb = true; im.userData.impostor = true;
   return im;

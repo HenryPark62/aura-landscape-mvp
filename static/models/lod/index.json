@@ -624,7 +624,7 @@
      "856c580043b4d86d.webp",
      "696e02fe308bfabb.webp",
      "9329ccebc641fb90.webp",
-     "9705cd7282b27fd5.webp",
+     "6b85721a55c18a5a.webp",
      "b3e5c51ab53b8dbe.webp"
     ]
    },
@@ -636,7 +636,7 @@
      "dd935e49fb589a40.webp",
      "6101cf7351296177.webp",
      "b6504aa7f53b8080.webp",
-     "0640404e3cbf6ad6.webp",
+     "c6631c26fd832a84.webp",
      "6dced7b8ec1e8e84.webp"
     ]
    },
@@ -648,7 +648,7 @@
      "bb88b91fa4861373.webp",
      "7cc7928124be27c9.webp",
      "499d4dbf903bb6d7.webp",
-     "861ed186324b71cb.webp",
+     "a197a52227202865.webp",
      "017e346b386cec9e.webp"
     ]
    }
@@ -1293,6 +1293,37 @@
      "499d4dbf903bb6d7.webp",
      "861ed186324b71cb.webp",
      "017e346b386cec9e.webp"
+    ]
+   }
+  ]
+ },
+ "KR-FAC-015_kids_station": {
+  "levels": [
+   {
+    "tris": 2880,
+    "kb": 37,
+    "tex": [
+     "af42ce5389c003c6.webp",
+     "b4caec4c4ae500d4.webp",
+     "a0780a35808961e2.webp"
+    ]
+   },
+   {
+    "tris": 1528,
+    "kb": 27,
+    "tex": [
+     "da58c424239fadb4.webp",
+     "ca769ee242749057.webp",
+     "9738783be08bfe3f.webp"
+    ]
+   },
+   {
+    "tris": 614,
+    "kb": 19,
+    "tex": [
+     "86dabc8af0fe81b7.webp",
+     "96857bf009eb07a2.webp",
+     "834d2b2bd5de56a5.webp"
     ]
    }
   ]

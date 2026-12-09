@@ -137,4 +137,31 @@ t('식재 섬: 닫힌 지피 외곽선은 차도가 피함', () => {
   assert.equal(at(zb, 11, 30), Z.K.BED);
   assert.equal(at(Z.build(site({ lines: [{ layer: '_지피_Out', closed: false, pts: [[8, 26], [14, 26], [14, 34]] }] })), 11, 30), Z.K.HARD);   // 열린 선은 아님
 });
+// ---- 규칙 7·8과 방음벽 틈 (앵커로 받는 선·통로)
+{
+  const A = { passages: [{ pts: rect(48, 24, 54, 38), road: true }], objects: [{ type: 'pedgate', x: 50, y: -1 }],
+    barriers: [[[0, -2], [100, -2]]], streets: [{ pts: [[0, 0], [100, 0]], gap: 8, off: 3 }], fences: [{ pts: [[100, 0], [100, 60]] }] };
+  const za = Z.build(site(), { anchors: A }), of = (ty) => za.props.filter((q) => q.type === ty);
+  t('필로티 차도가 동을 빠져나오는 양쪽 앞에 횡단보도', () => {
+    const cw = of('crosswalk').filter((q) => q.rule === 'piloti');
+    assert.equal(cw.length, 2); assert.ok(cw.every((q) => Math.abs(q.x - 51) < 0.01 && q.rot === 0 && Math.abs(q.len - 6) < 0.01));
+    assert.deepEqual(cw.map((q) => q.y).sort((p, q) => p - q), [22.5, 39.5]);
+  });
+  t('방음벽은 보행 문주 앞을 비우고 나머지를 10m 안팎 모듈로 채움', () => {
+    const bs = of('barrier'); assert.ok(bs.length >= 8);
+    for (const q of bs) { const half = 5 * q.scale; assert.ok(q.x + half <= 47.3 + 1e-6 || q.x - half >= 52.7 - 1e-6, `문주 앞을 막음: ${q.x}`); assert.ok(q.scale > 0.6 && q.scale < 1.4); }
+    const cover = bs.reduce((s, q) => s + 10 * q.scale, 0); assert.ok(Math.abs(cover - (100 - 5.4)) < 0.01);
+  });
+  t('가로수는 경계 바깥에 정한 간격으로, 문주 앞 5m는 비움', () => {
+    const ts = of('streettree'); assert.ok(ts.length >= 10 && ts.length <= 13);
+    assert.ok(ts.every((q) => Math.abs(q.y + 3) < 1e-6 && Math.hypot(q.x - 50, q.y + 1) >= 5));
+  });
+  t('울타리는 2.5m 안팎 토막으로 경계 바깥에', () => {
+    const fs2 = of('fence'); assert.equal(fs2.length, 24);
+    assert.ok(fs2.every((q) => Math.abs(q.x - 100.3) < 1e-6 && Math.abs(Math.hypot(q.x1 - q.x, q.y1 - q.y) - 2.5) < 1e-6));
+  });
+  t('앵커 선이 없으면 가로수·울타리·방음벽을 만들지 않음', () => {
+    const z0 = Z.build(site()); assert.equal(z0.props.filter((q) => ['streettree', 'fence', 'barrier'].includes(q.type)).length, 0);
+  });
+}
 console.log('zones ok', n);
