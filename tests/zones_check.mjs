@@ -131,6 +131,7 @@ t('겹침: 현장 앵커가 도면 객체와 겹치면 그대로 두고 충돌�
   assert.equal(z3.props.filter((p) => p.rule === 'anchor' && p.type === 'guard').length, 2);
   const c = z3.conflicts.filter((q) => q.cause === 'anchor');
   assert.equal(c.length, 1); assert.equal(c[0].a, 'T9'); assert.equal(c[0].sev, '충돌');
+  assert.deepEqual(z.fire, { placed: 1, covered: 1, buildings: 1, shared: 0, drawn: 0 });   // 소방구역 배치 결과 요약
 });
 t('겹침: 사용자가 옮기거나 더한 객체가 규칙 시설과 겹치면 허용하되 충돌', () => {
   const fz = z.props.find((p) => p.type === 'firezone');
@@ -153,7 +154,7 @@ t('현장 보행 동선(walks): 걸리는 주차면·도면 수목은 치우고 
   assert.deepEqual(z5.cleared.filter((c) => c.kind === 'object').map((c) => c.id), ['T5']);
   assert.equal(at(z5, 45, 2), Z.K.HARD);                                     // 녹지였던 동선 칸은 포장
   assert.equal(z5.conflicts.filter((c) => c.kind === '동선 확보').length, 3);
-  assert.ok(z5.conflicts.every((c) => c.kind !== '동선 확보' || c.sev === '주의'));
+  assert.ok(z5.conflicts.every((c) => c.kind !== '동선 확보' || c.sev === '기록'));
 });
 t('도로도 시설: 자동 차도(주차 통로)는 도면 수목·시설을 지나가지 않음', () => {
   const tr = { id: 'T6', type: 'tree', cat: 'tree', label: '느티나무', x: 45, y: 12, r: 2 };
@@ -183,7 +184,7 @@ t('현관 계단: 현관 앞 땅이 낮으면 단·계단·난간, 자리는 규
     const last = st.steps[st.steps.length - 1]; assert.ok(last.top > last.ground && last.top - last.ground < 2 * Z.STEP.rise, `${last.top} ${last.ground}`);   // 마지막 단이 땅 가까이
     for (let k = 1; k < st.steps.length; k++) assert.ok(Math.abs(st.steps[k - 1].top - st.steps[k].top - Z.STEP.rise) < 1e-9);
   }
-  assert.ok(z8.cleared.some((c) => c.id === 'T8') && z8.conflicts.some((c) => c.kind === '계단 확보' && c.a === 'T8' && c.sev === '주의'));   // 계단 자리 수목은 치움
+  assert.ok(z8.cleared.some((c) => c.id === 'T8') && z8.conflicts.some((c) => c.kind === '계단 확보' && c.a === 'T8' && c.sev === '기록'));   // 계단 자리 수목은 치움
   const s9 = site({ objects: [{ id: 'F8', type: 'recycle', cat: 'facility', label: '분리수거장', x: 40, y: 40.5, w: 3, d: 2, rot: 0 }] });
   assert.ok(Z.build(s9, { height: h }).conflicts.some((c) => c.kind === '현관 계단·도면 겹침' && c.a === 'F8' && c.sev === '충돌'));   // 시설은 그대로 두고 충돌
   for (const p of z8.props) { const A = Z.footprint(p); if (A && p.type !== 'stairs') for (const st of z8.stairs) assert.ok(!Z.overlaps(A, st.poly), `${p.type}가 계단 위`); }
@@ -325,6 +326,17 @@ t('가로수는 경계 바깥에 정한 간격으로, 문주 앞 5m는 비움', 
     assert.ok(br.length >= 8 && br.every((q) => Math.abs(q.y + 0.6) < 1e-6 && q.rule === 'map'));   // 남쪽 경계 바깥 0.6m
     assert.ok(fc.some((q) => q.x < 0) && fc.some((q) => q.y > 60) && fc.some((q) => q.x > 100)); assert.ok(!fc.some((q) => q.y < 0 && q.y1 < 0));
     assert.deepEqual(zm.edge.runs.filter((r) => r.kind === 'barrier').map((r) => r.road), [rn.roads.find((r) => r.spec.fwd + r.spec.bwd === 4 && r.centerline.some((p) => p[0] > 50)).id]);
+  });
+  t('단지 내 상가가 큰길 경계 가까이 있으면 그 앞은 방음벽 없이 엶 (행인 출입), 나머지 경계는 그대로 방음벽', () => {
+    const shop = { cls: 'building', pts: rect(55, 6, 85, 16), floors: 2 }, s1 = site({ areas: [...site().areas, shop], texts: [{ s: '상가', x: 70, y: 11, h: 1.4 }] });
+    assert.equal(Z.annexKind(s1, shop), 'shop'); assert.equal(Z.annexKind(s1, s1.areas[0]), null);
+    assert.deepEqual(Z.shopFronts(s1).map((q) => q.map((v) => Math.round(v * 10) / 10)), [[70, 0, 16]]);
+    const zs = Z.build(s1, { roadNet: rn }), br = zs.props.filter((q) => q.type === 'barrier');
+    assert.ok(br.length >= 4, `방음벽이 다 없어짐: ${br.length}`);
+    for (const q of br) { const half = 5 * q.scale; assert.ok(q.x + half <= 54 + 1e-6 || q.x - half >= 86 - 1e-6, `상가 앞을 막음: ${q.x}`); }
+    assert.ok(!zs.props.some((q) => q.type === 'fence' && q.y < 0.5 && q.y1 < 0.5 && Math.min(q.x, q.x1) < 86 && Math.max(q.x, q.x1) > 54), '상가 앞 울타리');
+    const far = { cls: 'building', pts: rect(10, 40, 25, 48) }, s2 = site({ areas: [...site().areas, far], texts: [{ s: '상가', x: 17, y: 44 }] });
+    assert.equal(Z.shopFronts(s2).length, 1); assert.equal(Z.shopFronts(site({ areas: [...site().areas, { cls: 'building', pts: rect(40, 20, 60, 30) }], texts: [{ s: '상가', x: 50, y: 25 }] })).length, 0);   // 경계에서 15m 넘게 떨어진 상가는 그대로
   });
   t('지도 도로: 출입구는 국지도로 쪽·교차로에서 25m 넘게, 경계 안쪽 4m에 차량 문주 (정면이 도로 쪽)', () => {
     const e = zm.entrances[0]; assert.equal(e.how, 'map'); assert.equal(e.edge.road, westId);

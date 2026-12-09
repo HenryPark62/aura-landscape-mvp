@@ -74,7 +74,7 @@
     GUIDE = { ...C.GUIDE, landscapeRatio: { ...C.GUIDE.landscapeRatio, value: base.site_m2 ? l0.duty_m2 / base.site_m2 : C.GUIDE.landscapeRatio.value } };
     CONF = C.conflicts(CUR, GUIDE).concat(viewer && viewer.zoneConflicts ? viewer.zoneConflicts(CUR) : []);   // + 규칙 배치·현장 앵커와의 충돌 (3D를 연 뒤)
     CK = C.checks(CUR, GUIDE);
-    LAW = L.evaluate(CUR, S.site, { walk: CK.items.find((i) => i.key === 'walkWidth') });
+    LAW = L.evaluate(CUR, S.site, { walk: CK.items.find((i) => i.key === 'walkWidth'), fire: viewer && viewer.fire ? viewer.fire() : null });
     const sk = JSON.stringify(S.site);   // 원 설계의 판정 (현장 변경 전후 비교용): 도면이나 단지 설정이 바뀔 때만 다시 계산
     if (LAW0key !== MODEL || LAW0site !== sk) { LAW0 = L.evaluate(C.applyChanges(MODEL, []), S.site); LAW0key = MODEL; LAW0site = sk; }
     PROC = L.procedure(MODEL, S.changes, C.TYPES);
@@ -386,9 +386,9 @@
   }
   function renderStatus() {
     const el = document.getElementById('status'); if (!el) return;
-    const hard = CONF.filter((c) => c.sev === '충돌').length, soft = CONF.length - hard, bad = badCount();
-    const cell = (n, label, cls, tab) => `<button class="f-stat ${cls}" data-tab="${tab}"><b>${n}</b><span>${label}</span></button>`;
-    el.innerHTML = cell(hard, '충돌', hard ? 'bad' : 'ok', 'review') + cell(soft, '주의', soft ? 'mid' : 'ok', 'review') + cell(bad, '기준 미달', bad ? 'bad' : 'ok', 'review') + cell(S.changes.length, '현장 변경', S.changes.length ? 'info' : '', 'edit');
+    const hard = CONF.filter((c) => c.sev === '충돌').length, soft = CONF.filter((c) => c.sev === '주의').length, bad = badCount();   // 자동 처리 기록(sev '기록')은 세지 않음
+    const cell = (n, label, cls, tab, jump) => `<button class="f-stat ${cls}" data-tab="${tab}"${jump ? ` data-jumpto="${jump}"` : ''}><b>${n}</b><span>${label}</span></button>`;
+    el.innerHTML = cell(hard, '충돌', hard ? 'bad' : 'ok', 'review', 'rev-fix') + cell(soft, '확인', soft ? 'mid' : 'ok', 'review', 'rev-fix') + cell(bad, '기준 미달', bad ? 'bad' : 'ok', 'review', 'rev-law') + cell(S.changes.length, '현장 변경', S.changes.length ? 'info' : '', 'edit');
     const hint = document.getElementById('hint');
     if (hint) hint.textContent = S.tool ? `${C.TYPES[S.tool].label}: 놓을 자리를 누름 · 다시 누르면 계속 놓음` : S.moving ? `${S.sel}: 옮길 자리를 누름` : (matchMedia('(pointer: fine)').matches ? '객체를 누르면 선택 · 끌어서 돌리기, 휠로 확대 · WASD 이동, Q/E 높이, 화살표 둘러보기(고른 객체는 옮기기), Shift 빠르게' : '객체를 누르면 선택 · 끌어서 돌리기, 두 손가락으로 확대');
   }
@@ -482,7 +482,7 @@
   function renderSide(opts = {}) {
     const el = document.getElementById('side'); if (!el) return;
     const tabs = [['option', '옵션'], ['edit', '고치기'], ['review', '검토']];
-    el.innerHTML = `${selCard()}<div class="f-tabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${t}${k === 'review' && CONF.length ? ` <span class="dot">${CONF.length}</span>` : ''}</button>`).join('')}</div>
+    el.innerHTML = `${selCard()}<div class="f-tabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${t}${k === 'review' && CONF.filter((c) => c.sev !== '기록').length ? ` <span class="dot">${CONF.filter((c) => c.sev !== '기록').length}</span>` : ''}</button>`).join('')}</div>
       <div class="f-pane">${S.tab === 'option' ? optionPane() : S.tab === 'edit' ? editPane() : reviewPane()}</div>
       <div class="f-next"><button class="btn primary big" data-go="3">도면 받기 →</button></div>`;
     syncReview();
@@ -574,19 +574,57 @@
     const rows = C.changeRows(MODEL, S.changes);
     return `<ol class="f-log">${rows.map((r) => `<li><button class="link" data-selid="${esc(r.id)}">R${r.n} ${esc(r.id)}</button> ${esc(r.what)}${r.reason ? ` · <span class="muted">${esc(r.reason)}</span>` : ''}${compact ? '' : ` · ${esc(r.by)}`} <span class="status ${r.approved ? 'good' : 'gray'}">${r.approved ? '승인' : '검토중'}</span>${compact ? ` <button class="link f-undo1" data-undo="${r.n}" aria-label="R${r.n} 취소">취소</button>` : ''}</li>`).join('')}</ol>`;
   }
+  // 검토 탭: 맨 위 한눈에 카드 4장(법령·고칠 것·동선 일조·변경 절차) → 질문별 구획. 처음에는 중요한 것만 펼침, 펼침 상태는 S.revOpen에 기억
+  //   등급: 미달(법령) · 충돌(겹쳐서 불가) · 확인(사람이 볼 것, sev '주의') · 기록(자동 처리 결과, sev '기록')
+  const REV_DEFAULT = { law: true, fix: true, walk: true, rec: false, proc: true };
+  const revOpen = (k) => ((S.revOpen || {})[k] ?? REV_DEFAULT[k]);
+  // 항목: 앞의 객체 번호는 버튼으로, 나머지 설명(무엇과 겹치는지 포함)은 그대로
+  const confItem = (c) => `<li class="${c.sev === '충돌' ? 'bad' : c.sev === '기록' ? 'rec' : 'mid'}">${c.a ? `<button class="link" data-selid="${esc(c.a)}">${esc(c.a)}</button> ` : ''}${esc(c.a && c.msg.startsWith(c.a) ? c.msg.slice(c.a.length).trim() : c.msg)}</li>`;
+  // 가장 가까운 동 이름 (묶음을 동별로 나눌 때)
+  function nearDong(x, y) {
+    let best = null, bd = Infinity;
+    (MODEL ? MODEL.areas : []).forEach((a, i) => { if (a.cls !== 'building') return; const xs = a.pts.map((q) => q[0]), ys = a.pts.map((q) => q[1]), cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2, d = Math.hypot(cx - x, cy - y); if (d < bd) { bd = d; best = a.name ? (/동$/.test(a.name) ? a.name : `${a.name}동`) : `${i + 1}번 건물`; } });
+    return best || '단지';
+  }
+  // 종류별 묶음: 묶음마다 건수·원인 칩, 펼치면 8건 넘으면 가까운 동별로 나눔
+  function confGroups(arr, open) {
+    const m = new Map(); for (const c of arr) { if (!m.has(c.kind)) m.set(c.kind, []); m.get(c.kind).push(c); }
+    return [...m].sort((a, b) => b[1].length - a[1].length).map(([kind, list]) => {
+      const causes = Object.entries(list.reduce((o, c) => { const k = CAUSE[c.cause] || '원 설계'; o[k] = (o[k] || 0) + 1; return o; }, {})).map(([k, n]) => `<span class="chip">${esc(k)} ${n}</span>`).join('');
+      let body;
+      if (list.length > 8) {
+        const byD = new Map(); for (const c of list) { const d = nearDong(c.x, c.y); if (!byD.has(d)) byD.set(d, []); byD.get(d).push(c); }
+        body = [...byD].sort((a, b) => b[1].length - a[1].length).map(([d, l]) => `<details class="f-cdong"><summary>${esc(d)} 주변 ${l.length}건</summary><ul class="f-conf">${l.map(confItem).join('')}</ul></details>`).join('');
+      } else body = `<ul class="f-conf">${list.map(confItem).join('')}</ul>`;
+      return `<details class="f-cgrp ${list[0].sev === '충돌' ? 'bad' : list[0].sev === '기록' ? 'rec' : 'mid'}"${open ? ' open' : ''}><summary><b>${esc(kind)}</b> ${list.length}건 ${causes}</summary>${body}</details>`;
+    }).join('');
+  }
   function reviewPane() {
-    const byCause = (k) => CONF.filter((c) => c.cause === k);
-    const list = (arr) => arr.length ? `<ul class="f-conf">${arr.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}">${c.a ? `<button class="link" data-selid="${esc(c.a)}">${esc(c.a)}</button> ` : ''}<span class="tag">${esc(c.kind)}</span> ${esc(c.a ? c.msg.replace(/^[^:]*: /, '') : c.msg)}</li>`).join('')}</ul>` : '<p class="small muted">없음</p>';
-    const design = byCause('design');   // 원 설계 충돌은 많을 수 있어 접어 둠
-    const site = byCause('anchor');     // 현장 앵커가 도면과 겹치거나, 법령상 꼭 놓아야 해서 겹쳐 놓은 규칙 배치 (허용하되 알림)
-    const hard = CONF.filter((c) => c.sev === '충돌').length;
-    return `${hard ? `<div class="f-resolve"><p><b>충돌 ${hard}건</b> <span class="small muted">나무·시설을 가장 가까운(10m 안) 충돌 없는 자리로 옮기고 변경 기록(검토중)으로 남김</span></p><button class="btn primary" data-act="resolveall">충돌 한 번에 정리</button></div>` : ''}
-      <div class="f-group"><h3>현장 변경으로 생긴 충돌 ${byCause('field').length}</h3>${list(byCause('field'))}</div>
-      ${site.length ? `<div class="f-group"><h3>현장 앵커·규칙 배치 충돌 ${site.length}</h3>${list(site)}</div>` : ''}
-      <section class="f-group" id="site-analysis" aria-label="보행·일조 분석"></section>
-      ${procBox()}
-      <div class="f-group"><h3>법령 기준 <small>미달 ${LAW.counts.bad} · 확인 ${LAW.counts.check}</small></h3>${siteForm()}${lawDiff()}${checksTable(true)}</div>
-      <div class="f-group">${design.length > 12 ? `<details class="f-fold"><summary><h3>원 설계에 있던 충돌 ${design.length}</h3></summary>${list(design)}</details>` : `<h3>원 설계에 있던 충돌 ${design.length}</h3>${list(design)}`}</div>`;
+    const hardL = CONF.filter((c) => c.sev === '충돌'), checkL = CONF.filter((c) => c.sev === '주의'), recL = CONF.filter((c) => c.sev === '기록');
+    const kinds = (arr) => new Set(arr.map((c) => c.kind)).size;
+    const topKind = (arr) => { const m = {}; for (const c of arr) m[c.kind] = (m[c.kind] || 0) + 1; const e = Object.entries(m).sort((a, b) => b[1] - a[1])[0]; return e ? `${e[0]} ${e[1]}건` : ''; };
+    const lawItems = [...LAW.groups.flatMap((g) => g.items), ...spacing()];
+    const lawBad = lawItems.filter((i) => i.ok === false), firstBad = lawBad[0];
+    const rv = window.AuraSiteReview && window.AuraSiteReview.result, wm = rv && rv.walk && rv.walk.metrics;
+    const card = (jump, title, main, sub, cls) => `<button class="f-rcard ${cls}" data-jump="${jump}"><span class="t">${title}</span><b>${main}</b><span class="s">${sub}</span></button>`;
+    const cards = `<div class="f-rcards">
+      ${card('rev-law', '법령', `미달 ${badCount()} · 확인 ${LAW.counts.check}`, firstBad ? `${esc(firstBad.label)}${firstBad.margin != null && firstBad.margin < 0 ? ` ${Math.abs(firstBad.margin)}${esc(firstBad.unit || '')} 부족` : ''}` : '미달 없음', badCount() ? 'bad' : 'ok')}
+      ${card('rev-fix', '고칠 것', `충돌 ${hardL.length} · 확인 ${checkL.length}`, hardL.length ? `${kinds(hardL)}종류 · 가장 많음 ${esc(topKind(hardL))}` : checkL.length ? `가장 많음 ${esc(topKind(checkL))}` : '없음', hardL.length ? 'bad' : checkL.length ? 'mid' : 'ok')}
+      ${card('rev-walk', '동선·일조', wm ? `무장애 ${wm.bf}/${wm.doors}곳` : '분석 전', wm ? `외부 보도 연결 ${wm.reached}/${wm.doors}곳` : '눌러서 분석 칸으로', wm && wm.bf < wm.doors ? 'mid' : wm ? 'ok' : '')}
+      ${card('rev-proc', '변경 절차', PROC && PROC.tier !== 'none' ? esc(PROC.label) : '변경 없음', S.changes.length ? `현장 변경 ${S.changes.length}건` : '도면 그대로', PROC && PROC.tier === 'permit' ? 'bad' : PROC && PROC.tier === 'report' ? 'mid' : 'ok')}
+    </div>`;
+    const sec = (k, id, title, small, body) => `<details class="f-rsec" id="${id}" data-rsec="${k}"${revOpen(k) ? ' open' : ''}><summary><h3>${title}${small ? ` <small>${small}</small>` : ''}</h3></summary>${body}</details>`;
+    const okN = lawItems.filter((i) => i.ok === true).length, naN = lawItems.filter((i) => i.ok === 'na').length;
+    const law = sec('law', 'rev-law', '법령 기준', `미달 ${badCount()} · 확인 ${LAW.counts.check} · 충족 ${okN}`,   // 미달 수는 상단 '기준 미달'과 같은 기준 (사내 이격 가이드 포함)
+      `${siteForm()}${lawDiff()}${checksTable(true, 'issues')}<details class="f-fold f-lawall"><summary>충족·해당 없음 ${okN + naN}개까지 전체 보기</summary>${checksTable(true, 'all')}</details>`);
+    const fix = sec('fix', 'rev-fix', '고칠 것', `충돌 ${hardL.length} · 확인 ${checkL.length}`,
+      `${hardL.length ? `<div class="f-resolve"><p><b>충돌 ${hardL.length}건</b> <span class="small muted">나무·시설을 가장 가까운(10m 안) 충돌 없는 자리로 옮기고 변경 기록(검토중)으로 남김</span></p><button class="btn primary" data-act="resolveall">충돌 한 번에 정리</button></div>` : ''}
+      ${hardL.length ? `<h4 class="f-lawgrp">충돌 <small>겹쳐서 불가능</small></h4>${confGroups(hardL, kinds(hardL) <= 3)}` : '<p class="small muted">충돌 없음</p>'}
+      ${checkL.length ? `<h4 class="f-lawgrp">확인 <small>사람이 볼 것</small></h4>${confGroups(checkL, false)}` : ''}`);
+    const walk = sec('walk', 'rev-walk', '동선·일조', '☀️·🚶 메뉴로 3D에 표시', '<section class="f-group" id="site-analysis" aria-label="보행·일조 분석"></section>');
+    const rec = recL.length ? sec('rec', 'rev-rec', '자동 처리 기록', `${recL.length}건 · 동선·계단 확보로 치운 것`, confGroups(recL, false)) : '';
+    const proc = sec('proc', 'rev-proc', '변경 절차', '사용 중인 단지 기준', procBox() || '<p class="small muted">현장 변경이 없어 절차 판정 없음</p>');
+    return cards + law + fix + walk + rec + proc;
   }
   // 단지 설정: 지자체·용도지역·세대수에 따라 기준값이 달라짐
   function siteForm() {
@@ -617,7 +655,7 @@
   function procBox() {
     if (!PROC || PROC.tier === 'none') return '';
     const cls = { minor: 'good', report: 'check', permit: 'warn' }[PROC.tier];
-    return `<div class="f-group f-proc"><h3>변경 절차 <small>사용 중인 단지 기준</small></h3>
+    return `<div class="f-proc">
       <p><span class="status ${cls}">${PROC.label}</span> <span class="small">${esc(PROC.how)}</span></p>
       <ul class="small muted">${PROC.reasons.map((r) => `<li>${esc(r)}</li>`).join('')}</ul>
       <p class="small muted">근거: ${esc(PROC.basis)}</p></div>`;
@@ -630,16 +668,18 @@
     if (!d.length) return '<p class="small muted f-whatif">빼도 법령 기준 수치는 그대로</p>';
     return `<p class="small f-whatif ${d.some((q) => q.broke) ? 'bad' : ''}">빼면: ${d.map((q) => `${esc(q.label)} ${q.broke ? '<b>미달</b>' : q.margin != null ? `${q.margin < 0 ? '부족' : '여유'} ${Math.abs(q.margin)}${q.unit || ''}` : esc(q.after)}`).join(' · ')}</p>`;
   }
-  function checksTable(compact) {
+  function checksTable(compact, only = 'all') {   // only 'issues': 미달·확인만 (충족·해당 없음 빼고)
     const row = (i) => {
       const [c, t] = STAT(i.ok), open = !compact || S.lawOpen === (i.id || i.key);
       const room = i.margin != null && i.ok !== 'na' ? `<br><span class="${i.margin < 0 ? 'short' : 'room'}">${i.margin < 0 ? '부족' : '여유'} ${Math.abs(i.margin)}${i.unit || ''}</span>` : '';
       return `<tr class="${i.ok === false ? 'bad' : ''}${compact ? ' tap' : ''}" data-law="${esc(i.id || i.key)}"><th>${esc(i.label)}</th><td class="num">${esc(i.value)}</td><td class="small muted">${esc(i.need)}${room}</td><td><span class="status ${c}">${t}</span></td></tr>
       ${open ? `<tr class="basis"><td colspan="4">${esc(i.detail || '')} · 근거: ${esc(i.basis)} <span class="tag">${esc(i.level)}</span>${compact && i.ids && i.ids.length ? ` <button class="link" data-selid="${esc(i.ids[0])}">해당 수목 보기 (${i.ids.length})</button>` : ''}</td></tr>` : ''}`;
     };
-    return `${LAW.groups.map((g) => `<h4 class="f-lawgrp">${esc(g.label)}</h4><table class="f-checks"><tbody>${g.items.map(row).join('')}</tbody></table>`).join('')}
-      <h4 class="f-lawgrp">이격 거리 <small>사내 설계 가이드</small></h4><table class="f-checks"><tbody>${spacing().map(row).join('')}</tbody></table>
-      ${compact ? '<p class="small muted">항목을 누르면 계산 근거와 조문이 보임. 판정은 도면 수치 계산이며 정식 인허가 검토를 대신하지 않음</p>' : ''}`;
+    const keep = (i) => only !== 'issues' || (i.ok !== true && i.ok !== 'na');
+    const grp = (label, items) => { const its = items.filter(keep); return its.length ? `<h4 class="f-lawgrp">${label}</h4><table class="f-checks"><tbody>${its.map(row).join('')}</tbody></table>` : ''; };
+    const body = LAW.groups.map((g) => grp(esc(g.label), g.items)).join('') + grp('이격 거리 <small>사내 설계 가이드</small>', spacing());
+    return `${body || '<p class="small muted">미달·확인 항목 없음</p>'}
+      ${compact && only === 'issues' ? '<p class="small muted">항목을 누르면 계산 근거와 조문이 보임. 판정은 도면 수치 계산이며 정식 인허가 검토를 대신하지 않음</p>' : ''}`;
   }
 
   // 변경 기록
@@ -896,10 +936,13 @@
   // ------------------------------------------------------------ 이벤트
   document.addEventListener('click', async (e) => {
     const sm = e.target.closest('.f-site > summary'); if (sm) { S.siteOpen = !sm.parentElement.open; save(); return; }
+    const rs = e.target.closest('details[data-rsec] > summary'); if (rs) { S.revOpen = { ...(S.revOpen || {}), [rs.parentElement.dataset.rsec]: !rs.parentElement.open }; save(); return; }   // 검토 구획 펼침 기억
     const lawRow = !e.target.closest('button') && e.target.closest('tr[data-law].tap');   // 법령 항목: 누르면 근거 펼침
     if (lawRow) { S.lawOpen = S.lawOpen === lawRow.dataset.law ? null : lawRow.dataset.law; renderSide(); return; }
     const el = e.target.closest('button,[data-go]'); if (!el || el.disabled) return;
     const d = el.dataset;
+    if (d.jumpto) { S.tab = 'review'; S.revOpen = { ...(S.revOpen || {}), [d.jumpto.replace('rev-', '')]: true }; renderSide(); save(); setTimeout(() => { const t = document.getElementById(d.jumpto); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 0); return; }   // 상단 숫자 → 검토 탭의 그 구획
+    if (d.jump) { const sec = document.getElementById(d.jump); if (sec && sec.tagName === 'DETAILS' && !sec.open) { sec.open = true; if (sec.dataset.rsec) { S.revOpen = { ...(S.revOpen || {}), [sec.dataset.rsec]: true }; save(); } } }
     if (d.jump) { const t = document.getElementById(d.jump); if (t) { const pane = t.closest('.f-pane'); if (pane && pane.scrollHeight > pane.clientHeight + 4) pane.scrollTo({ top: t.offsetTop - pane.offsetTop - 8, behavior: 'smooth' }); else t.scrollIntoView({ behavior: 'smooth', block: 'start' }); } return; }
     if (d.go) { e.preventDefault(); go(+d.go); return; }
     if (d.role) { S.role = d.role; render(); return; }

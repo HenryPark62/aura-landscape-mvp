@@ -330,9 +330,9 @@ t('노후 단지 전후: 같은 동 배치·층수, 주차는 지상 424면(0.84
   assert.equal(count(OA, (o) => o.type === 'firezone'), 8); assert.equal(count(OB, (o) => o.type === 'firezone'), 0);
   assert.equal(count(OA, (o) => o.type === 'parking'), 1);
 });
-t('노후 단지 전후: 현황은 관목 수량·상록 비율 미달, 계획은 기준 모두 충족, 둘 다 충돌 없음', () => {
+t('노후 단지 전후: 현황은 교목 수량·상록 비율 미달, 계획은 기준 모두 충족, 둘 다 충돌 없음', () => {
   const bad = (m) => C.checks(m).items.filter((i) => !i.ok).map((i) => i.key).sort();
-  assert.deepEqual(bad(OB), ['evergreenRatio', 'shrubPerM2']);
+  assert.deepEqual(bad(OB), ['evergreenRatio', 'treePerM2']);
   assert.deepEqual(bad(OA), []);
   assert.deepEqual([C.conflicts(OB).length, C.conflicts(OA).length], [0, 0]);
 });

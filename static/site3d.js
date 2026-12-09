@@ -794,8 +794,14 @@ export function mount(el, opts0) {
         const m = (c0 + c1) / 2;
         rbox('coping', m - 2.3, m + 2.3, backC, backC - dF * 2.4, 3.1, 0.24); for (const sg of [-1, 1]) rbox('plinth', m + sg * 2.05 - 0.17, m + sg * 2.05 + 0.17, backC - dF * 2.0, backC - dF * 2.34, 1.5, 3.0);
         rbox('glassD', m - 1.5, m + 1.5, backC - dF * 0.06, backC - dF * 0.12, 1.3, 2.5); rbox('frame', m - 0.04, m + 0.04, backC - dF * 0.12, backC - dF * 0.16, 1.3, 2.5);
+        // 구축(OLD): 1층이 땅보다 조금 높아 캐노피 아래 세 단 계단 + 양옆 낮은 흰 벽, 캐노피 끝 처마 띠 (지형 계단이 따로 있으면 그쪽)
+        if (OLD && !(zones.stairs || []).some((st) => st.longX === longX && Math.abs(st.backC - backC) < 0.01 && Math.abs(st.m - m) < 0.01)) {
+          for (const [c0s, c1s, top] of [[0, 1.1, 0.45], [1.1, 1.5, 0.3], [1.5, 1.9, 0.15]]) rbox('plinth', m - 1.4, m + 1.4, backC - dF * c0s, backC - dF * c1s, top / 2, top);
+          for (const sg of [-1, 1]) rbox('trim', m + sg * 1.42 - 0.09, m + sg * 1.42 + 0.09, backC, backC - dF * 2.2, 0.48, 0.96);
+          rbox('trim', m - 2.35, m + 2.35, backC - dF * 2.3, backC - dF * 2.46, 2.9, 0.46);
+        }
         // 현관 계단 (zones.stairs: 지형 단차로 현관이 떠 보이는 곳): 캐노피 아래 현관 바닥 높이의 석재 단 + 땅까지 계단, 높으면 난간
-        for (const st of zones.stairs) {
+        for (const st of zones.stairs || []) {
           if (st.longX !== longX || Math.abs(st.backC - backC) > 0.01 || Math.abs(st.m - m) > 0.01) continue;
           const L0 = st.landing, hL = -L0.ground + 0.3, SW = st.halfW;
           rbox('plinth', m - L0.halfW, m + L0.halfW, L0.c0, L0.c1, -hL / 2, hL);
@@ -820,10 +826,8 @@ export function mount(el, opts0) {
     //  관리동: 적벽돌 + 알루미늄 창, 가장 긴 변 가운데 '관리사무소' 출입구, 맞은편 긴 변 가운데 '경로당' 출입구 (캐노피). 옥상 물탱크
     //  경비실: 사방 큰 창 + '경비실' 현판
     let annexM = null;
-    // 이름: 도면 동 이름이 없으면 외곽선 안 글자 (도면 '상가', '관리동·경로당' 등)
-    const annexName = (a) => a.name || (model.texts || []).filter((q) => !q.leader && q.s && /[가-힣]/.test(q.s) && !/^\d+F$/i.test(q.s) && ptIn([q.x, q.y], a.pts)).map((q) => q.s).join(' ');
-    const annexType = (a) => { const nm = String(annexName(a) || ''), ar = area(a.pts);
-      if (/경비/.test(nm) || ar < 40) return 'guard'; if (/상가|점포|근린/.test(nm)) return 'shop'; if (/관리|경로|노인|주민/.test(nm)) return 'office'; return null; };
+    // 부속동 이름·종류는 zones.js와 같이 씀 (상가 앞 경계를 여는 규칙 9와 같은 판정)
+    const annexName = (a) => Zones.annexName(model, a), annexType = (a) => Zones.annexKind(model, a);
     function annexFacade(a, H, NF, fh, type) {
       if (!annexM) { annexM = Facade.annexMaterials(scene.environment); for (const [k, m] of Object.entries(annexM)) mats.set('annex_' + k, m); }
       const base = typeof lift === 'number' ? lift : 0, acc = {}, nm = String(annexName(a) || '');
@@ -1840,6 +1844,7 @@ export function mount(el, opts0) {
     zoneConflicts: (m) => zones.conflicts.concat(Zones.clash(zones, (m || curModel).objects)),
     zoneHits: (o) => Zones.clash(zones, [{ ...o, origin: 'field' }]),
     cleared: () => clearedIds,
+    fire: () => zones.fire || null,   // 규칙 소방구역 배치 결과 (법령 표 판정에 씀)
     setView, focus, setGhost,
     setAnalysis(data, mode, door) {
       // 창틀·발코니가 분석면 앞을 덮지 않게 일조 모드에서는 층별 분석 외피와 기존 동 이름표를 그린다.

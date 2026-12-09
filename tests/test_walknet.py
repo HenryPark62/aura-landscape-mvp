@@ -20,5 +20,5 @@ def test_walknet():
 
 @pytest.mark.skipif(NODE is None, reason="node 없음")
 def test_site_review():
-    subprocess.run([NODE, "--experimental-default-type=module", str(ROOT / "tests" / "site_review_check.mjs")],
+    subprocess.run([NODE, str(ROOT / "tests" / "site_review_check.mjs")],
                    cwd=ROOT, check=True, timeout=120)
