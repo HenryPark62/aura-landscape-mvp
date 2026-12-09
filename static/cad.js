@@ -723,6 +723,13 @@
       if (nm && m.texts.filter((t) => t.s === nm.s).length === 1) a.name = nm.s.replace(/\s+/g, '');   // 같은 동 이름이 여러 곳이면(기준층 블록) 안 씀
     }
     m.labelFacilities = readFacilityLabels(m, bnd ? bnd.pts : null);
+    for (const o of m.objects) {
+      const T = TYPES[o.type];
+      if (o.cat !== 'facility' || !T || !T.w || !o.w || o.w * o.d <= 4 * T.w * T.d) continue;
+      const half = (q) => Math.abs(q.x - o.x) < o.w / 2 && Math.abs(q.y - o.y) < o.d / 2;
+      if (!m.objects.some((q) => q !== o && q.cat === 'facility' && half(q))) continue;
+      o.blockW = o.w; o.blockD = o.d; o.w = T.w; o.d = T.d; o.sizeGuess = true;   // 3D·충돌은 기본 크기, 수정 도면은 원본 블록 그대로
+    }
     // 번호: 종류별 순번 (파일 순서대로)
     const seq = { tree: 0, shrub: 0, facility: 0, obstacle: 0 };
     m.objects.forEach((o) => { seq[o.cat] += 1; o.id = `${PREFIX[o.cat]}${String(seq[o.cat]).padStart(2, '0')}`; });
@@ -795,7 +802,12 @@
     };
     const near = (a, b, d) => Math.abs(a.x - b.x) <= d + Math.max(a.w || 0, a.d || 0, b.w || 0, b.d || 0) && Math.abs(a.y - b.y) <= d + Math.max(a.w || 0, a.d || 0, b.w || 0, b.d || 0);
     const field = (...os) => os.some((o) => o.origin === 'field' || o.moved);
-    const push = (sev, kind, a, b, msg) => out.push({ sev, kind, a: a.id, b: b ? b.id : null, msg, x: a.x, y: a.y, cause: field(a, ...(b ? [b] : [])) ? 'field' : 'design' });
+    const guess = (o) => o && (o.byLabel || o.sizeGuess) && o.origin !== 'field' && !o.moved;
+    const push = (sev, kind, a, b, msg) => {
+      if (sev === '충돌' && (guess(a) || guess(b))) { sev = '주의'; msg += ' · 도면 표기로 위치·크기를 추정한 시설이라 현장 확인'; }
+      out.push({ sev, kind, a: a.id, b: b ? b.id : null, msg, x: a.x, y: a.y, cause: field(a, ...(b ? [b] : [])) ? 'field' : 'design' });
+    };
+    const planted = m.areas.filter((a) => a.cls === 'planting' || a.cls === 'shrubmass');
     const pav = m.areas.filter((a) => a.cls === 'paving');
     const bld = m.areas.filter((a) => a.cls === 'building');
     const trees = live.filter((o) => o.cat === 'tree');
@@ -805,11 +817,17 @@
     for (const o of live) {
       if (o.cat === 'obstacle' || !hasF(o)) continue;
       const pts = isRound(o) ? [[o.x, o.y]] : corners(o);
-      if (pts.some((p) => !inPoly(p, m.boundary))) push('충돌', '대지 밖', o, null, `${o.id} ${o.label}: 대지 경계 밖`);
+      const outs = pts.filter((p) => !inPoly(p, m.boundary));
+      if (outs.length) {
+        const far = Math.max(...outs.map((p) => edgeDist(p, m.boundary)));
+        if (far <= 1) push('주의', '대지 경계 걸침', o, null, `${o.id} ${o.label}: 대지 경계선에서 ${r1(far)}m 밖 · 경계 식재·도면 오차 확인`);
+        else push('충돌', '대지 밖', o, null, `${o.id} ${o.label}: 대지 경계에서 ${r1(far)}m 밖`);
+      }
       for (const b of bld) if (pts.some((p) => inArea(p, b))) { push('충돌', '건물 겹침', o, null, `${o.id} ${o.label}: 건물 안`); break; }
     }
     for (const t of plants) {
       if (!hasF(t)) continue;
+      if (planted.some((a) => inArea([t.x, t.y], a))) continue;   // 포장 안 식재 섬
       for (const a of pav) if (inArea([t.x, t.y], a)) {
         const w = stripWidth(a.pts);
         // 통로(폭 4m 미만) 위는 보행을 막아 충돌, 넓은 광장 포장 안 식재는 수목보호판·식재 구멍이 흔해 주의
@@ -843,7 +861,8 @@
           : distTo([u.x, u.y], f) < u.r;
         if (hit) push('충돌', '매설물 위 시설', f, u, `${f.id} ${f.label}: ${u.id} ${u.label} 위`);
       }
-      const hedge = ff && m.areas.find((a) => a.cls === 'shrubmass' && inBB([f.x, f.y], bbA(a), Math.max(f.w, f.d)) && (corners(f).some((c) => inPoly(c, a.pts)) || a.pts.some((q) => inPoly(q, corners(f)))));
+      const fin = { ...f, w: Math.max(0.2, f.w - 0.6), d: Math.max(0.2, f.d - 0.6) };   // 0.3m 안쪽 (맞닿게 그린 생울타리는 겹침 아님)
+      const hedge = ff && m.areas.find((a) => a.cls === 'shrubmass' && inBB([f.x, f.y], bbA(a), Math.max(f.w, f.d)) && (corners(fin).some((c) => inPoly(c, a.pts)) || a.pts.some((q) => inPoly(q, corners(fin)))));
       if (hedge) push('충돌', '관목군 겹침', f, null, `${f.id} ${f.label}: 관목군(생울타리)과 겹침`);
       for (const t of plants) if (hasF(t, f) && near(t, f, 0.2) && distTo([t.x, t.y], f) < 0.2) push('충돌', '시설·식재 겹침', field(t) && !field(f) ? t : f, field(t) && !field(f) ? f : t, `${f.id} ${f.label}·${t.id} ${t.label}: 겹침`);
       // 시설이 놓인 포장 중 가장 넓은 곳 기준 (광장 안이면 통로 폭 검사 안 함)
@@ -1143,10 +1162,10 @@
   // 받침 있으면 '과', 없으면 '와'
   function wa(w) { const c = String(w).charCodeAt(String(w).length - 1); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? '과' : '와'; }
   // 충돌 없는 가장 가까운 자리 (0.5m 격자, 최대 5m)
-  function nearestClear(m, id, guide = GUIDE) {
+  function nearestClear(m, id, guide = GUIDE, max = 5) {
     const o = m.objects.find((q) => q.id === id); if (!o) return null;
     let best = null;
-    for (let dx = -5; dx <= 5; dx += 0.5) for (let dy = -5; dy <= 5; dy += 0.5) {
+    for (let dx = -max; dx <= max; dx += 0.5) for (let dy = -max; dy <= max; dy += 0.5) {
       const d = Math.hypot(dx, dy); if (!d || (best && d >= best.d)) continue;
       if (!inPoly([o.x + dx, o.y + dy], m.boundary)) continue;
       if (moveCheck(m, id, o.x + dx, o.y + dy, guide).length) continue;
