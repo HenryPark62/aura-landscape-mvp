@@ -794,8 +794,14 @@ export function mount(el, opts0) {
         const m = (c0 + c1) / 2;
         rbox('coping', m - 2.3, m + 2.3, backC, backC - dF * 2.4, 3.1, 0.24); for (const sg of [-1, 1]) rbox('plinth', m + sg * 2.05 - 0.17, m + sg * 2.05 + 0.17, backC - dF * 2.0, backC - dF * 2.34, 1.5, 3.0);
         rbox('glassD', m - 1.5, m + 1.5, backC - dF * 0.06, backC - dF * 0.12, 1.3, 2.5); rbox('frame', m - 0.04, m + 0.04, backC - dF * 0.12, backC - dF * 0.16, 1.3, 2.5);
+        // 구축(OLD): 1층이 땅보다 조금 높아 캐노피 아래 세 단 계단 + 양옆 낮은 흰 벽, 캐노피 끝 처마 띠 (지형 계단이 따로 있으면 그쪽)
+        if (OLD && !(zones.stairs || []).some((st) => st.longX === longX && Math.abs(st.backC - backC) < 0.01 && Math.abs(st.m - m) < 0.01)) {
+          for (const [c0s, c1s, top] of [[0, 1.1, 0.45], [1.1, 1.5, 0.3], [1.5, 1.9, 0.15]]) rbox('plinth', m - 1.4, m + 1.4, backC - dF * c0s, backC - dF * c1s, top / 2, top);
+          for (const sg of [-1, 1]) rbox('trim', m + sg * 1.42 - 0.09, m + sg * 1.42 + 0.09, backC, backC - dF * 2.2, 0.48, 0.96);
+          rbox('trim', m - 2.35, m + 2.35, backC - dF * 2.3, backC - dF * 2.46, 2.9, 0.46);
+        }
         // 현관 계단 (zones.stairs: 지형 단차로 현관이 떠 보이는 곳): 캐노피 아래 현관 바닥 높이의 석재 단 + 땅까지 계단, 높으면 난간
-        for (const st of zones.stairs) {
+        for (const st of zones.stairs || []) {
           if (st.longX !== longX || Math.abs(st.backC - backC) > 0.01 || Math.abs(st.m - m) > 0.01) continue;
           const L0 = st.landing, hL = -L0.ground + 0.3, SW = st.halfW;
           rbox('plinth', m - L0.halfW, m + L0.halfW, L0.c0, L0.c1, -hL / 2, hL);
