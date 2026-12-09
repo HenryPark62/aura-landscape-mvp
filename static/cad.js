@@ -1361,5 +1361,15 @@
     return out;
   }
 
-  return { GUIDE, TYPES, KINDS, UI_CATS, PROFILE, advise, placeCheck, moveCheck, findSpots, nearestClear, LAYER_CLASSES, classifyLayer, blockType, decode, encode, readDoc, buildModel, buildSet, load, loadSet, applyChanges, conflicts, checks, exportDxf, exportSet, changeRows, creditOf, parseSpec, lineWalkWidths, geom: { area, inPoly, stripWidth, corners, distTo, isRound } };
+  // 놀이·휴게시설의 실제 회전된 바닥 범위. 지붕이 있는 시설은 지면 일조 계산의 차양으로도 쓴다.
+  function reviewSurfaces(model) {
+    const roofs = new Set(['shelter', 'pavilion', 'canopy', 'parasol', 'cafe']);
+    return model.objects.filter((o) => !o.deleted && o.w > 0 && o.d > 0
+      && ['쉼터·휴게', '놀이·운동'].includes(TYPES[o.type]?.grp)).map((o) => ({
+      id: o.id, label: o.label, x: o.x, y: o.y, pts: corners(o),
+      roof: roofs.has(o.type) ? o.h || TYPES[o.type].h : 0,
+    }));
+  }
+
+  return { reviewSurfaces, GUIDE, TYPES, KINDS, UI_CATS, PROFILE, advise, placeCheck, moveCheck, findSpots, nearestClear, LAYER_CLASSES, classifyLayer, blockType, decode, encode, readDoc, buildModel, buildSet, load, loadSet, applyChanges, conflicts, checks, exportDxf, exportSet, changeRows, creditOf, parseSpec, lineWalkWidths, geom: { area, inPoly, stripWidth, corners, distTo, isRound } };
 });

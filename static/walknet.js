@@ -250,16 +250,29 @@ export function build(zones, model, opts = {}) {
   // 8. 지표: 단지 밖 보행망까지 거리(일반·무장애), 공동현관 → 가장 가까운 보행 출입구 우회율
   const pubSrc = []; for (let id = 0; id < N; id++) if (PUBLIC(W[id])) pubSrc.push(id);
   const out = run(pubSrc), outBf = run(pubSrc, { bf: true });
-  const gateRuns = gates.map((g) => run(g.cells, { label: true }));
+  // 거리 필드는 한 출입구씩 쓰고 버린다. 현관마다 가장 싼 도착 칸만 있으면 된다.
+  const bestGate = new Map();
+  for (const gate of gates) {
+    const field = run(gate.cells, { label: true });
+    for (const door of doors) {
+      if (door.cell < 0) continue;
+      const cost = field.cost[door.cell], previous = bestGate.get(door);
+      if (Number.isFinite(cost) && (!previous || cost < previous.cost)) {
+        bestGate.set(door, { gate: gate.id, cell: field.label[door.cell], len: field.len[door.cell], cost });
+      }
+    }
+  }
   const [p0, p1, p2] = WALK.prd.v;
   for (const d of doors) {
     if (d.cell < 0) { d.reach = false; d.bf = false; continue; }
     d.toStreet = out.len[d.cell]; d.reach = Number.isFinite(d.toStreet); d.bf = Number.isFinite(outBf.len[d.cell]);
     if (d.reach) d.toStreet = Math.round(d.toStreet * 10) / 10;
-    let best = null;
-    gates.forEach((g, k) => { const L = gateRuns[k].len[d.cell], c = gateRuns[k].cost[d.cell]; if (Number.isFinite(c) && (!best || c < best.c)) best = { g: k, c, L }; });
-    // 우회율은 경로가 실제로 닿는 출입구 칸까지 (넓은 출입구는 가운데가 아니라 가까운 쪽으로 나감)
-    if (best) { const [gx, gy] = xy(gateRuns[best.g].label[d.cell]), [dx0, dy0] = xy(d.cell), line = Math.hypot(gx - dx0, gy - dy0); d.gate = best.g; d.gateAt = [gx, gy]; d.toGate = Math.round(best.L * 10) / 10; d.prd = line > 10 ? Math.round((best.L / line) * 100) / 100 : null; }
+    const best = bestGate.get(d);
+    if (best) {
+      d.gate = best.gate; d.gateAt = xy(best.cell); d.toGate = Math.round(best.len * 10) / 10;
+      const [x, y] = xy(d.cell), line = Math.hypot(d.gateAt[0] - x, d.gateAt[1] - y);
+      d.prd = line > 10 ? Math.round(best.len / line * 100) / 100 : null;
+    }
     if (!d.reach && d.cell >= 0) issues.push({ rule: 'door-closed', door: d.id, x: d.x, y: d.y, msg: '공동현관에서 단지 밖 보도까지 걸어 나갈 길이 없음 (울타리·녹지로 막힘)' });
     else if (!d.bf && d.step) issues.push({ rule: 'door-steps', door: d.id, x: d.x, y: d.y, drop: d.step.drop, ramp: d.step.ramp, msg: `공동현관 앞 단차 ${d.step.drop}m${d.step.steps ? `(계단 ${d.step.steps}단)` : '(턱)'}: 무장애로 나가려면 1/12 경사로 약 ${d.step.ramp}m 필요` });
     else if (!d.bf) issues.push({ rule: 'door-not-bf', door: d.id, x: d.x, y: d.y, msg: `공동현관에서 단지 밖 보도까지 무장애 경로(유효폭 ${WALK.bfWidth.v}m·기울기 1/12)가 없음` });
@@ -267,7 +280,7 @@ export function build(zones, model, opts = {}) {
   }
   const reached = doors.filter((d) => d.reach), prds = doors.map((d) => d.prd).filter((v) => v);
   const metrics = {
-    doors: doors.length, reached: reached.length, bf: doors.filter((d) => d.bf).length,
+    publicCells: pubSrc.length, doors: doors.length, reached: reached.length, bf: doors.filter((d) => d.bf).length,
     prdMean: prds.length ? Math.round((prds.reduce((s, v) => s + v, 0) / prds.length) * 100) / 100 : null, prdMax: prds.length ? Math.max(...prds) : null,
     toStreetMax: reached.length ? Math.max(...reached.map((d) => d.toStreet)) : null, gates: gates.length, fenced, stepped: doors.filter((d) => d.step).length,
   };
@@ -299,13 +312,18 @@ export function build(zones, model, opts = {}) {
       while (next <= acc + L) { const t = (next - acc) / L, p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], c = snap(p[0], p[1], o.reach ?? 25, (id) => PUBLIC(W[id])); if (c >= 0 && !pts.some((q) => q.cell === c)) pts.push({ cell: c, at: xy(c) }); next += sp; }
       acc += L;
     }
-    const pairs = [], runs = pts.map((p) => run([p.cell], { pub: true })), opens = o.open ? pts.map((p) => run([p.cell])) : null;
+    // 출발점마다 경계 표본점까지의 거리만 보관한다.
+    const distances = (p, opts) => {
+      const { len } = run([p.cell], opts);
+      return pts.map((dest) => len[dest.cell]);
+    };
+    const pairs = [], runs = pts.map((p) => distances(p, { pub: true })), opens = o.open ? pts.map((p) => distances(p)) : null;
     for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
       const A = pts[i].at, Bp = pts[j].at, line = Math.hypot(Bp[0] - A[0], Bp[1] - A[1]);
       if (line < 40) continue;
       let cross = 0; for (let k = 1; k < 10; k++) if (ptIn([A[0] + ((Bp[0] - A[0]) * k) / 10, A[1] + ((Bp[1] - A[1]) * k) / 10], B)) cross += 1;
       if (cross < 5) continue;   // 직선 절반 넘게 대지 위를 지나는 짝만
-      const L = runs[i].len[pts[j].cell], Lo = opens ? opens[i].len[pts[j].cell] : null;
+      const L = runs[i][j], Lo = opens ? opens[i][j] : null;
       pairs.push({ a: A, b: Bp, line: Math.round(line), net: Number.isFinite(L) ? Math.round(L) : null, delta: Number.isFinite(L) ? Math.round(L - line) : null, open: Lo != null && Number.isFinite(Lo) ? Math.round(Lo) : null });
     }
     const ok = pairs.filter((p) => p.delta != null), worst = ok.reduce((m, p) => (!m || p.delta > m.delta ? p : m), null);

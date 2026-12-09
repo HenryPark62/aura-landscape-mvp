@@ -1,0 +1,49 @@
+// 3D 장면과 도면 분석에서 함께 쓰는 도로 접속·건물 층수·수관 치수 (도면 단위 m)
+import * as Roads from './roads.js';
+import * as Zones from './zones.js';
+
+export function buildLayout(model, anchors) {
+  const net0 = Roads.fromAnchors(anchors, model.boundary);
+  let roadNet = net0 ? Roads.build(net0) : null;
+  const zones = Zones.build(model, { anchors: anchors, roadNet });
+  // 단지 진입로: 출입구가 바깥 도로(수치지도·앵커 도로)에 닿은 경계로 나가면 그 도로까지 잇고 다시 만듦. 직접 그린 도로(앵커 roads)가 이미 12m 안에 닿아 있으면 그대로
+  if (net0) {
+    let n = net0;
+    zones.entrances.forEach((e, k) => {
+      if (!e.edge || !e.edge.road) return;
+      const at = e.edge.at, drawn = n.edges.some((ed) => !/^(map|street|gate)/.test(String(ed.id)) && [ed.a, ed.b].some((id) => { const q = n.nodes.find((z) => z.id === id); return q && Math.hypot(q.x - at[0], q.y - at[1]) < 12; }));
+      if (drawn) return;
+      const c = Roads.connect(n, [at[0] - e.edge.n[0], at[1] - e.edge.n[1]], { id: `gate${k}` }); if (c) n = c;
+    });
+    if (n !== net0) roadNet = Roads.build(n);
+  }
+  return { roadNet, zones };
+}
+
+export const KIND = { apt: { floors: 15, fh: 3 }, mall: { floors: 2, fh: 4 }, villa: { floors: 2, fh: 3 } };
+export function buildingAnchor(a, anchors) {
+  const bAnch = anchors?.buildings || [];
+  const xs = a.pts.map((q) => q[0]), ys = a.pts.map((q) => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  return bAnch.find((q) => q.near && q.near[0] > x0 && q.near[0] < x1 && q.near[1] > y0 && q.near[1] < y1) || null;
+}
+
+export function buildingFloors(a, anchor, kind) {
+  return (kind === 'apt' && (a.floors || anchor?.floors)) || KIND[kind].floors;
+}
+
+const hash = (x, y) => { const s = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return s - Math.floor(s); };
+export function treeDimensions(anchors) {
+  const treeTop0 = (o) => o.type === 'conifer' ? (o.h && o.spec ? o.h : 4.4) : (o.h && o.spec ? o.h : 2.4 + (o.r || 1.5) * 1.6);
+  // 현장 앵커 trees: 도면 규격(심을 때 크기)과 다른 실제 나무 크기 (예: 정문 뒤 대형 이식 소나무 10~12.5m). 영역 안·이름이 맞는 나무에 결정론적으로
+  const treeAnch = (anchors?.trees || []).map((t) => ({ ...t, r2: (t.radius || 6) ** 2 }));
+  const treeOv = (o) => { if (o._ov) return o._ov; for (const t of treeAnch) if (t.near && (o.x - t.near[0]) ** 2 + (o.y - t.near[1]) ** 2 <= t.r2 && (!t.label || (o.label || '').includes(t.label))) return t; return null; };
+  const lerpH = (v, a, f) => (Array.isArray(v) ? v[0] + (v[1] - v[0]) * f : v ?? a);
+  const treeTop = (o) => { const t = treeOv(o); return t && t.h ? lerpH(t.h, 0, hash(o.x * 3.1, o.y * 1.7)) : treeTop0(o); };
+  const treeR = (o) => { const t = treeOv(o); return t && t.r ? lerpH(t.r, 0, hash(o.y * 2.3, o.x * 0.7)) : (o.r || 1.5); };
+  return { treeOv, treeTop, treeR };
+}
+
+export function extraTrees(anchors, props) {
+  return (anchors?.addTrees || []).map((t, i) => ({ id: `AT${i + 1}`, cat: 'tree', type: /소나무|잣|전나무|주목|향나무/.test(t.label || '') ? 'conifer' : 'tree', label: t.label || '', x: t.x, y: t.y, h: t.h, r: t.r, spec: '현장', anchorTree: true }))
+      .concat(props.filter((q) => q.type === 'streettree').map((t, i) => ({ id: `ST${i + 1}`, cat: 'tree', type: 'tree', label: t.label, x: t.x, y: t.y, h: t.h, r: t.r, spec: '현장', anchorTree: true, stake: true })));   // 규칙 8 가로수 (삼발이 지주)
+}

@@ -9,6 +9,7 @@ import * as GLB from './glb.js';
 import * as Zones from './zones.js';
 import * as Roads from './roads.js';
 import * as Walk from './walknet.js';
+import { buildLayout, KIND, buildingFloors, buildingAnchor, treeDimensions, extraTrees } from './site-layout.js';
 import * as Imp from './impostor.js';
 import * as Terrain from './terrain.js';
 import * as Cars from './cars.js';
@@ -244,20 +245,8 @@ export function mount(el, opts0) {
   const surfs = [];   // [바닥 메시, 포장 재질 키, 밝기]: 재질 GLB를 불러오면 색 대신 텍스처로 바꿈
   // 구획 계층 (zones.js): 도면에 면으로 그려지지 않은 포장면·차도·주차구획과 규칙 배치(볼라드·보안등)
   // 도로망 (roads.js): 앵커 roads(직접 그린 도로망)와 도로변 선 streets[].road(단지 밖 도로) → 차도·보도·교차로 면 + 노면표시. 구획 격자에도 차도·보도로 찍음
-  const net0 = Roads.fromAnchors(opts0.anchors || null, model.boundary);
-  let roadNet = net0 ? Roads.build(net0) : null;
-  const zones = Zones.build(model, { anchors: opts0.anchors || null, roadNet }); el.__zones = zones;   // anchors: 현장 앵커 (도면에서 알 수 없는 출입구·문주 등, 도면과 함께 올린 JSON)
-  // 단지 진입로: 출입구가 바깥 도로(수치지도·앵커 도로)에 닿은 경계로 나가면 그 도로까지 잇고 다시 만듦. 직접 그린 도로(앵커 roads)가 이미 12m 안에 닿아 있으면 그대로
-  if (net0) {
-    let n = net0;
-    zones.entrances.forEach((e, k) => {
-      if (!e.edge || !e.edge.road) return;
-      const at = e.edge.at, drawn = n.edges.some((ed) => !/^(map|street|gate)/.test(String(ed.id)) && [ed.a, ed.b].some((id) => { const q = n.nodes.find((z) => z.id === id); return q && Math.hypot(q.x - at[0], q.y - at[1]) < 12; }));
-      if (drawn) return;
-      const c = Roads.connect(n, [at[0] - e.edge.n[0], at[1] - e.edge.n[1]], { id: `gate${k}` }); if (c) n = c;
-    });
-    if (n !== net0) roadNet = Roads.build(n);
-  }
+  const { roadNet, zones } = buildLayout(model, opts0.anchors);
+  el.__zones = zones;
   el.__roads = roadNet ? { roads: roadNet.roads.length, junctions: roadNet.junctions.length, lanes: roadNet.lanes.length, checks: roadNet.checks, issues: roadNet.issues, edge: zones.edge } : null;
   // 보행 네트워크 (walknet.js): 처음 읽을 때 한 번만 계산 (공동현관 → 단지 밖 보도·무장애 경로·우회율·둘레 우회거리). net: 경로·거리 필드 함수
   let walk = null;
@@ -579,7 +568,7 @@ export function mount(el, opts0) {
   // 도면 점이 어느 동 안이면 그 동 바닥 높이, 아니면 땅 높이 (동 1층에 붙은 지하주차장 입구 등)
   const groundAt = (x, y) => { const [X, Z] = P(x, y); if (TER) for (let i = 0; i < buildings.length; i++) { const a = buildings[i]; if (ptIn([x, y], a.pts)) return bBase[i].top; } return TY(X, Z); };
   // 단지 종류에 따라 건물 모양이 바뀜: 아파트 15층 / 상가 2층(유리 1층, 차양) / 주택 2층(박공지붕, 울타리)
-  const KIND = { apt: { floors: 15, fh: 3 }, mall: { floors: 2, fh: 4 }, villa: { floors: 2, fh: 3 } };
+
   let kind = KIND[opts0.kind] ? opts0.kind : 'apt';
   const ctx = new THREE.Group(); ctx.userData.isCtx = true; scene.add(ctx);
   let ctxGeoms = [], ctxMats = [], ctxInst = [], skirtD = 0;
@@ -591,8 +580,7 @@ export function mount(el, opts0) {
     invalidate(true);
   }
   const bbox = (pts) => { const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
-  const bAnch = (opts0.anchors && opts0.anchors.buildings) || [];
-  const bAnchor = (a) => { const xs = a.pts.map((q) => q[0]), ys = a.pts.map((q) => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); return bAnch.find((q) => q.near && q.near[0] > x0 && q.near[0] < x1 && q.near[1] > y0 && q.near[1] < y1) || null; };
+
   // 아파트 벽 그림 (facade.js: 한 층 높이 그림 9종). 화면을 닫을 때 mats와 함께 지움
   let facM = null;
   function facadeMats() {
@@ -842,8 +830,8 @@ export function mount(el, opts0) {
     }
 
     buildings.forEach((a, i) => {
-      const ab = bAnchor(a);   // 앵커 buildings: 동 번호·층수 (도면에 없을 때)
-      NF = kind === 'apt' && (a.floors || (ab && ab.floors)) ? (a.floors || ab.floors) : K.floors; H = NF * K.fh;
+      const ab = buildingAnchor(a, opts0.anchors);
+      NF = buildingFloors(a, ab, kind); H = NF * K.fh;
       lift = bBase[i].top; skirtD = bBase[i].top - bBase[i].low;   // 이 동의 부품은 모두 동 바닥 높이 기준
       const b = bbox(a.pts), [X, Z] = P((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), w = b.x1 - b.x0, d = b.y1 - b.y0;
       const F = { X, Z, w, d };
@@ -923,13 +911,7 @@ export function mount(el, opts0) {
   let padMat = null;
 
   // 조경 에셋 GLB: 종류·수종으로 고름. 없으면(불러오는 중·실패) 아래 코드 모형
-  const treeTop0 = (o) => o.type === 'conifer' ? (o.h && o.spec ? o.h : 4.4) : (o.h && o.spec ? o.h : 2.4 + (o.r || 1.5) * 1.6);
-  // 현장 앵커 trees: 도면 규격(심을 때 크기)과 다른 실제 나무 크기 (예: 정문 뒤 대형 이식 소나무 10~12.5m). 영역 안·이름이 맞는 나무에 결정론적으로
-  const treeAnch = ((opts0.anchors && opts0.anchors.trees) || []).map((t) => ({ ...t, r2: (t.radius || 6) ** 2 }));
-  const treeOv = (o) => { if (o._ov) return o._ov; for (const t of treeAnch) if (t.near && (o.x - t.near[0]) ** 2 + (o.y - t.near[1]) ** 2 <= t.r2 && (!t.label || (o.label || '').includes(t.label))) return t; return null; };
-  const lerpH = (v, a, f) => (Array.isArray(v) ? v[0] + (v[1] - v[0]) * f : v ?? a);
-  const treeTop = (o) => { const t = treeOv(o); return t && t.h ? lerpH(t.h, 0, hash(o.x * 3.1, o.y * 1.7)) : treeTop0(o); };
-  const treeR = (o) => { const t = treeOv(o); return t && t.r ? lerpH(t.r, 0, hash(o.y * 2.3, o.x * 0.7)) : (o.r || 1.5); };
+  const { treeOv, treeTop, treeR } = treeDimensions(opts0.anchors);
   const glbKey = (o) => {
     // 앵커 수종 바꾸기(as): 도면 수종과 현장 수종이 다를 때 (예: 도면 배롱나무 자리에 실제로는 키 큰 소나무 군식)
     const ov = (o.type === 'tree' || o.type === 'conifer') ? treeOv(o) : null;
@@ -1263,9 +1245,7 @@ export function mount(el, opts0) {
     heavy = m.objects.length > 300;
     const pb = parent, gb = gl; parent = dyn; gl = dynGeoms;
     // 현장 앵커 addTrees: 도면에 없는 현장 나무 (원형 화단의 소나무 등). 화면에만 그리고 고르기·기준 판정에는 넣지 않음
-    const extraTrees = ((opts0.anchors && opts0.anchors.addTrees) || []).map((t, i) => ({ id: `AT${i + 1}`, cat: 'tree', type: /소나무|잣|전나무|주목|향나무/.test(t.label || '') ? 'conifer' : 'tree', label: t.label || '', x: t.x, y: t.y, h: t.h, r: t.r, spec: '현장', anchorTree: true }))
-      .concat(zones.props.filter((q) => q.type === 'streettree').map((t, i) => ({ id: `ST${i + 1}`, cat: 'tree', type: 'tree', label: t.label, x: t.x, y: t.y, h: t.h, r: t.r, spec: '현장', anchorTree: true, stake: true })));   // 규칙 8 가로수 (삼발이 지주)
-    for (const o of [...m.objects, ...extraTrees]) {
+    for (const o of [...m.objects, ...extraTrees(opts0.anchors, zones.props)]) {
       if (o.deleted) continue;
       if (o.cat === 'tree' && !o.anchorTree && treeOv(o)?.remove) continue;   // 앵커 remove: 도면에는 있으나 현장에 없는 나무 (화면에서만 뺌)
       const [X, Z] = P(o.x, o.y);

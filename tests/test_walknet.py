@@ -16,3 +16,9 @@ def test_walknet():
                          encoding="utf-8", timeout=120, stdin=subprocess.DEVNULL)
     assert out.returncode == 0, out.stderr[-3000:]
     assert "walknet ok 18" in out.stdout
+
+
+@pytest.mark.skipif(NODE is None, reason="node 없음")
+def test_site_review():
+    subprocess.run([NODE, "--experimental-default-type=module", str(ROOT / "tests" / "site_review_check.mjs")],
+                   cwd=ROOT, check=True, timeout=120)

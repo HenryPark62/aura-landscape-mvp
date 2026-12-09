@@ -100,7 +100,54 @@ async function until(expr, what) {
   throw new Error('기다리다 시간 초과: ' + what);
 }
 
-try {
+
+async function fieldReview() {
+  await send('Runtime.enable');
+  await send('Page.navigate', { url: url + '#set' });
+  await until("document.querySelector('[data-go=\"2\"]:not([disabled])') && document.body.innerText.includes('예시 단지 조경 도면 묶음')", '예시 도면 3장');
+  const click = (selector) => js(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  await click('[data-go="2"]');
+  await click('button[role="tab"][data-tab="review"]');
+  await click('[data-analyze]');
+  await until("!!document.querySelector('.f-sun-map')", '보행·일조 계산');
+  const initial = await js("document.querySelector('#site-analysis').innerText");
+  const summerMap = await js("document.querySelector('.f-sun-map').toDataURL()");
+  await click('.f-conf [data-selid^="T"]');
+  await click('[data-act="del"]');
+  await until("!!document.querySelector('.f-sun-map') && document.querySelector('#site-analysis').textContent.includes('교목 60그루')", '교목 삭제 후 재계산');
+  // T61은 건물과 겹쳐 지면 그늘이 늘지 않는 수목이다. 수량은 바뀌고 지도는 같다.
+  const shadedTree = await js("document.querySelector('.f-sun-map').toDataURL()");
+  await click('button[role="tab"][data-tab="edit"]');
+  await click('[data-act="undo"]');
+  await click('button[role="tab"][data-tab="review"]');
+  await until("!!document.querySelector('.f-sun-map') && document.querySelector('#site-analysis').textContent.includes('교목 61그루')", '교목 복원 후 재계산');
+  const treeRestored = await js("document.querySelector('.f-sun-map').toDataURL()");
+  await js("document.querySelector('#site-analysis [data-selid=\"F01\"]').closest('details').open = true");
+  await click('#site-analysis [data-selid="F01"]');
+  await click('[data-act="del"]');
+  await until("!!document.querySelector('.f-sun-map') && document.querySelector('#site-analysis').textContent.includes('차양 0개')", '파고라 삭제 후 재계산');
+  const withoutRoof = await js("document.querySelector('.f-sun-map').toDataURL()");
+  await click('button[role="tab"][data-tab="edit"]');
+  await click('[data-act="undo"]');
+  await click('button[role="tab"][data-tab="review"]');
+  await until("!!document.querySelector('.f-sun-map') && document.querySelector('#site-analysis').textContent.includes('차양 1개')", '파고라 복원 후 재계산');
+  const restored = await js("document.querySelector('.f-sun-map').toDataURL()");
+  await click('[data-season="winter"]');
+  const winterMap = await js("document.querySelector('.f-sun-map').toDataURL()");
+  await click('[data-go="3"]');
+  await js(`HTMLAnchorElement.prototype.click = function () { if (this.download) window.__report = fetch(this.href).then(r => r.text()); }`);
+  await click('[data-dl="md"]');
+  const report = await js('window.__report');
+  await click('[data-go="2"]');
+  await click('[data-prof="kind"][data-v="villa"]');
+  await until("!!document.querySelector('.f-sun-map') && document.querySelector('#site-analysis').innerText.includes('아파트 유형에서 계산')", '주택 유형으로 변경 뒤 자동 재계산');
+  return { initial, differentSeasons: summerMap !== winterMap, editAndUndo: shadedTree === summerMap && treeRestored === summerMap && withoutRoof !== summerMap && restored === summerMap,
+    report, villa: await js("document.querySelector('#site-analysis').innerText") };
+}
+
+if (process.argv.includes('--field')) {
+  try { finish(0, await fieldReview()); } catch (e) { console.error(e.stack); finish(1); }
+} else try {
   await send('Runtime.enable');
   await send('Page.navigate', { url: url + 'static/resident.html#demo-review' });
   await until(`!!document.querySelector('[data-action="approve"]') && document.querySelectorAll('[data-input="status"]').length > 0`, '검토 화면');

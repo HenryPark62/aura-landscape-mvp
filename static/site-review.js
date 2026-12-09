@@ -1,0 +1,144 @@
+// 현장 도면 검토 탭. 계산은 버튼을 눌렀을 때 전용 Worker에서 실행한다.
+(function () {
+  'use strict';
+  const workerUrl = new URL('./review-worker.js', document.currentScript.src);
+  const periods = { spring: '3월 21일 · 일출~일몰', summer: '6월 21일 · 10~16시', winter: '12월 21일 · 9~15시' };
+  const escape = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const pct = (v) => Math.round(v * 100) + '%';
+  let drawing, anchors, editKey, kind, worker, result, failure, season = 'summer';
+  let enabled = false, pending = null, settle = null;
+
+  function sync(base, siteAnchors, siteKind, changes) {
+    const key = JSON.stringify(changes.map(({ op, id, type, x, y }) => [op, id, type, x, y]));
+    if (base === drawing && siteAnchors === anchors && kind === siteKind && key === editKey) return;
+    if (worker) worker.terminate();
+    if (settle) settle(false);
+    pending = settle = null;
+    if (base !== drawing) enabled = false;
+    drawing = base; anchors = siteAnchors; kind = siteKind; editKey = key;
+    worker = null; result = null; failure = '';
+  }
+
+  function run(model) {
+    pending = new Promise((resolve) => { settle = resolve; });
+    try {
+      const job = new Worker(workerUrl, { type: 'module' });
+      worker = job; failure = '';
+      const finish = (data, err) => {
+        if (worker !== job) return;
+        job.terminate(); worker = null; result = data; failure = err;
+        settle(true); pending = settle = null; draw(model);
+      };
+      job.onmessage = (e) => finish(e.data, '');
+      job.onerror = () => finish(null, '분석 모듈을 열지 못했습니다. 연결 상태를 확인하고 다시 계산해 주세요.');
+      job.postMessage({ model, anchors, kind, surfaces: window.AuraCad.reviewSurfaces(model) });
+    } catch {
+      if (worker) worker.terminate();
+      worker = null; failure = '이 브라우저에서 분석을 시작하지 못했습니다.';
+      settle(true); pending = settle = null;
+    }
+    draw(model);
+  }
+
+  function walkText(w) {
+    if (w.note) return w.note;
+    const m = w.metrics;
+    const access = w.hasTerrain ? `폭·경사·계단 조건으로 연결 ${m.bf}/${m.doors}곳`
+      : `지형 미입력 · 평지를 가정하면 폭·계단 조건으로 연결 ${m.bf}/${m.doors}곳`;
+    return `추정 공동현관 ${m.doors}곳 중 외부 보도까지 연결 ${m.reached}곳. ${access}. 보행 출입구 ${m.gates}곳${w.estimatedGate ? ' (위치 추정)' : ''}.`;
+  }
+
+  function walkHtml(w) {
+    let html = `<h4>공동현관 보행 경로</h4><p>${escape(walkText(w))}</p>`;
+    if (w.note) return html;
+    const rows = w.doors.map((d) => {
+      const name = [d.building, `현관 ${d.id + 1}`].filter(Boolean).join(' ');
+      const reason = w.issues.filter((i) => i.door === d.id).map((i) => i.msg).join(' · ');
+      return `<li><b>${escape(name)}</b> ${d.reach ? `외부 보도까지 ${d.distance}m` : '경로 미연결'}${d.prd != null ? ` · 출입구 우회율 ${d.prd}배` : ''}${reason ? `<br>${escape(reason)}` : ''}</li>`;
+    });
+    html += `<details><summary>현관별 거리와 경로 확인</summary><ul>${rows.join('')}</ul>
+      <p class="small muted">현관 위치는 동 평면에서 추정합니다. 무장애 경로는 유효폭 1.2m, 최대 기울기 1/12, 모형에 입력된 계단으로 계산합니다. 우회율은 출입구까지 걸은 거리를 직선거리로 나눈 값입니다.</p></details>`;
+    if (w.detour != null) html += `<p>단지 밖 보도끼리의 최대 우회거리 ${w.detour}m${w.unlinked ? ` · 연결되지 않은 비교 구간 ${w.unlinked}쌍` : ''}</p>`;
+    return html;
+  }
+
+  function sunText(s, key) {
+    if (!s.count) return '건물을 제외한 대지에 계산할 지면 격자가 없습니다.';
+    const p = s.periods[key];
+    if (key === 'spring') return `환산 일조 2시간 이상인 지면 ${pct(p.twoHourShare)}`;
+    if (key === 'summer') return `6시간 동안 평균 그늘 비율 ${pct(1 - p.mean / p.daylight)}`;
+    return `6시간 동안 지면 평균 환산 일조 ${p.mean.toFixed(1)}시간`;
+  }
+
+  function assumptions(s) {
+    return `서울(북위 37.57°, 동경 127°), 도면 위쪽이 북쪽인 평지에서 15분 간격으로 계산. 건물 ${s.buildings}동(기본 층수 적용 ${s.assumed}동), 교목 ${s.trees}그루, 차양 ${s.roofs}개. 차양은 시설 바닥 크기의 불투명 지붕으로 가정. 수관 투과율은 여름과 상록수 3%, 봄·겨울 낙엽수 50%로 가정. 구름·도면 밖 건물·기타 시설물 그림자는 계산에서 제외.`;
+  }
+
+  function facilityValue(a, key, daylight) {
+    const mean = a.means[key];
+    if (mean == null) return '지면 표본 없음';
+    return (key === 'summer' ? pct(1 - mean / daylight) : mean.toFixed(1) + '시간') + (a.centerOnly ? ' (중심 한 칸)' : '');
+  }
+
+  function sunHtml(s) {
+    const p = s.periods[season];
+    return `<h4>계절별 일조·그늘</h4><div class="f-sun-period" role="group" aria-label="일조 기준일">
+      ${Object.entries(periods).map(([k, label]) => `<button class="btn sm" data-season="${k}" aria-pressed="${k === season}">${label}</button>`).join('')}</div>
+      <p aria-live="polite"><b>${sunText(s, season)}</b></p>
+      ${s.count ? `<canvas class="f-sun-map" width="${s.grid.nx}" height="${s.grid.ny}" aria-label="${periods[season]} 지면 환산 일조 지도" role="img"></canvas>
+      <p class="small">북쪽 ↑ · 남색 0시간 → 노랑 ${p.daylight}시간 · 회색 건물</p>` : ''}
+      ${s.amenities.length ? `<details><summary>놀이·휴게시설별 ${season === 'summer' ? '평균 그늘 비율' : '평균 환산 일조'} · ${s.amenities.length}곳</summary>
+        <table class="f-checks"><thead><tr><th>시설</th><th>시설 바닥 평균</th></tr></thead><tbody>
+        ${s.amenities.map((a) => `<tr><th><button class="link" data-selid="${escape(a.id)}">${escape(a.id)} ${escape(a.label)}</button></th><td>${facilityValue(a, season, p.daylight)}</td></tr>`).join('')}</tbody></table></details>` : ''}
+      <details><summary>계산 조건</summary><p class="small">${assumptions(s)} 격자 한 변 ${s.grid.cell}m, 지면 ${s.count.toLocaleString('ko-KR')}칸${drawing?.boundaryGuessed ? ', 대지 경계 추정' : ''}.</p></details>`;
+  }
+
+  function paint(canvas, s) {
+    const ctx = canvas.getContext('2d'), { nx, ny } = s.grid;
+    const img = ctx.createImageData(nx, ny), p = s.periods[season];
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const k = j * nx + i, idx = ((ny - j - 1) * nx + i) * 4;
+      if (!s.mask[k]) continue;
+      const f = p.daylight ? p.hours[k] / p.daylight : 0;
+      const rgb = s.mask[k] === 2 ? [103, 105, 106] : [36 + f * 212, 60 + f * 156, 115 - f * 35];
+      img.data.set([...rgb, 255], idx);
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  function draw(model) {
+    const el = document.getElementById('site-analysis');
+    if (!el) return;
+    if (enabled && !result && !worker && !failure) { run(model); return; }
+    const button = '<button class="btn sm" data-analyze>현재 배치 분석</button>';
+    el.innerHTML = '<h3>보행·일조 분석</h3>' + (result ? walkHtml(result.walk)
+      + (result.solar ? sunHtml(result.solar) : `<p>${escape(result.solarError)}</p>`)
+      : worker ? '<p role="status">도면에서 경로와 계절별 그늘을 계산하고 있습니다…</p>'
+      : (failure ? `<p role="alert">${escape(failure)}</p>` : '') + button);
+    el.onclick = (e) => {
+      const target = e.target.closest('button');
+      if (!target) return;
+      if (target.hasAttribute('data-analyze') && !worker) { enabled = true; run(model); }
+      if (Object.hasOwn(periods, target.dataset.season)) {
+        season = target.dataset.season; draw(model);
+        el.querySelector(`[data-season="${season}"]`).focus();
+      }
+    };
+    const canvas = el.querySelector('canvas');
+    if (canvas) paint(canvas, result.solar);
+  }
+
+  function markdown() {
+    if (!result) return failure ? ['## 보행·일조 분석', '', failure, ''] : [];
+    const s = result.solar;
+    return ['## 보행·일조 분석', '', '- ' + walkText(result.walk),
+      ...(s ? Object.entries(periods).map(([key, name]) => `- ${name} · ${sunText(s, key)}`) : [`- ${result.solarError}`]),
+      ...(s ? ['- ' + assumptions(s) + ` 지면 ${s.count}칸, 격자 ${s.grid.cell}m.${drawing?.boundaryGuessed ? ' 대지 경계 추정.' : ''}`] : []),
+      ...(s?.amenities.length ? ['', '### 놀이·휴게시설의 여름 그늘', '', ...s.amenities.map((a) => `- ${a.id} ${a.label} · ${facilityValue(a, 'summer', s.periods.summer.daylight)}`)] : []), ''];
+  }
+  function ready(model) {
+    if (enabled && !result && !failure && !worker) run(model);
+    return pending || Promise.resolve(true);
+  }
+  window.AuraSiteReview = { sync, draw, ready, markdown };
+})();

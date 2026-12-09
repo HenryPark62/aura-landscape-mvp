@@ -487,7 +487,8 @@ export function build(model, opts = {}) {
   const autoGate = !hasGate && rimRoad ? entrances.find((e) => e.edge && e.edge.road) : null;
   if (autoGate) { const { at, n } = autoGate.edge; props.push({ type: 'gate', x: at[0] - n[0] * 4, y: at[1] - n[1] * 4, rot: (Math.atan2(n[0], -n[1]) * 180) / Math.PI, rule: 'map-gate' }); }
   // 비울 자리 [x, y, 반폭]: 문주·보행 문주·출입구 (방음벽·울타리·가로수가 막지 않게)
-  const openings = [...(anchors.objects || []).filter((o) => /^(pedgate|gate)$/.test(o.type)).map((o) => [o.x, o.y, o.type === 'gate' ? 16 : 2.7]),
+  const gateObjects = [...(anchors.objects || []), ...(model.objects || [])].filter((o) => !o.deleted && /^(pedgate|gate)$/.test(o.type));
+  const openings = [...gateObjects.map((o) => [o.x, o.y, o.type === 'gate' ? 16 : 2.7]),
     ...(anchors.entrances || []).map((e) => [e.x, e.y, 4]), ...entrances.filter((e) => e.edge).map((e) => [e.edge.at[0], e.edge.at[1], e === autoGate ? 15.5 : 4])];
   const layerName = (l) => String(l.layer || '').replace(/^.*\$0\$/, '');
   const WALL_LAYER = opts.wallLayer || /방음|NOISE|SOUND.?(WALL|BARR)/i, FENCE_LAYER = opts.fenceLayer || /울타리|담장|휀스|펜스|FENCE/i;

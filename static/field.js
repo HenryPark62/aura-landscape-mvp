@@ -93,6 +93,7 @@
   }
 
   // ------------------------------------------------------------ 헤더
+  function syncReview() { window.AuraSiteReview.sync(MODEL, ANCHORS, S.profile.kind, S.changes); }
   function renderTop() {
     document.getElementById('steps').innerHTML = STEPS.map(([n, t]) => `<li><button class="step ${S.step === n ? 'now' : S.step > n ? 'done' : ''}" data-go="${n}" ${n > 1 && !MODEL ? 'disabled' : ''}><span class="num">${n}</span>${t}</button></li>`).join('');
     document.getElementById('roles').innerHTML = ROLES.map(([k, t]) => `<button data-role="${k}" aria-pressed="${S.role === k}">${t}</button>`).join('');
@@ -230,7 +231,7 @@
       busy(null);
       if (viewer) { viewer.dispose(); viewer = null; }
       const st = document.getElementById('stage');
-      if (st && S.step === 2) { st.innerHTML = '<p class="viewer-msg">3D 불러오는 중…</p>'; loadViewer(); } else render();
+      if (st && S.step === 2) { st.innerHTML = '<p class="viewer-msg">3D 불러오는 중…</p>'; loadViewer(); renderSide(); } else render();
       return;
     }
     // 현장 앵커(.json): 도면에서 알 수 없는 출입구·문주·방음벽 위치 (구획 계층 zones.js가 씀). 도면과 함께 올리거나 따로 더함
@@ -241,7 +242,7 @@
         if (mapFiles.length && MODEL) { try { await applyMaps(mapFiles); } catch (e) { msg = `수치지도를 읽지 못함: ${e.message}`; } busy(null); }
         if (viewer) { viewer.dispose(); viewer = null; }
         const st = document.getElementById('stage');
-        if (st && S.step === 2) { st.innerHTML = '<p class="viewer-msg">3D 불러오는 중…</p>'; loadViewer(); } else render();
+        if (st && S.step === 2) { st.innerHTML = '<p class="viewer-msg">3D 불러오는 중…</p>'; loadViewer(); renderSide(); } else render();
         return;
       }
     } else if (!append) { ANCHORS = null; try { await IDB.put('anchors', null); } catch { /* 저장 못 해도 이번 화면에서는 씀 */ } }   // 새 도면 묶음: 다른 단지 앵커가 섞이지 않게
@@ -273,16 +274,22 @@
   }
   // 가상 예시 단지: 배경도 + 식재계획도 + 시설물계획도 (외부참조로 묶인 실무 구성)
   const SET = ['BASE', 'L-01 식재계획도', 'L-02 시설물계획도'];
+  async function resetSampleAnchors() {
+    ANCHORS = null;
+    await IDB.put('anchors', null).catch(() => {});
+  }
   async function openSampleSet() {
     busy('예시 단지 도면 3장 읽는 중'); await tick();
     const files = await Promise.all(SET.map(async (n) => ({ name: n, input: new Uint8Array(await (await fetch(`static/sample/set/${encodeURIComponent(n)}.dxf`)).arrayBuffer()) })));
     S.layerMap = {}; S.changes = []; S.sel = null; msg = null;
+    await resetSampleAnchors();
     openSet(files, '예시 단지 조경 도면 묶음'); await storeFiles();
     busy(null); render();
   }
   async function openSample() {
     const res = await fetch('static/sample/sample_site.dxf');
     S.layerMap = {}; S.changes = []; S.sel = null;
+    await resetSampleAnchors();
     openDrawing(new Uint8Array(await res.arrayBuffer()), '예시단지 중앙광장 조경 계획도');
     await storeFiles();
     render();
@@ -311,19 +318,24 @@
     const el = document.getElementById('kindbar'); if (!el) return;
     el.innerHTML = C.KINDS.map((k) => `<button data-prof="kind" data-v="${k.key}" aria-pressed="${S.profile.kind === k.key}">${k.label}</button>`).join('');
   }
+  let viewerRequest = 0, viewerGates;
+  const gateKey = (m) => JSON.stringify(m.objects.filter((o) => !o.deleted && /^(pedgate|gate)$/.test(o.type)).map((o) => [o.type, o.x, o.y]));
   async function loadViewer() {
-    const box = document.getElementById('stage');
+    const request = ++viewerRequest, box = document.getElementById('stage');
     try {
       view3d = view3d || await import('./site3d.js');
-      if (S.step !== 2 || !document.getElementById('stage')) return;
+      if (S.step !== 2 || request !== viewerRequest || document.getElementById('stage') !== box) return;
       box.innerHTML = '';
       viewer = view3d.mount(box, { model: CUR, conflicts: CONF, selected: S.sel, onPick, onHover, kind: S.profile.kind, present: S.present, anchors: ANCHORS, parcels: S.parcelsOn !== false });
+      viewerGates = gateKey(CUR);
       if (S.present) viewer.setPresent(true);
     } catch (e) { box.innerHTML = '<p class="viewer-msg">이 기기에서는 3D를 열 수 없음. 인터넷 연결을 확인해 주세요.</p>'; }
   }
   function refresh(opts = {}) {
     recompute();
-    if (viewer) viewer.update(CUR, { conflicts: CONF, selected: S.sel });
+    if (viewer && viewerGates !== gateKey(CUR)) {
+      viewer.dispose(); viewer = null; loadViewer();
+    } else if (viewer) viewer.update(CUR, { conflicts: CONF, selected: S.sel });
     renderStatus(); renderSide(opts); save();
   }
   function renderStatus() {
@@ -346,6 +358,8 @@
     el.innerHTML = `${selCard()}<div class="f-tabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${t}${k === 'review' && CONF.length ? ` <span class="dot">${CONF.length}</span>` : ''}</button>`).join('')}</div>
       <div class="f-pane">${S.tab === 'option' ? optionPane() : S.tab === 'edit' ? editPane() : reviewPane()}</div>
       <div class="f-next"><button class="btn primary big" data-go="3">도면 받기 →</button></div>`;
+    syncReview();
+    if (S.tab === 'review') window.AuraSiteReview.draw(CUR);
     if (opts.focusReason) { const r = el.querySelector('#reason'); if (r) r.focus(); }
   }
 
@@ -439,6 +453,7 @@
     const hard = CONF.filter((c) => c.sev === '충돌').length;
     return `${hard ? `<div class="f-resolve"><p><b>충돌 ${hard}건</b> <span class="small muted">나무·시설을 가장 가까운(10m 안) 충돌 없는 자리로 옮기고 변경 기록(검토중)으로 남김</span></p><button class="btn primary" data-act="resolveall">충돌 한 번에 정리</button></div>` : ''}
       <div class="f-group"><h3>현장 변경으로 생긴 충돌 ${byCause('field').length}</h3>${list(byCause('field'))}</div>
+      <section class="f-group" id="site-analysis" aria-label="보행·일조 분석"></section>
       ${procBox()}
       <div class="f-group"><h3>법령 기준 <small>미달 ${LAW.counts.bad} · 확인 ${LAW.counts.check}</small></h3>${siteForm()}${lawDiff()}${checksTable(true)}</div>
       <div class="f-group">${design.length > 12 ? `<details class="f-fold"><summary><h3>원 설계에 있던 충돌 ${design.length}</h3></summary>${list(design)}</details>` : `<h3>원 설계에 있던 충돌 ${design.length}</h3>${list(design)}`}</div>`;
@@ -647,7 +662,7 @@
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
-  function exportFile(kind) {
+  async function exportFile(kind) {
     const base = (S.name || '도면').replace(/[\\/:*?"<>|]/g, '_'), d = today();
     if (kind === 'revised' || kind === 'asbuilt') {
       const outs = C.exportSet(DOCS, MODEL, S.changes, { mode: kind, date: d });
@@ -658,7 +673,10 @@
       const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
       const csv = ['번호,객체,종류,내용,사유,작성,시각,승인', ...rows.map((r, i) => [`R${r.n}`, r.id, S.changes[i].op, r.what, r.reason, r.by, r.at, r.approved ? '승인' : '검토중'].map(q).join(','))].join('\r\n');
       download(`${base}_변경내역_${d}.csv`, '﻿' + csv, 'text/csv');
-    } else if (kind === 'md') download(`${base}_검토보고서_${d}.md`, reportMd(), 'text/markdown');
+    } else if (kind === 'md') {
+      syncReview();
+      if (await window.AuraSiteReview.ready(CUR)) download(`${base}_검토보고서_${d}.md`, reportMd(), 'text/markdown');
+    }
     else if (kind === 'cover') download(`${base}_전달표지_${d}.md`, coverMd(), 'text/markdown');
   }
   function alertMsg(text) { const el = document.querySelector('.f-dl'); if (!el) return; let p = el.querySelector('.f-msg'); if (!p) { p = document.createElement('p'); p.className = 'f-msg small'; el.appendChild(p); } p.textContent = text; }
@@ -716,9 +734,11 @@
       ...rows.map((r) => `| R${r.n} | ${r.id} ${r.what} | ${r.reason || '—'} | ${r.approved ? '승인' : '검토중'} |`), ''].join('\n');
   }
   function reportMd() {
+    syncReview();
     const rows = C.changeRows(MODEL, S.changes);
     return [`# ${S.name} 현장 변경 검토 보고서`, '', `- 작성: ${today()} · ${roleName()}`, `- 도면: ${(S.files || [S.name]).join(', ')} (단위 ${MODEL.units}, 대지 ${CK.site_m2}㎡, 식재지 ${CK.planting_m2}㎡)`, `- 거주자 옵션: ${profileText()}`, '',
       `## 현장 변경 ${rows.length}건`, '', '| 번호 | 내용 | 사유 | 작성 | 승인 |', '|---|---|---|---|---|', ...rows.map((r) => `| R${r.n} | ${r.id} ${r.what} | ${r.reason || '—'} | ${r.by} ${r.at} | ${r.approved ? '승인' : '검토중'} |`), '',
+      ...window.AuraSiteReview.markdown(),
       '## 입주민 의견', '', ...voiceMd(), '',
       `## 충돌 ${CONF.length}건`, '', ...(CONF.length ? CONF.map((c) => `- [${c.sev}·${c.cause === 'field' ? '현장 변경' : '원 설계'}] ${c.msg}`) : ['- 없음']), '',
       '## 변경 절차 (공동주택관리법)', '', ...(PROC.tier === 'none' ? ['- 변경 없음'] : [`- 판정: **${PROC.label}** · ${PROC.how}`, ...PROC.reasons.map((r) => `- ${r}`), `- 근거: ${PROC.basis}`]), '',
