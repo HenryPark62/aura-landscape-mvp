@@ -305,7 +305,13 @@
           <div class="f-kindbar" id="kindbar" role="group" aria-label="단지 종류"></div>
           <div class="f-stats" id="status"></div>
           <div class="f-canvas-wrap"><div class="f-canvas" id="stage"><p class="viewer-msg">3D 불러오는 중…</p></div>
-          <div class="f-views" id="views"></div></div>
+          <div class="f-views" id="views"></div>
+          <label class="f-analysis-mode">분석 보기 <select id="analysis-mode">
+            <option value="">기본 3D</option>
+            <optgroup label="환산 일조시간"><option value="spring">봄 일조 · 3월 21일</option><option value="summer">여름 일조 · 6월 21일</option><option value="winter">겨울 일조 · 12월 21일</option></optgroup>
+            <optgroup label="현관 → 외부 보도"><option value="walk">보행 동선</option><option value="accessible">무장애 동선</option></optgroup>
+          </select></label></div>
+          <p id="analysis-legend" class="small" role="status" hidden></p>
           <p class="f-hint" id="hint"></p>
         </section>
         <aside class="f-side" id="side"></aside>
@@ -322,6 +328,7 @@
   const gateKey = (m) => JSON.stringify(m.objects.filter((o) => !o.deleted && /^(pedgate|gate)$/.test(o.type)).map((o) => [o.type, o.x, o.y]));
   async function loadViewer() {
     const request = ++viewerRequest, box = document.getElementById('stage');
+    viewerFailed = false;
     try {
       view3d = view3d || await import('./site3d.js');
       if (S.step !== 2 || request !== viewerRequest || document.getElementById('stage') !== box) return;
@@ -329,7 +336,13 @@
       viewer = view3d.mount(box, { model: CUR, conflicts: CONF, selected: S.sel, onPick, onHover, kind: S.profile.kind, present: S.present, anchors: ANCHORS, parcels: S.parcelsOn !== false });
       viewerGates = gateKey(CUR);
       if (S.present) viewer.setPresent(true);
-    } catch (e) { box.innerHTML = '<p class="viewer-msg">이 기기에서는 3D를 열 수 없음. 인터넷 연결을 확인해 주세요.</p>'; }
+      renderOverlay();
+    } catch (e) {
+      if (request !== viewerRequest || document.getElementById('stage') !== box) return;
+      viewerFailed = true;
+      box.innerHTML = '<p class="viewer-msg">이 기기에서는 3D를 열 수 없음. 인터넷 연결을 확인해 주세요.</p>';
+      renderOverlay();
+    }
   }
   function refresh(opts = {}) {
     recompute();
@@ -346,6 +359,34 @@
     const hint = document.getElementById('hint');
     if (hint) hint.textContent = S.tool ? `${C.TYPES[S.tool].label}: 놓을 자리를 누름 · 다시 누르면 계속 놓음` : S.moving ? `${S.sel}: 옮길 자리를 누름` : (matchMedia('(pointer: fine)').matches ? '객체를 누르면 선택 · 끌어서 돌리기, 휠로 확대 · WASD 이동, Q/E 높이, 화살표 둘러보기(고른 객체는 옮기기), Shift 빠르게' : '객체를 누르면 선택 · 끌어서 돌리기, 두 손가락으로 확대');
   }
+  let overlayRequest = 0, viewerFailed = false;
+  async function renderOverlay() {
+    const control = document.getElementById('analysis-mode'), legend = document.getElementById('analysis-legend');
+    if (!control) return;
+    const mode = control.value, request = ++overlayRequest;
+    legend.hidden = !mode;
+    const review = window.AuraSiteReview;
+    if (!mode || !review.result) viewer?.setAnalysis(null, '');
+    if (!mode) return;
+    if (!review.result) legend.textContent = '도면 분석 중…';
+    if (!await review.ready(CUR, true) || request !== overlayRequest || !control.isConnected) return;
+    const data = review.result;
+    viewer?.setAnalysis(data, mode);
+    let text;
+    if (!data) text = review.failure || '분석 결과를 불러오지 못했습니다.';
+    else if (mode === 'walk' || mode === 'accessible') {
+      const w = data.walk;
+      const reached = mode === 'walk' ? w.metrics?.reached : w.metrics?.bf;
+      text = w.note ? (w.doors?.length ? '회색 표식은 추정 현관입니다. ' : '') + w.note :
+        `녹색 선은 외부 보도까지의 경로 · 녹색 현관은 연결, 빨간 현관은 미연결 (${reached}/${w.doors.length}곳 연결)`;
+      if (!w.note && mode === 'accessible' && !w.hasTerrain) text += ' · 지형 미입력, 평지 가정';
+    } else {
+      const p = data.solar?.periods[mode];
+      text = !p ? data.solarError : !data.solar.count ? '일조를 표시할 지면이 없습니다.' :
+        `${{spring:'일출~일몰', summer:'10~16시', winter:'9~15시'}[mode]} 지면 환산 일조 · 남색 0시간 → 노랑 ${p.daylight}시간`;
+    }
+    legend.textContent = viewerFailed ? '3D 표시를 열 수 없습니다. 검토 탭에서 분석을 확인하세요. ' + text : text;
+  }
   function renderViews() {
     const el = document.getElementById('views'); if (!el) return;
     const cur = viewer ? viewer.view() : 'oblique';
@@ -359,6 +400,7 @@
       <div class="f-pane">${S.tab === 'option' ? optionPane() : S.tab === 'edit' ? editPane() : reviewPane()}</div>
       <div class="f-next"><button class="btn primary big" data-go="3">도면 받기 →</button></div>`;
     syncReview();
+    renderOverlay();
     if (S.tab === 'review') window.AuraSiteReview.draw(CUR);
     if (opts.focusReason) { const r = el.querySelector('#reason'); if (r) r.focus(); }
   }
@@ -823,6 +865,7 @@
   });
   document.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.id === 'analysis-mode') { syncReview(); renderOverlay(); return; }
     if (t.dataset.site) {
       const k = t.dataset.site, v = t.value.trim();
       if (k === 'region' || k === 'zone') S.site[k] = v;

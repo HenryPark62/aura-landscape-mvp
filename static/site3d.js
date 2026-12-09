@@ -9,6 +9,7 @@ import * as GLB from './glb.js';
 import * as Zones from './zones.js';
 import * as Roads from './roads.js';
 import * as Walk from './walknet.js';
+import { analysisLayer } from './analysis-layer.js';
 import { buildLayout, KIND, buildingFloors, buildingAnchor, treeDimensions, extraTrees } from './site-layout.js';
 import * as Imp from './impostor.js';
 import * as Terrain from './terrain.js';
@@ -1682,10 +1683,12 @@ export function mount(el, opts0) {
     });
   }
   ensure(model);
+  const analysis = analysisLayer(scene, P, TY, invalidate);
 
   return {
     update(m, opts = {}) { curModel = m; draw(m, opts.conflicts || [], opts.selected || null); ensure(m); },
     setView, focus, setGhost,
+    setAnalysis: analysis.show,
     setStakes(on) { stakesOn = !!on; draw(curModel, lastConf, lastSel); },
     setParcels(on) { if (parcelLines) { parcelLines.visible = !!on; invalidate(); } },
     hasParcels: () => !!parcelLines,
@@ -1695,6 +1698,7 @@ export function mount(el, opts0) {
     view: () => last,
     snapshot: () => renderer.domElement.toDataURL('image/png'),
     dispose() {
+      analysis.dispose();
       cv.removeEventListener('pointerdown', onDown); cv.removeEventListener('pointerup', onUp); cv.removeEventListener('pointermove', onMove);
       renderer.setAnimationLoop(null); ro.disconnect(); controls.dispose();
       window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); window.removeEventListener('blur', onBlur); document.removeEventListener('pointerdown', onDocDown, true);

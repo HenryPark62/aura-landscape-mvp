@@ -107,8 +107,14 @@ async function fieldReview() {
   await until("document.querySelector('[data-go=\"2\"]:not([disabled])') && document.body.innerText.includes('예시 단지 조경 도면 묶음')", '예시 도면 3장');
   const click = (selector) => js(`document.querySelector(${JSON.stringify(selector)}).click()`);
   await click('[data-go="2"]');
+  const overlay = (mode) => js(`(() => { const s = document.querySelector('#analysis-mode'); s.value = ${JSON.stringify(mode)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await overlay('summer');
+  await until("document.querySelector('#analysis-legend').innerText.includes('노랑 6시간')", '검토 탭 밖에서 여름 일조');
+  await overlay('walk');
+  await until("document.querySelector('#analysis-legend').innerText.includes('회색 표식')", '예시 도면 현관 위치 표시');
+  await overlay('');
+  await until("document.querySelector('#analysis-legend').hidden", '기본 3D 복원');
   await click('button[role="tab"][data-tab="review"]');
-  await click('[data-analyze]');
   await until("!!document.querySelector('.f-sun-map')", '보행·일조 계산');
   const initial = await js("document.querySelector('#site-analysis').innerText");
   const summerMap = await js("document.querySelector('.f-sun-map').toDataURL()");

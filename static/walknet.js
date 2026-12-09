@@ -249,7 +249,13 @@ export function build(zones, model, opts = {}) {
 
   // 8. 지표: 단지 밖 보행망까지 거리(일반·무장애), 공동현관 → 가장 가까운 보행 출입구 우회율
   const pubSrc = []; for (let id = 0; id < N; id++) if (PUBLIC(W[id])) pubSrc.push(id);
-  const out = run(pubSrc), outBf = run(pubSrc, { bf: true });
+  const out = run(pubSrc, { prev: opts.paths }), outBf = run(pubSrc, { bf: true, prev: opts.paths });
+  function streetPath(cell, field) {
+    if (!Number.isFinite(field.len[cell])) return [];
+    const points = [];
+    for (let id = cell; id >= 0; id = field.prev[id]) points.push(xy(id));
+    return points;
+  }
   // 거리 필드는 한 출입구씩 쓰고 버린다. 현관마다 가장 싼 도착 칸만 있으면 된다.
   const bestGate = new Map();
   for (const gate of gates) {
@@ -267,6 +273,10 @@ export function build(zones, model, opts = {}) {
     if (d.cell < 0) { d.reach = false; d.bf = false; continue; }
     d.toStreet = out.len[d.cell]; d.reach = Number.isFinite(d.toStreet); d.bf = Number.isFinite(outBf.len[d.cell]);
     if (d.reach) d.toStreet = Math.round(d.toStreet * 10) / 10;
+    if (opts.paths) {
+      d.path = streetPath(d.cell, out);
+      d.bfPath = streetPath(d.cell, outBf);
+    }
     const best = bestGate.get(d);
     if (best) {
       d.gate = best.gate; d.gateAt = xy(best.cell); d.toGate = Math.round(best.len * 10) / 10;

@@ -63,6 +63,13 @@ const drawingGate = (o) => analyzeSite({ model: { ...accessSite, objects: [o] },
 assert.equal(drawingGate(pedgate).metrics.reached, routed.walk.metrics.reached);
 assert.match(drawingGate({ ...pedgate, deleted: true }).note, /출입구/);
 assert.ok(routed.walk.doors.every((d) => d.distance > 0));
+for (const door of routed.walk.doors) {
+  assert.equal(door.path.length > 0, door.reach);
+  assert.equal(door.bfPath.length > 0, door.bf);
+  const length = door.path.slice(1).reduce((n, [x,y], i) => n + Math.hypot(x-door.path[i][0], y-door.path[i][1]), 0);
+  assert.ok(Math.abs(length - door.distance) < 0.06);
+  assert.ok(door.path.at(-1)[0] < 0, '경로 끝은 서쪽 대지 밖 보도');
+}
 const set = ['BASE', 'L-01 식재계획도', 'L-02 시설물계획도'].map((name) => ({
   name, input: fs.readFileSync(new URL('../static/sample/set/' + name + '.dxf', import.meta.url)),
 }));

@@ -136,9 +136,10 @@
       ...(s ? ['- ' + assumptions(s) + ` 지면 ${s.count}칸, 격자 ${s.grid.cell}m.${drawing?.boundaryGuessed ? ' 대지 경계 추정.' : ''}`] : []),
       ...(s?.amenities.length ? ['', '### 놀이·휴게시설의 여름 그늘', '', ...s.amenities.map((a) => `- ${a.id} ${a.label} · ${facilityValue(a, 'summer', s.periods.summer.daylight)}`)] : []), ''];
   }
-  function ready(model) {
+  function ready(model, request = false) {
+    if (request) enabled = true;
     if (enabled && !result && !failure && !worker) run(model);
     return pending || Promise.resolve(true);
   }
-  window.AuraSiteReview = { sync, draw, ready, markdown };
+  window.AuraSiteReview = { sync, draw, ready, markdown, get result() { return result; }, get failure() { return failure; } };
 })();
