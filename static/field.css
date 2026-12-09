@@ -321,3 +321,8 @@ button.f-stat:hover{border-color:var(--hair-strong)}
 .f-advice li.age{border-left-color:var(--accent-line)}
 .f-advice li.age .tag{border-color:var(--accent-line);color:var(--accent-text);background:var(--tint-green)}
 #f-recs{scroll-margin-top:70px}
+/* 충돌 한 번에 정리 */
+.f-resolve{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 4px;padding:12px 14px;border:1px solid #F0C7C2;border-left:3px solid var(--warn);border-radius:10px;background:#FDF3F2}
+.f-resolve p{margin:0}
+.f-resolve .btn{flex:none}
+@media (max-width:720px){ .f-resolve{flex-direction:column;align-items:stretch} }

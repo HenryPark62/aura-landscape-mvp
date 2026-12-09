@@ -384,7 +384,9 @@
     const byCause = (k) => CONF.filter((c) => c.cause === k);
     const list = (arr) => arr.length ? `<ul class="f-conf">${arr.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}"><button class="link" data-selid="${esc(c.a)}">${esc(c.a)}</button> <span class="tag">${esc(c.kind)}</span> ${esc(c.msg.replace(/^[^:]*: /, ''))}</li>`).join('')}</ul>` : '<p class="small muted">없음</p>';
     const design = byCause('design');   // 원 설계 충돌은 많을 수 있어 접어 둠
-    return `<div class="f-group"><h3>현장 변경으로 생긴 충돌 ${byCause('field').length}</h3>${list(byCause('field'))}</div>
+    const hard = CONF.filter((c) => c.sev === '충돌').length;
+    return `${hard ? `<div class="f-resolve"><p><b>충돌 ${hard}건</b> <span class="small muted">나무·시설을 가장 가까운(10m 안) 충돌 없는 자리로 옮기고 변경 기록(검토중)으로 남김</span></p><button class="btn primary" data-act="resolveall">충돌 한 번에 정리</button></div>` : ''}
+      <div class="f-group"><h3>현장 변경으로 생긴 충돌 ${byCause('field').length}</h3>${list(byCause('field'))}</div>
       ${procBox()}
       <div class="f-group"><h3>법령 기준 <small>미달 ${LAW.counts.bad} · 확인 ${LAW.counts.check}</small></h3>${siteForm()}${lawDiff()}${checksTable(true)}</div>
       <div class="f-group">${design.length > 12 ? `<details class="f-fold"><summary><h3>원 설계에 있던 충돌 ${design.length}</h3></summary>${list(design)}</details>` : `<h3>원 설계에 있던 충돌 ${design.length}</h3>${list(design)}`}</div>`;
@@ -451,6 +453,26 @@
       if (add) { add.x = r1(x); add.y = r1(y); }   // 현장에서 추가한 것은 추가 위치를 고침
       else pushChange({ op: 'move', id, x: r1(x), y: r1(y), reason: '' });
     }
+  }
+  // 충돌 한 번에 정리: 충돌마다 움직일 객체(나무·시설)를 5m 안 가장 가까운 충돌 없는 자리로 옮기고 변경 기록(R번호, 검토중)으로 남김
+  function resolveAll() {
+    const tried = new Set(), moved = [];
+    for (let round = 0; round < 3; round++) {
+      const todo = CONF.filter((c) => c.sev === '충돌' && !tried.has(c.a));
+      if (!todo.length) break;
+      for (const c of todo) {
+        if (tried.has(c.a)) continue; tried.add(c.a);
+        const o = CUR.objects.find((q) => q.id === c.a && !q.deleted);
+        if (!o || o.cat === 'obstacle') continue;
+        if (!CONF.some((k) => k.sev === '충돌' && (k.a === o.id || k.b === o.id))) continue;   // 앞에서 옮긴 것으로 이미 풀림
+        const nc = C.nearestClear(CUR, o.id, GUIDE) || C.nearestClear(CUR, o.id, GUIDE, 10); if (!nc) continue;
+        moveTo(o.id, nc.x, nc.y);
+        const ch = S.changes.filter((q) => q.id === o.id).pop(); if (ch && !ch.reason) ch.reason = `충돌 정리: ${c.kind}`;
+        moved.push(o.id); recompute();
+      }
+    }
+    const left = CONF.filter((c) => c.sev === '충돌').length;
+    return { moved, left };
   }
   function removeSel() {
     const o = CUR.objects.find((q) => q.id === S.sel); if (!o) return;
@@ -654,6 +676,7 @@
     if (d.act === 'addfile') { const f = document.getElementById('file'); f.onchange = () => f.files.length && readFiles(f.files, true); f.click(); return; }
     if (d.act === 'sample') { await openSample(); return; }
     if (d.act === 'sampleset') { await openSampleSet(); return; }
+    if (d.act === 'resolveall') { const r = resolveAll(); save(); refresh(); flash(r.moved.length ? `${r.moved.length}개 옮김 · 남은 충돌 ${r.left}건${r.left ? ' (10m 안에 빈 자리 없음 · 직접 옮기거나 빼기)' : ''}` : '옮길 자리를 찾지 못함 · 직접 옮기거나 빼기'); return; }
     if (d.act === 'reopen') { MODEL = null; DOC = null; DOCS = []; FILES = []; S.text = null; S.files = null; S.name = null; S.changes = []; S.sel = null; msg = null; IDB.put('files', []).catch(() => {}); render(); return; }
     if (d.act === 'print') { window.print(); return; }
     if (d.act === 'present') { S.present = !S.present; if (viewer) viewer.setPresent(S.present); renderViews(); save(); return; }
