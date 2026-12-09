@@ -110,7 +110,18 @@
     Object.assign(S, { project: null, site: {}, profile: blankProfile(), kindManual: false, kindFor: null, siteOpen: false, plot: 'revised', present: false,
       name: null, files: null, text: null, enc: null, drawingRevision: null, layerMap: {}, changes: [], sel: null, tool: null, moving: false });
   }
-  function openSet(files, title, { fresh = false, record = null, anchors = ANCHORS, site = {}, layerMap = record?.state.layerMap ?? (fresh ? {} : S.layerMap) } = {}) {
+  // 계획 자동 생성 (plan.js): 연 도면(현황)을 바탕으로 현행 기준 계획 도면 데이터를 만들어 그것을 보여 줌. S.planGen이 켜져 있으면 다시 열 때도 생성
+  let PLANLIB = null, BASEMODEL = null, BASEANCH = null, PLANINFO = null;
+  async function loadPlanLib() { if (!PLANLIB) { const [P, SL, Z] = await Promise.all([import('./plan.js'), import('./site-layout.js'), import('./zones.js')]); PLANLIB = { P, SL, Z }; } return PLANLIB; }
+  function applyPlan() {
+    const { P, SL, Z } = PLANLIB, base = C.applyChanges(BASEMODEL, []);
+    const { zones } = SL.buildLayout(base, BASEANCH, { kind: 'apt', autoGate: false, fireZones: false });
+    const g = P.generate(base, { Zones: Z, entrances: zones.entrances.filter((e) => e.edge).map((e) => ({ at: e.edge.at, n: e.edge.n })), households: S.site.households, name: 'plan' });
+    if (!g) return false;
+    MODEL = g.model; PLANINFO = g.plan; ANCHORS = { ...(BASEANCH || {}), ...g.plan.anchors }; window.__plan = g.plan;
+    return true;
+  }
+  function openSet(files, title, { fresh = false, record = null, anchors = ANCHORS, site = {}, plan = null, layerMap = record?.state.layerMap ?? (fresh ? {} : S.layerMap) } = {}) {
     const r = C.loadSet(files, { layerMap });
     const nextFiles = r.docs.map(({ name, doc }) => ({ name, input: doc.lines.join('\r\n') + '\r\n', enc: doc.enc }));
     const changed = !record && MODEL && (FILES.length !== nextFiles.length || nextFiles.some((f, i) =>
@@ -126,6 +137,9 @@
     ANCHORS = anchors;
     DOCS = r.docs; MODEL = r.model; DOC = DOCS[0].doc;
     FILES = nextFiles;
+    if (fresh) S.planGen = !!plan;
+    BASEMODEL = r.model; BASEANCH = anchors; PLANINFO = null;
+    if (S.planGen) { if (PLANLIB) applyPlan(); else loadPlanLib().then(() => { if (S.planGen && MODEL === BASEMODEL && applyPlan()) { invalidateViewer(); recompute(); render(); } }); }
     const main = MODEL.docs.slice().sort((a, b) => b.n - a.n)[0];
     S.name = title || (!fresh && !changed && S.name) || (FILES.length > 1 ? `${main.name} 외 ${FILES.length - 1}장` : FILES[0].name);
     S.files = FILES.map((f) => f.name); S.enc = DOC.enc;
@@ -302,7 +316,7 @@
           <div class="f-drop" id="drop">
             <input type="file" id="file" accept=".dxf,.dwg,.json,.zip,.shp,.dbf,.shx,.prj,.cpg" multiple hidden>
             <p><b>파일을 여기에 끌어 놓기</b><br><span class="muted small">배경도·식재·시설 도면을 여러 장 한 번에. 수치지도(zip·SHP·DXF)를 같이 올리면 땅 높이도 반영</span></p>
-            <div class="f-drop-btns"><button class="btn primary f-pick" data-act="pick">파일 고르기</button><button class="btn" data-act="sampleset">예시 단지 묶음 3장</button><button class="btn" data-act="sampleset" data-set="old-before">노후 단지 현황</button><button class="btn" data-act="sampleset" data-set="old-after">노후 단지 리모델링 계획</button><button class="btn" data-act="sample">예시 광장 1장</button></div>
+            <div class="f-drop-btns"><button class="btn primary f-pick" data-act="pick">파일 고르기</button><button class="btn" data-act="sampleset">예시 단지 묶음 3장</button><button class="btn" data-act="sampleset" data-set="old-before">노후 단지 현황</button><button class="btn" data-act="sampleset" data-set="old-plan">노후 단지 → 계획 자동 생성</button><button class="btn" data-act="sampleset" data-set="old-after">노후 단지 리모델링 계획 (손 도면)</button><button class="btn" data-act="sample">예시 광장 1장</button></div>
           </div>
           ${MODEL ? '<button class="btn" data-act="cancel-reopen">현재 도면으로 돌아가기</button>' : ''}
           ${savedProjects.length ? `<details class="f-group" open><summary>저장한 단지 열기</summary><ul class="f-files">${savedProjects.map(p =>
@@ -486,16 +500,18 @@
   const SETS = {
     set: { dir: 'set', names: ['BASE', 'L-01 식재계획도', 'L-02 시설물계획도'], label: '예시 단지 조경 도면 묶음', anchors: SAMPLE_WALK },
     'old-before': { dir: 'old/before', names: ['BASE', 'L-01 식재현황도', 'L-02 시설물현황도'], label: '가상 노후 단지 현황 (1990년 준공 가정)', anchors: OLD_WALK_BEFORE, site: { households: 504, carsPer: 1.25, built: 1990 } },
+    'old-plan': { dir: 'old/before', names: ['BASE', 'L-01 식재현황도', 'L-02 시설물현황도'], label: '가상 노후 단지 → 리모델링 계획 자동 생성', anchors: OLD_WALK, plan: true, site: { households: 504, carsPer: 1.25, built: 1990, remodeled: true } },
     'old-after': { dir: 'old/after', names: ['BASE', 'L-01 식재계획도', 'L-02 시설물계획도'], label: '가상 노후 단지 리모델링 조경 계획', anchors: OLD_WALK, site: { households: 504, carsPer: 1.25, built: 1990, remodeled: true } },
   };
-  async function openExample(loadFiles, title, { anchors = null, site = {} } = {}) {
+  async function openExample(loadFiles, title, { anchors = null, site = {}, plan = null } = {}) {
     if (openingDrawing) return false;
     openingDrawing = true;
     msg = null;
     try {
       await projectContext?.pending;
       busy('예시 도면 읽는 중'); await tick();
-      openSet(await loadFiles(), title, { fresh: true, anchors, site });
+      if (plan) await loadPlanLib();
+      openSet(await loadFiles(), title, { fresh: true, anchors, site, plan });
       await storeFiles();
       return true;
     } catch (e) {
