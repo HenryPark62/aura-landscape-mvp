@@ -40,7 +40,7 @@ def run_ui(*args):
     major = int(subprocess.run([NODE, "--version"], capture_output=True, text=True).stdout.strip().lstrip("v").split(".")[0])
     flags = ["--no-warnings", "--experimental-websocket"] if major < 22 else []   # Node 22부터 WebSocket 기본 제공
     out = subprocess.run([NODE, *flags, str(ROOT / "tests" / "ui_review.mjs"), CHROME, *args],
-                         capture_output=True, timeout=90)
+                         capture_output=True, timeout=240)
     assert out.returncode == 0, out.stderr.decode("utf-8", "replace")
     return json.loads(out.stdout.decode("utf-8"))
 

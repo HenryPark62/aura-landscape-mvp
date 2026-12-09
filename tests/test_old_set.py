@@ -15,7 +15,12 @@ def test_old_set_matches_generator():
         tag = P["tag"]
         for name, make in (("BASE", G.base_dxf), (f"L-01 식재{tag}도", G.planting_dxf), (f"L-02 시설물{tag}도", G.facility_dxf)):
             f = ROOT / "static" / "sample" / "old" / sub / f"{name}.dxf"
-            assert f.read_bytes() == make(P).encode("cp949"), f"{sub}/{name}: tools/make_old_set.py로 다시 만들어야 함"
+            want = make(P).encode("cp949").replace(b"
+", b"
+")   # 줄바꿈은 git 설정(autocrlf)에 따라 달라서 LF로 맞춰 비교
+            assert f.read_bytes().replace(b"
+", b"
+") == want, f"{sub}/{name}: tools/make_old_set.py로 다시 만들어야 함"
 
 
 def test_old_set_story():
