@@ -46,6 +46,7 @@ function inside([x, y], pts) {
 }
 
 // 지형 만들기. 반환 { at(x, y) 해발 m, base 대지 평균, min, max (대지 안), src: 'anchor' | 'spots' } 또는 null(평지)
+// zones.js buildingBase와 같은 계산 (3D·현관 계단은 Zones.buildingBase, 일조 분석은 이것). 한쪽을 고치면 다른 쪽도 (tests/terrain_check.mjs가 대조)
 export function footprintHeights(pts, ground) {
   const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
   const x0=Math.min(...xs), x1=Math.max(...xs), y0=Math.min(...ys), y1=Math.max(...ys);

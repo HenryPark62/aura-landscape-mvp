@@ -2,10 +2,11 @@
 import * as Roads from './roads.js';
 import * as Zones from './zones.js';
 
-export function buildLayout(model, anchors) {
+// opts.height: 땅 높이 함수 h(x, y) m (지형이 있을 때). 구획 계층이 현관 계단(zones.stairs)을 계산하는 데 씀
+export function buildLayout(model, anchors, opts = {}) {
   const net0 = Roads.fromAnchors(anchors, model.boundary);
   let roadNet = net0 ? Roads.build(net0) : null;
-  const zones = Zones.build(model, { anchors: anchors, roadNet });
+  const zones = Zones.build(model, { anchors: anchors, roadNet, height: opts.height || null });
   // 단지 진입로: 출입구가 바깥 도로(수치지도·앵커 도로)에 닿은 경계로 나가면 그 도로까지 잇고 다시 만듦. 직접 그린 도로(앵커 roads)가 이미 12m 안에 닿아 있으면 그대로
   if (net0) {
     let n = net0;
@@ -45,5 +46,6 @@ export function treeDimensions(anchors) {
 
 export function extraTrees(anchors, props) {
   return (anchors?.addTrees || []).map((t, i) => ({ id: `AT${i + 1}`, cat: 'tree', type: /소나무|잣|전나무|주목|향나무/.test(t.label || '') ? 'conifer' : 'tree', label: t.label || '', x: t.x, y: t.y, h: t.h, r: t.r, spec: '현장', anchorTree: true }))
-      .concat(props.filter((q) => q.type === 'streettree').map((t, i) => ({ id: `ST${i + 1}`, cat: 'tree', type: 'tree', label: t.label, x: t.x, y: t.y, h: t.h, r: t.r, spec: '현장', anchorTree: true, stake: true })));   // 규칙 8 가로수 (삼발이 지주)
+      .concat(props.filter((q) => q.type === 'streettree').map((t, i) => ({ id: `ST${i + 1}`, cat: 'tree', type: 'tree', label: t.label, x: t.x, y: t.y, h: t.h, r: t.r, spec: '현장', anchorTree: true, stake: true })))
+      .concat(props.filter((q) => q.type === 'bgtree').map((t, i) => ({ id: `BG${i + 1}`, cat: 'tree', type: /소나무/.test(t.label) ? 'conifer' : 'tree', label: t.label, x: t.x, y: t.y, h: t.h, r: t.r, spec: '현장', anchorTree: true })));   // 설계 밖 빈 땅 녹지의 성긴 수림 (zones.blankGreen)   // 규칙 8 가로수 (삼발이 지주)
 }

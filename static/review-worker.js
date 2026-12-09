@@ -37,7 +37,7 @@ export function analyzeSite({ model, anchors, kind, surfaces, types }) {
   let layout, walk;
   try {
     if (cells > 1200000) walk = { note: '보행 분석 범위가 큽니다. 대지와 인접 도로로 도면 범위를 좁혀 주세요.' };
-    else { layout = buildLayout(model, anchors); walk = reviewWalking(model, anchors, kind, layout); }
+    else { const ter = Terrain.build(model, anchors); layout = buildLayout(model, anchors, { height: ter ? (x, y) => ter.at(x, y) : null }); walk = reviewWalking(model, anchors, kind, layout); }   // 땅 높이: 현관 계단 (3D와 같은 계단)
   } catch (e) { walk = { note: `보행 자료를 확인해 주세요. ${e.message}` }; }
   try {
     return { walk, solar: solarFields(model, anchors, kind, layout?.zones.props || [], surfaces, types) };

@@ -65,10 +65,12 @@
   function recompute() {
     S.changes.forEach((c, i) => { c.n = i + 1; });
     CUR = C.applyChanges(MODEL, S.changes);
+    const clr = viewer && viewer.cleared ? viewer.cleared() : null;   // 현장 보행 동선(앵커 walks) 확보로 치운 도면 객체: 기준 판정·충돌에서도 뺌
+    if (clr && clr.size) CUR = { ...CUR, objects: CUR.objects.map((o) => (clr.has(o.id) && !o.deleted ? { ...o, deleted: true, cleared: true } : o)) };
     // 법령 기준(law.js): 단지 설정(지자체·용도지역·세대수·대지면적)으로 의무 조경면적을 정하고, 도면 엔진도 같은 값으로 계산
     const base = C.checks(CUR), l0 = L.evaluate(CUR, S.site);
     GUIDE = { ...C.GUIDE, landscapeRatio: { ...C.GUIDE.landscapeRatio, value: base.site_m2 ? l0.duty_m2 / base.site_m2 : C.GUIDE.landscapeRatio.value } };
-    CONF = C.conflicts(CUR, GUIDE);
+    CONF = C.conflicts(CUR, GUIDE).concat(viewer && viewer.zoneConflicts ? viewer.zoneConflicts(CUR) : []);   // + 규칙 배치·현장 앵커와의 충돌 (3D를 연 뒤)
     CK = C.checks(CUR, GUIDE);
     LAW = L.evaluate(CUR, S.site, { walk: CK.items.find((i) => i.key === 'walkWidth') });
     const sk = JSON.stringify(S.site);   // 원 설계의 판정 (현장 변경 전후 비교용): 도면이나 단지 설정이 바뀔 때만 다시 계산
@@ -76,6 +78,7 @@
     PROC = L.procedure(MODEL, S.changes, C.TYPES);
     ADV = null;   // 옵션 탭을 열 때 계산
   }
+  const CAUSE = { field: '현장 변경', design: '원 설계', anchor: '현장 앵커·규칙 배치' };
   let GUIDE = C.GUIDE, LAW = null, LAW0 = null, LAW0key = null, LAW0site = '', PROC = null;
   const SPACING = ['buildingClear', 'utilityClear', 'treeSpacing'];   // 이격 기준(사내 가이드)은 도면 엔진 판정을 그대로 씀
   const spacing = () => CK.items.filter((i) => SPACING.includes(i.key));
@@ -311,7 +314,7 @@
           <div class="f-stats" id="status"></div>
           <div class="f-canvas-wrap"><div class="f-canvas" id="stage"><p class="viewer-msg">3D 불러오는 중…</p></div>
           <div class="f-views" id="views"></div>
-          <label class="f-analysis-mode">분석 보기 <select id="analysis-mode">
+          <label class="f-analysis-mode" hidden>분석 보기 <select id="analysis-mode">
             <option value="">기본 3D</option>
             <optgroup label="환산 일조시간"><option value="spring">봄 일조 · 3월 21일</option><option value="summer">여름 일조 · 6월 21일</option><option value="winter">겨울 일조 · 12월 21일</option></optgroup>
             <optgroup label="현관 → 외부 보도"><option value="walk">보행 동선</option><option value="accessible">무장애 동선</option></optgroup>
@@ -343,6 +346,7 @@
       viewer = view3d.mount(box, { model: CUR, conflicts: CONF, selected: S.sel, onPick, onHover, kind: S.profile.kind, present: S.present, anchors: ANCHORS, parcels: S.parcelsOn !== false });
       viewerGates = gateKey(CUR);
       if (S.present) viewer.setPresent(true);
+      if (viewer.zoneConflicts && viewer.zoneConflicts(CUR).length) refresh();   // 규칙 배치·앵커 충돌을 개수·목록·3D 표시에 더함
       renderOverlay();
     } catch (e) {
       if (request !== viewerRequest || document.getElementById('stage') !== box) return;
@@ -421,11 +425,37 @@
     }
     legend.textContent = viewerFailed ? '3D 표시를 열 수 없습니다. 검토 탭에서 분석을 확인하세요. ' + text : text;
   }
+  // 분석 보기: 일조·동선 메뉴 (시점 메뉴와 같은 방식). 고른 값은 숨긴 #analysis-mode에 넣어 분석 표시·범례·검토 탭이 그대로 읽음.
+  //  3D 분석 표시는 한 번에 하나라 한쪽을 켜면 다른 쪽은 꺼짐
+  const ANALYSIS_MENUS = [
+    { key: 'sun', name: '일조', title: '계절별 환산 일조시간 (지면·외벽·시설 상단)', items: [['spring', '봄 · 3월 21일'], ['summer', '여름 · 6월 21일'], ['winter', '겨울 · 12월 21일']],
+      icon: '<span class="f-emoji" aria-hidden="true">☀️</span>' },
+    { key: 'walk', name: '동선', title: '공동현관 → 단지 밖 보도 경로', items: [['walk', '보행 동선'], ['accessible', '무장애 동선']],
+      icon: '<span class="f-emoji" aria-hidden="true">🚶</span>' },
+  ];
+  const analysisMode = () => (document.getElementById('analysis-mode') || {}).value || '';
+  function analysisMenu(M) {
+    const cur = analysisMode(), on = M.items.find(([k]) => k === cur);
+    const state = on ? on[1].split(' · ')[0].replace(' 동선', '') : '끔';   // 켜져 있으면 아이콘 옆에 지금 값 (여름·보행·무장애)
+    return `<div class="f-viewmenu"><button class="f-viewbtn f-iconbtn" aria-haspopup="true" aria-pressed="${!!on}" aria-label="${M.name}: ${state}" title="${M.name}: ${state} · ${M.title}">${M.icon}${on ? `<span class="f-iconstate">${state}</span>` : ''} <span aria-hidden="true">▾</span></button>`
+      + `<div class="f-viewlist" role="menu">${M.items.map(([k, t]) => `<button role="menuitemradio" data-analysis="${k}" aria-pressed="${cur === k}" aria-checked="${cur === k}">${t}</button>`).join('')}`
+      + `<button role="menuitemradio" class="f-viewpresent" data-analysis="" data-menu="${M.key}" aria-pressed="${!on}" aria-checked="${!on}">끄기</button></div></div>`;
+  }
+  function setAnalysis(mode) {
+    const s = document.getElementById('analysis-mode'); if (!s || s.value === mode) { renderViews(); return; }
+    s.value = mode; s.dispatchEvent(new Event('change', { bubbles: true }));   // 기존 처리(syncReview·renderOverlay)를 그대로 탐
+  }
   function renderViews() {
     const el = document.getElementById('views'); if (!el) return;
     const cur = viewer ? viewer.view() : 'oblique';
-    el.innerHTML = [['oblique', '비스듬히'], ['top', '위에서'], ['eye', '사람 눈높이'], ['floor', `${floorOf()}층${S.profile.kind === 'apt' ? ' 창' : ''}에서`]].map(([k, t]) => `<button data-view="${k}" aria-pressed="${cur === k}">${t}</button>`).join('')
-      + `<button data-act="present" aria-pressed="${!!S.present}" title="충돌·선택 표시를 숨기고 천천히 돌아봄">발표 보기</button>`;
+    // 시점 버튼 하나로 묶음: 마우스를 올리거나(키보드·터치는 눌러서 포커스) 아래로 네 시점이 펼쳐짐. 버튼 이름은 지금 시점
+    const views = [['oblique', '비스듬히'], ['top', '위에서'], ['eye', '사람 눈높이'], ['floor', `${floorOf()}층${S.profile.kind === 'apt' ? ' 창' : ''}에서`]];
+    const now = (views.find(([k]) => k === cur) || views[0])[1];
+    //  발표 보기(충돌·선택 표시를 숨기고 천천히 돌아봄)는 시점과 함께 켜고 끄는 모드라 목록 맨 아래 구분선 밑에 따로 둠. 켜짐은 항목 색으로만 표시
+    el.innerHTML = `<div class="f-viewmenu"><button class="f-viewbtn" aria-haspopup="true" title="시점 바꾸기">시점: ${now} <span aria-hidden="true">▾</span></button>`
+      + `<div class="f-viewlist" role="menu">${views.map(([k, t]) => `<button role="menuitemradio" data-view="${k}" aria-pressed="${cur === k}" aria-checked="${cur === k}">${t}</button>`).join('')}`
+      + `<button role="menuitemcheckbox" class="f-viewpresent" data-act="present" aria-pressed="${!!S.present}" aria-checked="${!!S.present}" title="충돌·선택 표시를 숨기고 천천히 돌아봄">발표 보기</button></div></div>`
+      + ANALYSIS_MENUS.map(analysisMenu).join('');
   }
   function renderSide(opts = {}) {
     const el = document.getElementById('side'); if (!el) return;
@@ -524,11 +554,13 @@
   }
   function reviewPane() {
     const byCause = (k) => CONF.filter((c) => c.cause === k);
-    const list = (arr) => arr.length ? `<ul class="f-conf">${arr.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}"><button class="link" data-selid="${esc(c.a)}">${esc(c.a)}</button> <span class="tag">${esc(c.kind)}</span> ${esc(c.msg.replace(/^[^:]*: /, ''))}</li>`).join('')}</ul>` : '<p class="small muted">없음</p>';
+    const list = (arr) => arr.length ? `<ul class="f-conf">${arr.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}">${c.a ? `<button class="link" data-selid="${esc(c.a)}">${esc(c.a)}</button> ` : ''}<span class="tag">${esc(c.kind)}</span> ${esc(c.a ? c.msg.replace(/^[^:]*: /, '') : c.msg)}</li>`).join('')}</ul>` : '<p class="small muted">없음</p>';
     const design = byCause('design');   // 원 설계 충돌은 많을 수 있어 접어 둠
+    const site = byCause('anchor');     // 현장 앵커가 도면과 겹치거나, 법령상 꼭 놓아야 해서 겹쳐 놓은 규칙 배치 (허용하되 알림)
     const hard = CONF.filter((c) => c.sev === '충돌').length;
     return `${hard ? `<div class="f-resolve"><p><b>충돌 ${hard}건</b> <span class="small muted">나무·시설을 가장 가까운(10m 안) 충돌 없는 자리로 옮기고 변경 기록(검토중)으로 남김</span></p><button class="btn primary" data-act="resolveall">충돌 한 번에 정리</button></div>` : ''}
       <div class="f-group"><h3>현장 변경으로 생긴 충돌 ${byCause('field').length}</h3>${list(byCause('field'))}</div>
+      ${site.length ? `<div class="f-group"><h3>현장 앵커·규칙 배치 충돌 ${site.length}</h3>${list(site)}</div>` : ''}
       <section class="f-group" id="site-analysis" aria-label="보행·일조 분석"></section>
       ${procBox()}
       <div class="f-group"><h3>법령 기준 <small>미달 ${LAW.counts.bad} · 확인 ${LAW.counts.check}</small></h3>${siteForm()}${lawDiff()}${checksTable(true)}</div>
@@ -686,7 +718,8 @@
     if (!pt) { viewer.setGhost(null); return; }
     const type = S.tool || (CUR.objects.find((o) => o.id === S.sel) || {}).type;
     const t = C.TYPES[type]; if (!t) return;
-    const bad = S.tool ? C.placeCheck(CUR, type, pt.x, pt.y) : C.moveCheck(CUR, S.sel, pt.x, pt.y);
+    const zh = viewer.zoneHits ? viewer.zoneHits(S.tool ? { id: '새 객체', type, cat: t.cat, w: t.w, d: t.d, r: t.r, x: pt.x, y: pt.y } : { ...CUR.objects.find((o) => o.id === S.sel), x: pt.x, y: pt.y }) : [];
+    const bad = (S.tool ? C.placeCheck(CUR, type, pt.x, pt.y) : C.moveCheck(CUR, S.sel, pt.x, pt.y)).concat(zh);   // 규칙 배치·앵커 시설과 겹쳐도 미리보기를 빨갛게
     viewer.setGhost({ x: pt.x, y: pt.y, r: t.r || Math.max(t.w, t.d) / 2, h: Math.min(t.h || 1, 4), ok: !bad.filter((c) => c.sev === '충돌').length });
   }
   let flashT = null;
@@ -733,7 +766,7 @@
           <h2 class="f-h2">기준 검토</h2>
           ${checksTable(false)}
           <h2 class="f-h2">남은 충돌 ${CONF.length}</h2>
-          ${CONF.length ? `<ul class="f-conf">${CONF.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}"><span class="tag">${c.cause === 'field' ? '현장 변경' : '원 설계'}</span> ${esc(c.msg)}</li>`).join('')}</ul>` : '<p class="small muted">없음</p>'}
+          ${CONF.length ? `<ul class="f-conf">${CONF.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}"><span class="tag">${CAUSE[c.cause] || '원 설계'}</span> ${esc(c.msg)}</li>`).join('')}</ul>` : '<p class="small muted">없음</p>'}
           ${S.profile.age || S.profile.region || S.profile.floor || S.profile.near.length || S.profile.life.length ? `<h2 class="f-h2">거주자 옵션</h2><p class="small">${esc(profileText())}</p>` : ''}
         </section>
       </div>`;
@@ -825,7 +858,7 @@
       `## 현장 변경 ${rows.length}건`, '', '| 번호 | 내용 | 사유 | 작성 | 승인 |', '|---|---|---|---|---|', ...rows.map((r) => `| R${r.n} | ${r.id} ${r.what} | ${r.reason || '—'} | ${r.by} ${r.at} | ${r.approved ? '승인' : '검토중'} |`), '',
       ...window.AuraSiteReview.markdown(),
       '## 입주민 의견', '', ...voiceMd(), '',
-      `## 충돌 ${CONF.length}건`, '', ...(CONF.length ? CONF.map((c) => `- [${c.sev}·${c.cause === 'field' ? '현장 변경' : '원 설계'}] ${c.msg}`) : ['- 없음']), '',
+      `## 충돌 ${CONF.length}건`, '', ...(CONF.length ? CONF.map((c) => `- [${c.sev}·${CAUSE[c.cause] || '원 설계'}] ${c.msg}`) : ['- 없음']), '',
       '## 변경 절차 (공동주택관리법)', '', ...(PROC.tier === 'none' ? ['- 변경 없음'] : [`- 판정: **${PROC.label}** · ${PROC.how}`, ...PROC.reasons.map((r) => `- ${r}`), `- 근거: ${PROC.basis}`]), '',
       '## 법령 기준', '', `- 단지 설정: ${L.REGIONS[LAW.site.region].label}, ${L.ZONES[LAW.site.zone].label}, ${LAW.site.households ? `${LAW.site.households}세대` : '세대수 미입력'}, 대지 ${LAW.site_m2}㎡, 의무 조경면적 ${LAW.duty_m2}㎡ (${Math.round(LAW.ratio * 1000) / 10}%)`, '',
       '| 구분 | 항목 | 도면 값 | 기준 | 판정 | 근거 | 확인 수준 |', '|---|---|---|---|---|---|---|',
@@ -853,6 +886,7 @@
     if (d.act === 'print') { window.print(); return; }
     if (d.act === 'parcels') { S.parcelsOn = S.parcelsOn === false; if (viewer) viewer.setParcels(S.parcelsOn); renderSide(); save(); return; }   // 지적선 켜기·끄기 (앵커 parcels)
     if (d.act === 'present') { S.present = !S.present; if (viewer) viewer.setPresent(S.present); renderViews(); save(); return; }
+    if (d.analysis !== undefined) { const M = ANALYSIS_MENUS.find((q) => q.key === d.menu); if (d.analysis === '' && M && !M.items.some(([k]) => k === analysisMode())) { renderViews(); return; } setAnalysis(d.analysis); return; }   // '끄기'는 그 메뉴가 켜져 있을 때만
     if (d.view) { if (!viewer) return; d.view === 'floor' ? viewer.setView('floor', floorOf()) : viewer.setView(d.view); setTimeout(renderViews, 0); return; }
     if (d.tab) { S.tab = d.tab; renderSide(); save(); return; }
     if (d.prof) {
@@ -908,7 +942,7 @@
   });
   document.addEventListener('change', (e) => {
     const t = e.target;
-    if (t.id === 'analysis-mode') { syncReview(); renderOverlay(); return; }
+    if (t.id === 'analysis-mode') { syncReview(); renderOverlay(); renderViews(); return; }
     if (t.id === 'walk-entrance') {
       walkTarget = t.value === '' ? null : +t.value;
       renderOverlay().then(() => document.getElementById(t.id)?.focus()); return;
