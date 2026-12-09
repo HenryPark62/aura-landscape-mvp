@@ -316,7 +316,7 @@
       view3d = view3d || await import('./site3d.js');
       if (S.step !== 2 || !document.getElementById('stage')) return;
       box.innerHTML = '';
-      viewer = view3d.mount(box, { model: CUR, conflicts: CONF, selected: S.sel, onPick, onHover, kind: S.profile.kind, present: S.present, anchors: ANCHORS });
+      viewer = view3d.mount(box, { model: CUR, conflicts: CONF, selected: S.sel, onPick, onHover, kind: S.profile.kind, present: S.present, anchors: ANCHORS, parcels: S.parcelsOn !== false });
       if (S.present) viewer.setPresent(true);
     } catch (e) { box.innerHTML = '<p class="viewer-msg">이 기기에서는 3D를 열 수 없음. 인터넷 연결을 확인해 주세요.</p>'; }
   }
@@ -366,6 +366,7 @@
       <div class="f-group"><h3>${PR.region.label}</h3>${seg('region', PR.region.opts, true)}</div>
       <div class="f-group"><h3>${PR.near.label} <small>여러 개</small></h3>${seg('near', PR.near.opts)}</div>
       <div class="f-group"><h3>${PR.life.label} <small>여러 개</small></h3>${seg('life', PR.life.opts)}</div>
+      ${ANCHORS && Array.isArray(ANCHORS.parcels) && ANCHORS.parcels.length ? `<div class="f-group"><h3>지도 표시 <small>수치지도와 함께 올린 지적</small></h3><div class="f-opts"><button data-act="parcels" aria-pressed="${S.parcelsOn !== false}">지적선 (필지 ${ANCHORS.parcels.length}개)</button></div></div>` : ''}
       <div class="f-group" id="f-recs"><h3>추천 ${adv.length}건</h3>
         ${adv.length ? `<ul class="f-advice">${adv.map((a, i) => `<li class="${tagCls(a.tag)}"><span class="tag">${esc(a.tag)}</span><b>${esc(a.title)}</b><p class="small muted">${esc(a.why)}</p>
           <div class="f-adv-btns">${a.act && advDone(a.key) ? `<span class="f-done">반영됨 ${advDone(a.key)}개</span><button class="btn sm" data-advundo="${esc(a.key)}">반영 취소</button>` : a.act ? `<button class="btn sm primary" data-adv="${i}"${a.act.spots.length ? '' : ' disabled'}>도면에 반영 (${a.act.spots.length}곳)</button>` : ''}${a.view ? `<button class="btn sm" data-advview="${a.view}">${a.view}층 시점</button>` : ''}${a.act && !a.act.spots.length && !advDone(a.key) ? '<span class="small muted">빈 자리 없음</span>' : ''}</div></li>`).join('')}</ul>`
@@ -744,6 +745,7 @@
     if (d.act === 'resolveall') { const r = resolveAll(); save(); refresh(); flash(r.moved.length ? `${r.moved.length}개 옮김 · 남은 충돌 ${r.left}건${r.left ? ' (10m 안에 빈 자리 없음 · 직접 옮기거나 빼기)' : ''}` : '옮길 자리를 찾지 못함 · 직접 옮기거나 빼기'); return; }
     if (d.act === 'reopen') { MODEL = null; DOC = null; DOCS = []; FILES = []; S.text = null; S.files = null; S.name = null; S.changes = []; S.sel = null; msg = null; IDB.put('files', []).catch(() => {}); render(); return; }
     if (d.act === 'print') { window.print(); return; }
+    if (d.act === 'parcels') { S.parcelsOn = S.parcelsOn === false; if (viewer) viewer.setParcels(S.parcelsOn); renderSide(); save(); return; }   // 지적선 켜기·끄기 (앵커 parcels)
     if (d.act === 'present') { S.present = !S.present; if (viewer) viewer.setPresent(S.present); renderViews(); save(); return; }
     if (d.view) { if (!viewer) return; d.view === 'floor' ? viewer.setView('floor', floorOf()) : viewer.setView(d.view); setTimeout(renderViews, 0); return; }
     if (d.tab) { S.tab = d.tab; renderSide(); save(); return; }

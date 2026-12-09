@@ -20,6 +20,7 @@ from PIL import Image, ImageDraw, ImageFilter
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "static" / "models" / "ground"
 N = 1024   # 픽셀
+NEUTRAL = (128, 128, 128)   # 블록 색을 화면에서 입힐 때 텍스처의 블록 바탕 (중간 회색)
 
 
 def rng(seed):
@@ -70,7 +71,7 @@ def save(key, color, height, tile, strength=4.0, rough=0.9, **meta):
 
 
 # ------------------------------------------------------------ 블록 포장
-def pavers(seed, layout, unit, palette, weights, tile, joint=0.006, bevel=0.004, sand=(150, 140, 122)):
+def pavers(seed, layout, unit, palette, weights, tile, joint=0.006, bevel=0.004, sand=(150, 140, 122), vary=True):
     """layout 'herringbone'(헤링본) 또는 'running'(일자 엇갈림). unit = 블록 짧은 변(m), 긴 변은 두 배"""
     r = rng(seed); px = N / tile; u = unit * px; jw = max(1.5, joint * px); bv = max(1.5, bevel * px)
     color = np.zeros((N, N, 3)); height = np.zeros((N, N)); idmap = -np.ones((N, N), int)
@@ -91,7 +92,7 @@ def pavers(seed, layout, unit, palette, weights, tile, joint=0.006, bevel=0.004,
                 rects.append((bx, by + u, u, 2 * u))
     cols_ = np.array(palette, float); w = np.array(weights, float) / sum(weights)
     for n_, (x, y, w_, h_) in enumerate(rects):
-        c = cols_[r.choice(len(cols_), p=w)] * r.uniform(0.9, 1.08)
+        c = cols_[r.choice(len(cols_), p=w)] * (r.uniform(0.9, 1.08) if vary else 1.0)   # vary=False: 블록 색은 화면(셰이더)에서 블록마다 뽑음
         # 한 타일 안에서 감싸기
         x0, y0 = x % N, y % N
         for dx in (0, -N):
@@ -202,6 +203,30 @@ def play_surface(seed, tile=6.0):
     return np.asarray(img, float) * (0.9 + 0.15 * grain), height
 
 
+def stamp_kids(seed, tile=6.0, cell=0.42):
+    """진입 광장 컬러 스탬프 콘크리트: 노란 베이지 바탕에 깨진 돌 모양 줄눈(보로노이) + 파랑·빨강 큰 원 (로드뷰 08 참고)"""
+    r = rng(seed); n_pts = int((tile / cell) ** 2)
+    pts = r.random((n_pts, 2)) * N
+    yy, xx = np.mgrid[0:N, 0:N].astype(np.float32)
+    d1 = np.full((N, N), 1e9, np.float32); d2 = np.full((N, N), 1e9, np.float32)
+    for px, py in pts:   # 감싸는 거리 (이음매 없음)
+        dx = np.abs(xx - px); dx = np.minimum(dx, N - dx); dy = np.abs(yy - py); dy = np.minimum(dy, N - dy)
+        d = np.sqrt(dx * dx + dy * dy); m = d < d1
+        d2 = np.where(m, d1, np.minimum(d2, d)); d1 = np.where(m, d, d1)
+    edge = np.clip((d2 - d1) / 3.0, 0, 1)                       # 줄눈 근처 0, 돌 가운데 1
+    img = Image.new("RGB", (N, N), (226, 198, 120)); dr = ImageDraw.Draw(img); px_m = N / tile
+    for col, k, rad in (((92, 140, 204), 3, (0.55, 0.95)), ((208, 92, 88), 4, (0.45, 0.8))):
+        for _ in range(k):
+            x, y, rr = r.random() * N, r.random() * N, r.uniform(*rad) * px_m
+            for ox in (-N, 0, N):
+                for oy in (-N, 0, N): dr.ellipse([x + ox - rr, y + oy - rr, x + ox + rr, y + oy + rr], fill=col)
+    base = np.asarray(img, float)
+    tone = 0.92 + 0.12 * noise(rng(seed + 3), scale=8, octaves=3)[..., None] + 0.05 * (noise(rng(seed + 4), scale=64, octaves=2)[..., None] - 0.5)
+    color = base * tone * (0.78 + 0.22 * edge[..., None])        # 줄눈은 어둡게
+    height = edge * 0.6 + noise(rng(seed + 6), scale=4, octaves=2) * 0.15
+    return color, height
+
+
 def main(only=None) -> None:
     meta = {}
     p = OUT / "ground.json"
@@ -210,8 +235,10 @@ def main(only=None) -> None:
     want = (lambda k: True) if not only else (lambda k: k in only)
     # 베이지·연분홍 블록: 로드뷰로 확인한 단지 보도의 기본 (사각·직사각 섞어 일자 깔기, 회색 블록 띠는 화면에서)
     if want("block_beige"):
-        c, h = pavers(3, "running", 0.1, [(206, 184, 160), (218, 196, 172), (196, 160, 136), (184, 150, 128), (226, 210, 188), (150, 140, 132)], [4, 3, 2, 2, 2, 0.6], tile=1.6, sand=(170, 160, 146))
-        meta["block_beige"] = save("block_beige", c, h, 1.6, strength=4, rough=0.88, label="콘크리트 블록 (베이지·연분홍 혼합, 일자)")
+        # 텍스처는 중간 회색 블록(줄눈·결만), 블록 색은 화면에서 블록 자리(도면 좌표)의 해시로 팔레트에서 뽑음 → 1.6m마다 같은 무늬가 되풀이되지 않음
+        c, h = pavers(3, "running", 0.1, [NEUTRAL], [1], tile=1.6, sand=(84, 80, 74), vary=False)
+        meta["block_beige"] = save("block_beige", c, h, 1.6, strength=4, rough=0.88, label="콘크리트 블록 (베이지·연분홍 혼합, 일자)",
+                                   blocks={"unit": 0.1, "base": NEUTRAL[0], "palette": [[206, 184, 160, 4], [218, 196, 172, 3], [196, 160, 136, 2], [184, 150, 128, 2], [226, 210, 188, 2], [150, 140, 132, 0.6]]})
     if want("grassblock"):
         c, h = grass_block(41)
         meta["grassblock"] = save("grassblock", c, h, 1.2, strength=4, rough=0.9, label="잔디블록 (주차면·분리수거장 앞)")
@@ -222,11 +249,15 @@ def main(only=None) -> None:
         c, h = leaves(43, [(88, 150, 60), (100, 164, 70), (76, 136, 54)], tile=0.8, leaf=(0.03, 0.004), density=3.2, soil=(60, 100, 44), strap=True)
         meta["turf"] = save("turf", c, h, 0.8, strength=2, rough=0.8, label="인조잔디 (운동시설)")
     if want("block_dots"):   # 동 사이 보행로: 짙은 회색 블록 바탕 + 흰·베이지·주황 블록 흩뿌림 (로드뷰 참고)
-        c, h = pavers(4, "running", 0.1, [(96, 98, 100), (84, 86, 88), (108, 108, 108), (228, 226, 220), (214, 190, 160), (206, 140, 96)], [5, 4, 3, 0.5, 0.45, 0.35], tile=1.6, sand=(70, 70, 70))
-        meta["block_dots"] = save("block_dots", c, h, 1.6, strength=4, rough=0.85, label="콘크리트 블록 (짙은 회색 + 흰·베이지·주황 흩뿌림)")
+        c, h = pavers(4, "running", 0.1, [NEUTRAL], [1], tile=1.6, sand=(92, 92, 92), vary=False)
+        meta["block_dots"] = save("block_dots", c, h, 1.6, strength=4, rough=0.85, label="콘크리트 블록 (짙은 회색 + 흰·베이지·주황 흩뿌림)",
+                                  blocks={"unit": 0.1, "base": NEUTRAL[0], "palette": [[96, 98, 100, 5], [84, 86, 88, 4], [108, 108, 108, 3], [228, 226, 220, 0.5], [214, 190, 160, 0.45], [206, 140, 96, 0.35]]})
     if want("play_teal"):
         c, h = play_surface(51)
         meta["play_teal"] = save("play_teal", c, h, 6.0, strength=1.0, rough=0.95, label="놀이터 탄성포장 (청록 + 원형 무늬)")
+    if want("stamp_kids"):   # 진입 광장·어린이 승하차 구역 컬러 스탬프 포장
+        c, h = stamp_kids(61)
+        meta["stamp_kids"] = save("stamp_kids", c, h, 6.0, strength=3, rough=0.85, label="컬러 스탬프 콘크리트 (노란 베이지 + 파랑·빨강 원, 진입 광장)")
     if only:
         p.write_text(json.dumps(meta, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         print("갱신:", ", ".join(k for k in meta if k in only)); return

@@ -95,6 +95,22 @@ t('소방차 전용구역: 동마다 한 곳, 포장면 위, 건물에서 떨어
   assert.ok(z.checks.find((c) => c.id === 'fire-zone').ok);
   // 차로(출입구→주차 통로 중심선 3m 안)를 막지 않음
   for (const r of z.routes) for (const [x, y] of r) assert.ok(Math.hypot(x - fz[0].x, y - fz[0].y) > 3 + 0.1, '전용구역이 차로 위');
+  // 차도 옆이 먼저: 구역이 차도에 붙음
+  assert.equal(fz[0].on, 'road');
+  const nearRoad = (zz, f) => { let m = Infinity; for (let j = 0; j < zz.grid.ny; j++) for (let i = 0; i < zz.grid.nx; i++) if (zz.cls[j * zz.grid.nx + i] === Z.K.ROAD) m = Math.min(m, Math.hypot(zz.grid.x0 + (i + 0.5) * zz.grid.cell - f.x, zz.grid.y0 + (j + 0.5) * zz.grid.cell - f.y)); return m; };
+  assert.ok(nearRoad(z, fz[0]) <= Z.LAW.fireZone.v[0] / 2 + 1.5, '전용구역이 차도에서 떨어짐');
+  // 차도 옆 자리가 없으면 비상차로(넓은 포장)의 가장자리에
+  const ped = Z.build(site({ areas: [...site().areas, { cls: 'planting', pts: rect(20, 14, 96, 24) }] }));
+  const pz = ped.props.filter((p) => p.type === 'firezone');
+  assert.equal(pz.length, 1); assert.equal(pz[0].on, 'path');
+  // 동 사이 틈(양쪽이 건물인 보행축)에는 놓지 않음: 두 동 사이 10m 포장 통로가 남쪽 보행 포장 띠로 이어지고, 차도(주차 통로)는 동쪽 끝에만
+  const gap = Z.build(site({ stalls: Array.from({ length: 6 }, (_, i) => stall(82 + i * 2.3, 4)), areas: [
+    { cls: 'building', pts: rect(20, 25, 45, 37) }, { cls: 'building', pts: rect(55, 25, 80, 37) },
+    { cls: 'planting', pts: rect(0, 50, 100, 60) }, { cls: 'planting', pts: rect(0, 0, 82, 4) }, { cls: 'planting', pts: rect(96, 4, 100, 50) },
+    { cls: 'planting', pts: rect(0, 14, 45, 24) }, { cls: 'planting', pts: rect(55, 14, 82, 24) }, { cls: 'planting', pts: rect(0, 24, 20, 50) }, { cls: 'planting', pts: rect(80, 24, 96, 50) },
+    { cls: 'planting', pts: rect(20, 37, 45, 50) }, { cls: 'planting', pts: rect(55, 37, 80, 50) }] }));
+  const inGapBand = (f) => { const t = (f.rot - 90) * Math.PI / 180; for (let u = -f.d / 2; u <= f.d / 2; u += 1) for (let v = -f.w / 2; v <= f.w / 2; v += 1) { const x = f.x + u * Math.cos(t) - v * Math.sin(t), y = f.y + u * Math.sin(t) + v * Math.cos(t); if (x > 45 && x < 55 && y > 25 && y < 37) return true; } return false; };
+  for (const f of gap.props.filter((p) => p.type === 'firezone')) assert.ok(!inGapBand(f), `동 사이 통로에 놓임 (${f.x}, ${f.y})`);
   // 도면에 전용구역이 이미 있으면 더하지 않음
   assert.equal(Z.build(site({ objects: [{ type: 'firezone', x: 20, y: 30 }] })).props.filter((p) => p.type === 'firezone').length, 0);
 });
@@ -137,4 +153,31 @@ t('식재 섬: 닫힌 지피 외곽선은 차도가 피함', () => {
   assert.equal(at(zb, 11, 30), Z.K.BED);
   assert.equal(at(Z.build(site({ lines: [{ layer: '_지피_Out', closed: false, pts: [[8, 26], [14, 26], [14, 34]] }] })), 11, 30), Z.K.HARD);   // 열린 선은 아님
 });
+// ---- 규칙 7·8과 방음벽 틈 (앵커로 받는 선·통로)
+{
+  const A = { passages: [{ pts: rect(48, 24, 54, 38), road: true }], objects: [{ type: 'pedgate', x: 50, y: -1 }],
+    barriers: [[[0, -2], [100, -2]]], streets: [{ pts: [[0, 0], [100, 0]], gap: 8, off: 3 }], fences: [{ pts: [[100, 0], [100, 60]] }] };
+  const za = Z.build(site(), { anchors: A }), of = (ty) => za.props.filter((q) => q.type === ty);
+  t('필로티 차도가 동을 빠져나오는 양쪽 앞에 횡단보도', () => {
+    const cw = of('crosswalk').filter((q) => q.rule === 'piloti');
+    assert.equal(cw.length, 2); assert.ok(cw.every((q) => Math.abs(q.x - 51) < 0.01 && q.rot === 0 && Math.abs(q.len - 6) < 0.01));
+    assert.deepEqual(cw.map((q) => q.y).sort((p, q) => p - q), [22.5, 39.5]);
+  });
+  t('방음벽은 보행 문주 앞을 비우고 나머지를 10m 안팎 모듈로 채움', () => {
+    const bs = of('barrier'); assert.ok(bs.length >= 8);
+    for (const q of bs) { const half = 5 * q.scale; assert.ok(q.x + half <= 47.3 + 1e-6 || q.x - half >= 52.7 - 1e-6, `문주 앞을 막음: ${q.x}`); assert.ok(q.scale > 0.6 && q.scale < 1.4); }
+    const cover = bs.reduce((s, q) => s + 10 * q.scale, 0); assert.ok(Math.abs(cover - (100 - 5.4)) < 0.01);
+  });
+  t('가로수는 경계 바깥에 정한 간격으로, 문주 앞 5m는 비움', () => {
+    const ts = of('streettree'); assert.ok(ts.length >= 10 && ts.length <= 13);
+    assert.ok(ts.every((q) => Math.abs(q.y + 3) < 1e-6 && Math.hypot(q.x - 50, q.y + 1) >= 5));
+  });
+  t('울타리는 2.5m 안팎 토막으로 경계 바깥에', () => {
+    const fs2 = of('fence'); assert.equal(fs2.length, 24);
+    assert.ok(fs2.every((q) => Math.abs(q.x - 100.3) < 1e-6 && Math.abs(Math.hypot(q.x1 - q.x, q.y1 - q.y) - 2.5) < 1e-6));
+  });
+  t('앵커 선이 없으면 가로수·울타리·방음벽을 만들지 않음', () => {
+    const z0 = Z.build(site()); assert.equal(z0.props.filter((q) => ['streettree', 'fence', 'barrier'].includes(q.type)).length, 0);
+  });
+}
 console.log('zones ok', n);
