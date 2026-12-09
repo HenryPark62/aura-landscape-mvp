@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { solarFields, sunlight } from '../static/solar.js';
 import { analyzeSite } from '../static/review-worker.js';
+import { buildLayout } from '../static/site-layout.js';
+import { K as ZK } from '../static/zones.js';
 const cad = createRequire(import.meta.url)('../static/cad.js');
 const rect = (x, y, X, Y) => [[x, y], [X, y], [X, Y], [x, Y]];
 const base = { boundary: rect(0, 0, 48, 48), ext: [0, 0, 48, 48], objects: [], areas: [], texts: [] };
@@ -112,6 +114,26 @@ assert.deepEqual([oldReview.walk.metrics.doors, oldReview.walk.metrics.stepped, 
 const annexFloors = (re) => oldReview.solar.receivers.buildings.filter(b => re.test(b.name)).map(b => b.floors);
 assert.deepEqual([annexFloors(/^상가$/), annexFloors(/^관리동·경로당$/)], [[2], [2]]);
 assert.ok(annexFloors(/경비실$/).length >= 1 && annexFloors(/경비실$/).every(f => f === 1));
+
+// 고치기 탭 현장 도로: 차로는 도로망 간선(단지 밖 도로와 교차로), 보행로는 녹지를 포장으로. 덮인 주차면은 구획에서 빠짐
+{
+  const R = (x, y, X, Y) => [[x, y], [X, y], [X, Y], [x, Y]];
+  const site = { ext: [0, 0, 100, 60], boundary: R(0, 0, 100, 60), texts: [], objects: [], lines: [],
+    areas: [{ cls: 'building', pts: R(30, 25, 70, 37) }, { cls: 'planting', pts: R(0, 44, 100, 60) }],
+    stalls: Array.from({ length: 6 }, (_, i) => ({ pts: R(10 + i * 2.5, 8, 12.3 + i * 2.5, 13), w: 2.3, d: 5 })) };
+  const anchors = { mapRoads: [{ pts: [[-20, -6], [120, -6]], width: 8, lanes: 2, edge: [4, 4], walk: [3, 3] }] };
+  const ch = [{ op: 'road', kind: 'car', pts: [[15, 30], [15, -6]], n: 1 }, { op: 'road', kind: 'walk', pts: [[50, 40], [50, 56]], n: 2 }];
+  const cur = cad.applyChanges(site, ch), { roadNet, zones } = buildLayout(cur, anchors);
+  assert.ok(roadNet.roads.some((r) => r.edges.some((e) => String(e).startsWith('D01'))), '현장 차로가 도로망에');
+  assert.ok(roadNet.junctions.some((j) => j.deg >= 3), '단지 밖 도로와 교차로');
+  const cell = (x, y) => zones.cls[Math.floor((y - zones.grid.y0) / zones.grid.cell) * zones.grid.nx + Math.floor((x - zones.grid.x0) / zones.grid.cell)];
+  assert.equal(cell(15, 20), ZK.ROAD);
+  assert.equal(cell(50, 50), ZK.HARD, '보행로가 녹지를 포장으로');
+  assert.equal(cell(60, 50), ZK.PLANTING);
+  assert.equal(zones.stalls.length, cur.stalls.length); assert.ok(cur.stalls.length < site.stalls.length, '차로가 덮은 주차면');
+  const plain = buildLayout(cad.applyChanges(site, []), anchors);
+  assert.equal(plain.zones.cls[Math.floor((50 - plain.zones.grid.y0) / plain.zones.grid.cell) * plain.zones.grid.nx + Math.floor((50 - plain.zones.grid.x0) / plain.zones.grid.cell)], ZK.PLANTING);
+}
 
 console.log(JSON.stringify({ site: '예시 도면 3장', buildings: sample.solar.buildings, trees: sample.solar.trees,
   cells: sample.solar.count, roofs: sample.solar.roofs, amenities: sample.solar.amenities.length, summerShade: 1 - sample.solar.periods.summer.mean / 6, walking: sample.walk.note }));

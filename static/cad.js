@@ -151,6 +151,47 @@
   }
   const UI_CATS = [{ key: 'building', label: '건물' }, { key: 'tree', label: '나무' }, { key: 'structure', label: '구조물' }, { key: 'art', label: '단지 조형물' }, { key: 'obstacle', label: '현장 장애물' }];
   const PREFIX = { tree: 'T', shrub: 'U', facility: 'F', obstacle: 'O' };
+  // 현장 도로 (고치기 탭 '도로'): 중심선 꺾은선 pts + 종류. 차로는 3D·구획에서 도로망(roads.js) 간선, 보행로는 포장면
+  //   변경 기록 { op: 'road', id: 'D01', kind, pts: [[x, y]...], w } · 빼기는 { op: 'delete', id: 'D01' }
+  const ROAD_KINDS = {
+    car: { label: '단지 차로', w: 6, spec: { cls: 'complex', fwd: 1, bwd: 1, laneW: 3, sidewalk: [0, 0], markings: true } },
+    fire: { label: '소방차 통로', w: 4, spec: { cls: 'complex', fwd: 1, bwd: 0, laneW: 4, sidewalk: [0, 0] } },
+    walk: { label: '보행로', w: 3 },
+  };
+  const nrm = (a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1; return [dy / L, -dx / L]; };   // 진행 방향 오른쪽 법선
+  const roadLen = (pts) => { let L = 0; for (let k = 1; k < pts.length; k++) L += Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); return L; };
+  function roadDist(pts, x, y) {   // 점 → 중심선 최단 거리
+    let best = Infinity;
+    for (let k = 1; k < pts.length; k++) {
+      const [ax, ay] = pts[k - 1], [bx, by] = pts[k], vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy;
+      const t = L2 ? Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / L2)) : 0;
+      best = Math.min(best, Math.hypot(x - ax - vx * t, y - ay - vy * t));
+    }
+    return best;
+  }
+  // 도로 띠 위 0.5m 격자 표본 (면적·겹침 계산용)
+  function roadSamples(r, step = 0.5) {
+    const xs = r.pts.map((q) => q[0]), ys = r.pts.map((q) => q[1]), h = r.w / 2, out = [];
+    for (let x = Math.min(...xs) - h + step / 2; x < Math.max(...xs) + h; x += step)
+      for (let y = Math.min(...ys) - h + step / 2; y < Math.max(...ys) + h; y += step) if (roadDist(r.pts, x, y) <= h) out.push([x, y]);
+    return out;
+  }
+  const roadCovers = (r, st) => { const q = st.pts; if (!q || q.length < 3) return false; const cx = q.reduce((s, p) => s + p[0], 0) / q.length, cy = q.reduce((s, p) => s + p[1], 0) / q.length; return roadDist(r.pts, cx, cy) <= r.w / 2 + 0.5; };
+  // 도로가 덮은 식재지 면적 (㎡): 법령 조경면적·도면 식재 면적에서 뺌
+  const lossCache = new WeakMap();
+  function roadPlantingLoss(m) {
+    const live = (m.roads || []).filter((r) => !r.deleted); if (!live.length) return { total: 0, natural: 0 };
+    if (lossCache.has(m.roads)) return lossCache.get(m.roads);
+    const planting = m.areas.filter((a) => a.cls === 'planting' && a.pts && a.pts.length >= 3), seen = new Set();
+    let total = 0, natural = 0;
+    for (const r of live) for (const p of roadSamples(r)) {
+      const k = `${Math.round(p[0] * 2)},${Math.round(p[1] * 2)}`; if (seen.has(k)) continue; seen.add(k);
+      const a = planting.find((q) => inPoly(p, q.pts)); if (!a) continue;
+      total += 0.25; if (/자연/.test(a.layer || '')) natural += 0.25;
+    }
+    const out = { total: Math.round(total * 10) / 10, natural: Math.round(natural * 10) / 10 };
+    lossCache.set(m.roads, out); return out;
+  }
 
   const BLOCK_RULES = [
     ['pedgate', /보행.*문주|쪽문|PED.*GATE/i],
@@ -842,6 +883,7 @@
       ids.set(c.id, id); occupied.add(id);
     }
     return changes.map(c => {
+      if (c.op === 'road' || /^D\d+$/.test(c.id || '')) return c;   // 현장 도로는 도면 객체와 무관 (좌표 그대로)
       const old = oldObjects.get(c.id);
       const id = ids.get(c.id) || (old && candidates.get(key(before, old)));
       if (!id) throw new Error(`변경 기록 ${c.id}의 원본 객체를 새 도면에서 확인할 수 없습니다. 이 도면은 원본과 별도로 열어 비교해 주세요.`);
@@ -851,7 +893,7 @@
 
   // 같은 도면의 수정 전후 비교. 승인 상태와 편집 사유만 바뀌면 배치 버전은 그대로다.
   const planVersion = (s) => s.drawingRevision && JSON.stringify([s.drawingRevision,
-    (s.changes || []).map(c => [c.op, c.id, c.type, c.x, c.y, c.label])]);
+    (s.changes || []).map(c => [c.op, c.id, c.type, c.x, c.y, c.label, ...(c.pts ? [c.kind, c.pts] : [])])]);
 
   // change: { n, op: 'move'|'add'|'delete', id, x, y, type, reason, by, at, approved }
   function applyChanges(model, changes) {
@@ -859,7 +901,20 @@
     const byId = new Map(objs.map((o) => [o.id, o]));
     const seq = {};
     objs.forEach((o) => { const n = +o.id.slice(1); seq[o.cat] = Math.max(seq[o.cat] || 0, n); });
+    const roads = (model.roads || []).map((r) => ({ ...r, deleted: false, rev: [] })), roadById = new Map(roads.map((r) => [r.id, r]));
+    let rseq = roads.reduce((n, r) => Math.max(n, +r.id.slice(1) || 0), 0);
     for (const c of changes) {
+      if (c.op === 'road') {
+        const k = ROAD_KINDS[c.kind]; if (!k || !c.pts || c.pts.length < 2) continue;
+        rseq += 1; if (c.id) rseq = Math.max(rseq, +c.id.slice(1) || 0);
+        let id = c.id || `D${String(rseq).padStart(2, '0')}`;
+        while (!c.id && roadById.has(id)) { rseq += 1; id = `D${String(rseq).padStart(2, '0')}`; }
+        c.id = id;
+        const r = { id, kind: c.kind, label: k.label, w: c.w || k.w, pts: c.pts.map(([x, y]) => [x, y]), origin: 'field', deleted: false, rev: [c.n] };
+        roads.push(r); roadById.set(id, r);
+        continue;
+      }
+      if (roadById.has(c.id)) { const r = roadById.get(c.id); if (c.op === 'delete') r.deleted = true; r.rev.push(c.n); continue; }
       if (c.op === 'add') {
         const t = TYPES[c.type]; if (!t) continue;
         seq[t.cat] = (seq[t.cat] || 0) + 1;
@@ -877,7 +932,11 @@
         o.rev.push(c.n);
       }
     }
-    return { ...model, objects: objs };
+    if (!roads.length) return { ...model, objects: objs };
+    // 현장 도로가 덮은 주차면은 빼고 따로 둠 (주차 대수·3D 주차선·구획에서 함께 빠짐)
+    const live = roads.filter((r) => !r.deleted), covered = [];
+    const stalls = (model.stalls || []).filter((st) => { const r = live.find((q) => roadCovers(q, st)); if (r) covered.push({ ...st, road: r.id }); return !r; });
+    return { ...model, objects: objs, roads, stalls, stallsCovered: covered };
   }
 
   // ------------------------------------------------------------ 충돌 탐지
@@ -968,6 +1027,20 @@
     pairs(facs, (a, b) => {
       if (near(a, b, 0) && rectsOverlap(a, b)) push('충돌', '시설 겹침', field(b) && !field(a) ? b : a, field(b) && !field(a) ? a : b, `${a.id} ${a.label}·${b.id} ${b.label}: 겹침`);
     });
+    // 현장 도로: 사용자가 그린 길이라 허용하되, 그 위 나무·시설·건물과 덮인 주차면을 알림 (원인은 현장 변경)
+    for (const r of (m.roads || []).filter((q) => !q.deleted)) {
+      const h = r.w / 2, mid = r.pts[Math.floor(r.pts.length / 2)], rx = { id: r.id, label: r.label, x: mid[0], y: mid[1], origin: 'field' };
+      for (const o of live) {
+        if (!hasF(o)) continue;
+        const reach = o.cat === 'tree' || o.cat === 'shrub' ? 0.4 : o.cat === 'obstacle' ? -0.2 : Math.min(o.w || 0, o.d || 0) / 2 || (o.r || 0.5);
+        if (roadDist(r.pts, o.x, o.y) < h + reach) push(o.cat === 'obstacle' ? '주의' : '충돌', '도로 위 객체', o, rx, `${o.id} ${o.label}: ${r.id} ${r.label} 위`);
+      }
+      if (F) continue;
+      const hitB = bld.find((b) => roadSamples(r, 1).some((p) => inPoly(p, b.pts)));
+      if (hitB) out.push({ sev: '충돌', kind: '건물을 지나는 도로', a: r.id, b: null, msg: `${r.id} ${r.label}: 건물 외곽선을 지남`, x: mid[0], y: mid[1], cause: 'field', road: true });
+      const cov = (m.stallsCovered || []).filter((st) => st.road === r.id).length;
+      if (cov) out.push({ sev: '주의', kind: '도로가 덮은 주차면', a: r.id, b: null, msg: `${r.id} ${r.label}: 주차면 ${cov}칸을 덮어 주차 대수에서 뺌`, x: mid[0], y: mid[1], cause: 'field', road: true });
+    }
     return out;
   }
 
@@ -1084,7 +1157,7 @@
   function checks(m, guide = GUIDE) {
     const live = m.objects.filter((o) => !o.deleted);
     const site = area(m.boundary);
-    const plantA = plantingAreas(m.areas).total;
+    const plantA = Math.max(0, plantingAreas(m.areas).total - roadPlantingLoss(m).total);   // 현장 도로가 덮은 식재지는 뺌
     const shrubA = m.areas.filter((a) => a.cls === 'shrubmass').reduce((s, a) => s + a.area, 0);
     const trees = live.filter((o) => o.cat === 'tree'), ever = trees.filter((o) => o.evergreen).length;
     const credit = trees.reduce((s, o) => s + creditOf(o), 0), big = trees.filter((o) => creditOf(o) > 1).length;
@@ -1187,6 +1260,7 @@
     });
     const date = opts.date || new Date().toISOString().slice(0, 10);
     const ext = model.ext, tx = U(ext[2] + 3), th = U(0.6);
+    const roadsOut = (cur.roads || []).filter((r) => r.origin === 'field' && !r.deleted), roadLayer = (r) => `현장-도로-${r.kind}`;
     let i = 0;
     const P = doc.P;
     // 헤더 핸들 시드 갱신은 마지막에
@@ -1200,6 +1274,7 @@
       if (mode === 'revised') emit(W.layer(REV, 1));
       if (mode === 'asbuilt') emit(W.layer(ABL, 5));
       const knownLayers = new Set(doc.layers.map(l => l.name.toLowerCase()));
+      for (const r of roadsOut) { const nm = roadLayer(r); if (!knownLayers.has(nm.toLowerCase())) { emit(W.layer(nm, 8)); knownLayers.add(nm.toLowerCase()); } }
       for (const { o, layer, block } of added) {
         for (const name of (!block && o.cat === 'facility' ? [layer, `${layer}-Name`] : [layer])) {
           if (knownLayers.has(name.toLowerCase())) continue;
@@ -1238,6 +1313,20 @@
       }
       else emit(W.circle(layer, [U(o.x), U(o.y)], U(o.r || Math.max(o.w, o.d) / 2), o.cat === 'obstacle' ? 6 : null));
       if (o.cat === 'obstacle') emit(W.text(layer, [U(o.x + (o.r || 0.5) + 0.2), U(o.y)], U(0.35), `${o.id} ${o.label} (현장 확인 ${date})`));
+    }
+    // 3-1) 현장 도로: 중심선 + 양쪽 가장자리 선 (꺾인 점은 두 변의 오프셋 선을 만나는 점으로) + 이름
+    for (const r of roadsOut) {
+      const nm = roadLayer(r), P2 = r.pts, h = r.w / 2;
+      const off = (sg) => P2.map((p, k) => {
+        const n0 = k > 0 ? nrm(P2[k - 1], p) : null, n1 = k < P2.length - 1 ? nrm(p, P2[k + 1]) : null;
+        let nx = (n0 ? n0[0] : 0) + (n1 ? n1[0] : 0), ny = (n0 ? n0[1] : 0) + (n1 ? n1[1] : 0); const L = Math.hypot(nx, ny) || 1; nx /= L; ny /= L;
+        const cosv = n0 && n1 ? Math.max(0.35, nx * n0[0] + ny * n0[1]) : 1;   // 꺾인 점: 오프셋 선이 만나게 (아주 뾰족하면 제한)
+        return [p[0] + sg * nx * h / cosv, p[1] + sg * ny * h / cosv];
+      });
+      for (const line of [P2, off(1), off(-1)]) for (let k = 1; k < line.length; k++) emit(W.line(nm, [U(line[k - 1][0]), U(line[k - 1][1])], [U(line[k][0]), U(line[k][1])]));
+      const mid = P2[Math.floor((P2.length - 1) / 2)];
+      emit(W.text(nm, [U(mid[0] + h + 0.3), U(mid[1])], U(0.5), `${r.id} ${r.label} 폭 ${r.w}m`));
+      if (mode === 'revised') emit(W.text(REV, [U(mid[0] - h - 1.5), U(mid[1])], U(0.45), r.rev.map((n) => `R${n}`).join(','), 1));
     }
     // 4) 수정 도면: 변경 표시와 변경 내역 / 준공도면: 표제와 수량표
     if (mode === 'revised') {
@@ -1289,6 +1378,7 @@
     const argmax = (a) => a.indexOf(Math.max(...a));
     const target = (cat) => { const c = cnt((o) => o.cat === cat); return Math.max(...c) > 0 ? argmax(c) : argmax(cnt(() => true)); };
     cur.objects.forEach((o) => { if (o.origin === 'field') src.set(o.id, target(o.cat === 'shrub' ? 'tree' : o.cat)); });
+    (cur.roads || []).forEach((r) => src.set(r.id, target('facility')));   // 현장 도로는 시설 도면에
     const summary = opts.mode === 'asbuilt' ? asbuiltRows(cur, changes.length) : null;
     const out = [];
     docs.forEach((d, i) => {
@@ -1301,7 +1391,7 @@
         const fx = (x) => (x - xf.dx) / xf.s, fy = (y) => (y - xf.dy) / xf.s;
         sub.objects = sub.objects.map((o) => ({ ...o, x: fx(o.x), y: fy(o.y), x0: fx(o.x0), y0: fy(o.y0), r: o.r && o.r / xf.s, w: o.w / xf.s, d: o.d / xf.s }));
         sub.ext = [fx(model.ext[0]), fy(model.ext[1]), fx(model.ext[2]), fy(model.ext[3])];
-        ch = mine.map((c) => ({ ...c, x: c.x == null ? c.x : fx(c.x), y: c.y == null ? c.y : fy(c.y) }));
+        ch = mine.map((c) => ({ ...c, x: c.x == null ? c.x : fx(c.x), y: c.y == null ? c.y : fy(c.y), ...(c.pts ? { pts: c.pts.map(([x, y]) => [fx(x), fy(y)]), w: (c.w || ROAD_KINDS[c.kind]?.w || 0) / xf.s } : {}) }));
       }
       out.push({ name: d.name, text: exportDxf(d.doc, sub, ch, { ...opts, summary }), enc: d.doc.enc, n: mine.length });
     });
@@ -1316,7 +1406,9 @@
       const o = byId.get(c.id) || {};
       const base = o0.get(c.id);
       let what;
-      if (c.op === 'add') what = `${o.label} 추가 (${r2(c.x)}, ${r2(c.y)})`;
+      const rd = c.op === 'road' || (cur.roads || []).some((q) => q.id === c.id) ? (cur.roads || []).find((q) => q.id === c.id) || {} : null;
+      if (rd) what = c.op === 'road' ? `${rd.label} 추가 (길이 ${r2(roadLen(rd.pts || []))}m · 폭 ${rd.w}m)` : `${rd.label} 삭제`;
+      else if (c.op === 'add') what = `${o.label} 추가 (${r2(c.x)}, ${r2(c.y)})`;
       else if (c.op === 'delete') what = `${o.label} 삭제`;
       else {
         const from = base ? [base.x0, base.y0] : [c.fx, c.fy];
@@ -1551,5 +1643,5 @@
     }));
   }
 
-  return { reviewSurfaces, GUIDE, TYPES, KINDS, detectKind, UI_CATS, PROFILE, advise, placeCheck, moveCheck, findSpots, nearestClear, LAYER_CLASSES, classifyLayer, blockType, decode, encode, readDoc, buildModel, buildSet, load, loadSet, applyChanges, rebaseChanges, planVersion, conflicts, checks, plantingAreas, exportDxf, exportSet, changeRows, creditOf, parseSpec, specText, lineWalkWidths, geom: { area, inPoly, stripWidth, corners, distTo, isRound } };
+  return { ROAD_KINDS, roadLen, roadDist, roadPlantingLoss, reviewSurfaces, GUIDE, TYPES, KINDS, detectKind, UI_CATS, PROFILE, advise, placeCheck, moveCheck, findSpots, nearestClear, LAYER_CLASSES, classifyLayer, blockType, decode, encode, readDoc, buildModel, buildSet, load, loadSet, applyChanges, rebaseChanges, planVersion, conflicts, checks, plantingAreas, exportDxf, exportSet, changeRows, creditOf, parseSpec, specText, lineWalkWidths, geom: { area, inPoly, stripWidth, corners, distTo, isRound } };
 });

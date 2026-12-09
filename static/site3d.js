@@ -1554,6 +1554,27 @@ export function mount(el, opts0) {
   // ---------- 미리보기 (놓을 자리)
   const ghostMat = new THREE.MeshBasicMaterial({ color: C.select, transparent: true, opacity: 0.35, depthWrite: false });
   const ghost = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 24), ghostMat); geoms.push(ghost.geometry); ghost.visible = false; scene.add(ghost);
+  // 고치기 탭 '도로' 그리는 중: 중심선 띠(종류 색, 반투명) + 찍은 점. pts 도면 좌표, w 폭 m. null이면 지움
+  let draft = null;
+  const DRAFT_C = { car: 0x2f6fd6, fire: 0xd8453a, walk: 0x2f9a5a };
+  function setDraft(pts, w, kindR) {
+    if (draft) { scene.remove(draft); draft.traverse((q) => { q.geometry?.dispose(); q.material?.dispose(); }); draft = null; }
+    invalidate();
+    if (!pts || !pts.length) return;
+    draft = new THREE.Group(); draft.renderOrder = 5;
+    const col = DRAFT_C[kindR] || 0x2f6fd6, mat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.45, depthWrite: false, side: THREE.DoubleSide });
+    const h = (w || 4) / 2, pos = [], idx = [];
+    for (let k = 1; k < pts.length; k++) {
+      const [ax, az] = P(...pts[k - 1]), [bx, bz] = P(...pts[k]), L = Math.hypot(bx - ax, bz - az); if (L < 0.01) continue;
+      const nx = -(bz - az) / L * h, nz = (bx - ax) / L * h, o = pos.length / 3;
+      for (const [x, z] of [[ax + nx, az + nz], [bx + nx, bz + nz], [bx - nx, bz - nz], [ax - nx, az - nz]]) pos.push(x, TY(x, z) + 0.25, z);
+      idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
+    }
+    if (pos.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); draft.add(new THREE.Mesh(g, mat)); }
+    const dot = new THREE.SphereGeometry(0.45, 12, 8), dm = new THREE.MeshBasicMaterial({ color: col });
+    pts.forEach(([x, y], k) => { const [X, Z] = P(x, y), m = new THREE.Mesh(k ? dot : dot.clone(), k ? dm : dm.clone()); m.position.set(X, TY(X, Z) + 0.5, Z); draft.add(m); });
+    scene.add(draft);
+  }
   function setGhost(gh) {
     invalidate();
     if (!gh) { ghost.visible = false; return; }
@@ -1951,6 +1972,9 @@ export function mount(el, opts0) {
       }
     },
     setStakes(on) { stakesOn = !!on; draw(curModel, lastConf, lastSel); },
+    setDraft,
+    // 도로 중심선 (도면 좌표 꺾은선): 규칙 차도(zones.routes) + 도로망 도로 (고치기 탭 '도로'에서 끝점을 붙일 때)
+    roadLines: () => [...(zones.routes || []), ...((roadNet && roadNet.roads) || []).map((r) => r.centerline).filter(Boolean)],
     setParcels(on) { if (parcelLines) { parcelLines.visible = !!on; invalidate(); } },
     hasParcels: () => !!parcelLines,
     setPresent(on) { present = !!on; controls.autoRotate = present; controls.autoRotateSpeed = 0.45; draw(curModel, lastConf, lastSel); },
