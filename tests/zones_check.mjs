@@ -188,6 +188,19 @@ t('현관 계단: 현관 앞 땅이 낮으면 단·계단·난간, 자리는 규
   for (const st of z8.stairs) assert.ok(z8.foot.some((f) => f.type === 'stairs' && Z.overlaps(f.poly, st.poly)));
   assert.equal(Z.build(s8).stairs.length, 0);   // 땅 높이가 없으면(지형 없음) 계단 없음
 });
+t('설계 밖 빈 땅: 선 정보가 있는 도면에서 도면 요소와 멀리 떨어진 넓은 빈 땅은 녹지 (가장자리 띠 포함)', () => {
+  // 서쪽(x 0~30)은 아무것도 안 그린 땅, 나머지는 촘촘한 포장 무늬 선 (동쪽 절반)
+  const lines = Array.from({ length: 60 }, (_, k) => ({ layer: '0L-계획-PAVE15', pts: [[34 + k, 5], [34 + k, 24]] }));
+  const zb = Z.build(site({ lines }));
+  assert.equal(at(zb, 10, 30), Z.K.PLANTING);
+  assert.ok(zb.blankGreen.length >= 1 && zb.blankGreen[0].area >= Z.BLANK.area);
+  assert.equal(at(zb, 50, 20), Z.K.HARD);              // 선 사이 포장은 그대로
+  const bt = zb.props.filter((p) => p.type === 'bgtree');   // 빈 땅 녹지의 성긴 수림: 녹지 안, 결정론적
+  assert.ok(bt.length >= 3 && bt.every((p) => at(zb, p.x, p.y) === Z.K.PLANTING));
+  assert.deepEqual(Z.build(site({ lines })).props.filter((p) => p.type === 'bgtree'), bt);
+  assert.equal(at(z, 10, 30), Z.K.HARD);               // 선 정보가 없는 도면은 추정하지 않음
+  assert.equal(z.blankGreen.length, 0);
+});
 t('끊긴 차도 잇기: 연석까지 1.5m 이하 띠와 차도에 갇힌 작은 조각은 차도 (건물 앞 보도는 그대로)', () => {
   // 주차 통로(y 9~15) 바로 위 1.4m 띠: 녹지 연석이면 차도, 건물 앞이면 보도
   const sp = Z.build(site({ areas: [...site().areas, { cls: 'planting', pts: rect(36, 16.4, 62, 20) }] }));

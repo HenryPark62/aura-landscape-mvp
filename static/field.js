@@ -340,8 +340,13 @@
   function renderViews() {
     const el = document.getElementById('views'); if (!el) return;
     const cur = viewer ? viewer.view() : 'oblique';
-    el.innerHTML = [['oblique', '비스듬히'], ['top', '위에서'], ['eye', '사람 눈높이'], ['floor', `${floorOf()}층${S.profile.kind === 'apt' ? ' 창' : ''}에서`]].map(([k, t]) => `<button data-view="${k}" aria-pressed="${cur === k}">${t}</button>`).join('')
-      + `<button data-act="present" aria-pressed="${!!S.present}" title="충돌·선택 표시를 숨기고 천천히 돌아봄">발표 보기</button>`;
+    // 시점 버튼 하나로 묶음: 마우스를 올리거나(키보드·터치는 눌러서 포커스) 아래로 네 시점이 펼쳐짐. 버튼 이름은 지금 시점
+    const views = [['oblique', '비스듬히'], ['top', '위에서'], ['eye', '사람 눈높이'], ['floor', `${floorOf()}층${S.profile.kind === 'apt' ? ' 창' : ''}에서`]];
+    const now = (views.find(([k]) => k === cur) || views[0])[1];
+    //  발표 보기(충돌·선택 표시를 숨기고 천천히 돌아봄)는 시점과 함께 켜고 끄는 모드라 목록 맨 아래 구분선 밑에 따로 둠
+    el.innerHTML = `<div class="f-viewmenu"><button class="f-viewbtn" aria-haspopup="true" title="시점 바꾸기">시점: ${now}${S.present ? ' · 발표' : ''} <span aria-hidden="true">▾</span></button>`
+      + `<div class="f-viewlist" role="menu">${views.map(([k, t]) => `<button role="menuitemradio" data-view="${k}" aria-pressed="${cur === k}" aria-checked="${cur === k}">${t}</button>`).join('')}`
+      + `<button role="menuitemcheckbox" class="f-viewpresent" data-act="present" aria-pressed="${!!S.present}" aria-checked="${!!S.present}" title="충돌·선택 표시를 숨기고 천천히 돌아봄">발표 보기${S.present ? ' 켜짐' : ''}</button></div></div>`;
   }
   function renderSide(opts = {}) {
     const el = document.getElementById('side'); if (!el) return;

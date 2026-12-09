@@ -48,6 +48,12 @@ body.field main{max-width:1400px}
 .f-stage .f-views{bottom:auto;top:10px}
 .f-views button{min-height:34px;padding:0 10px;border:1px solid var(--hair-strong);border-radius:6px;background:rgba(255,255,255,.94);font-size:13px}
 .f-views button[aria-pressed=true]{background:var(--accent);border-color:var(--accent-line);color:var(--on-accent);font-weight:700}
+.f-viewmenu{position:relative}
+.f-views .f-viewbtn{font-weight:700}
+.f-viewlist{display:none;position:absolute;left:0;top:100%;padding-top:4px;flex-direction:column;gap:4px;min-width:100%}
+.f-viewlist button{white-space:nowrap;text-align:left}
+.f-viewlist .f-viewpresent{margin-top:4px;border-top:2px solid var(--hair-strong)}
+.f-viewmenu:hover .f-viewlist,.f-viewmenu:focus-within .f-viewlist{display:flex}
 .f-hint{margin:8px 0 0;font-size:14px;color:var(--muted);min-height:22px}
 .f-hint.on{color:var(--ink);font-weight:600}
 .f-side{border:1px solid var(--hair);border-radius:10px;background:#fff;display:flex;flex-direction:column;max-height:calc(72vh + 74px);min-height:460px;position:sticky;top:76px}

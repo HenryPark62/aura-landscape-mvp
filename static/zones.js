@@ -66,10 +66,12 @@ export const FOOT = {
 };
 export const NEST = { guard: ['gate'], gate: ['guard'] };   // 함께 서는 앵커 짝: 경비실은 문주 보 아래에 들어감
 export const HOLLOW = { parking: true };   // 가운데가 빈 시설 (반원 고리 경사로): 바깥 사각형 안에 수목이 있어도 겹침 아님
-export const FOOT_R = { lamp: 0.3, bollard: 0.15, streettree: 0.5, tree: 0.5 };   // 둥근 것: 기둥·줄기 반지름 (수관은 겹쳐도 됨)
+export const FOOT_R = { lamp: 0.3, bollard: 0.15, streettree: 0.5, bgtree: 0.5, tree: 0.5 };   // 둥근 것: 기둥·줄기 반지름 (수관은 겹쳐도 됨)
 export const FOOT_LABEL = { gate: '차량 문주', guard: '경비실', parking: '지하주차장 출입구', parkwall: '지하주차장 출입구', carbar: '차량 차단기', pedgate: '보행 문주',
   kidsstation: '어린이 승하차 쉼터', cafe: '카페 파빌리온', roundplanter: '원형 화단', recycle: '분리수거장', vent: '급배기 박스', shelter: '그늘 쉼터', framebench: '평상', garden: '텃밭 상자',
-  stairs: '현관 계단', firezone: '소방차 전용구역', crosswalk: '횡단보도', hump: '과속방지턱', lamp: '보안등', bollard: '볼라드', streettree: '가로수' };
+  stairs: '현관 계단', firezone: '소방차 전용구역', bgtree: '빈 땅 수림', crosswalk: '횡단보도', hump: '과속방지턱', lamp: '보안등', bollard: '볼라드', streettree: '가로수' };
+// 결정론적 난수 [0, 1): 자리(x, y)와 축 번호 k로 (같은 도면이면 늘 같은 결과)
+const hh = (x, y, k) => { let h = Math.imul(Math.round(x * 10) ^ 0x9e3779b1, 0x85ebca6b) ^ Math.imul(Math.round(y * 10) + k * 7919, 0xc2b2ae35); h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12; h = Math.imul(h, 0x297a2d39); h ^= h >>> 15; return (h >>> 0) / 4294967296; };
 const rectPoly = (x, y, w, d, rot) => { const c = Math.cos(rot * Math.PI / 180), s = Math.sin(rot * Math.PI / 180); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [x + a * w / 2 * c - b * d / 2 * s, y + a * w / 2 * s + b * d / 2 * c]); };
 const circPoly = (x, y, r) => Array.from({ length: 8 }, (_, k) => [x + r * Math.cos(k * Math.PI / 4), y + r * Math.sin(k * Math.PI / 4)]);
 // 객체(도면 객체·앵커·규칙 시설)의 바닥 자리: 볼록 다각형. 덤불·매설물·선 시설(울타리·방음벽)·노면표시(횡단보도·과속방지턱)는 null
@@ -141,6 +143,7 @@ export function buildingBase(pts, h) {
 }
 // 현관 계단: 계단실 공동현관(캐노피 2.4m) 앞 땅이 동 바닥보다 STEP.min 넘게 낮으면 캐노피 아래 현관 바닥 높이의 단 + 바깥으로 계단 (계단마다 그 자리 땅을 다시 잼)
 //  난간: 계단이 rail m 넘게 내려가면 계단 양옆, 단이 rail m 넘게 높으면 단 양옆
+export const BLANK = { dist: 6, area: 60, minLines: 50, tree: 7, jitter: 2, species: ['느티나무', '소나무', '이팝나무', '왕벚나무'] };   // 설계 밖 빈 땅: 도면 요소에서 6m 넘게 떨어진 60㎡ 이상 포장 추정 칸 → 녹지
 export const STEP = { min: 0.12, rise: 0.15, tread: 0.32, halfW: 1.9, landHalfW: 2.3, landD: 2.4, max: 30, rail: 1.0 };
 export function entrySteps(pts, h) {
   const F = aptFrame(pts), base = buildingBase(pts, h).top, out = [];
@@ -275,6 +278,52 @@ export function build(model, opts = {}) {
   const keepPave = new Uint8Array(N);   // 차도로 바꾸지 않는 포장: 현장 보행 동선(walks)·앵커 포장 구역(surfaces)
   for (const w of walkPolys) fill(w.poly, K.HARD, (c, id) => { keepPave[id] = 1; if (c === K.PLANTING || c === K.BED) { forced[id] = 1; return true; } return false; });   // 동선 위 녹지 → 포장
   for (const sf of anchors.surfaces || []) if (sf.pts && sf.pts.length >= 3) fill(sf.pts, 0, (c, id) => { keepPave[id] = 1; return false; });
+  // 설계 밖 빈 땅: 대지 안이지만 도면이 아무것도 그리지 않은 넓은 땅(도면 선·면 테두리·객체·주차면·앵커에서 BLANK.dist m 넘게, BLANK.area ㎡ 이상)은
+  //   포장으로 추정하지 않고 녹지로 봄 (조경 도면이 설계 범위에서 뺀 가장자리 땅. 실제로는 나무가 선 녹지인 경우가 많음). 3D는 forced 녹지 칸으로 그림
+  const blankGreen = [], bgTrees = [];   // bgTrees: 빈 땅 녹지 수림 (props가 생긴 뒤 넣음)
+  if (model.areas.some((a) => a.cls === 'planting') && (model.lines || []).length >= BLANK.minLines) {   // 선 정보가 충분한 조경 도면에서만 ('아무것도 안 그림'을 믿을 수 있을 때)
+    const feat = new Uint8Array(N), markP = (x, y) => { const i = ix(x), j = iy(y); if (inGrid(i, j)) feat[j * nx + i] = 1; };
+    const segM = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.ceil(L / (cell / 2))); for (let t = 0; t <= n; t++) markP(a[0] + (b[0] - a[0]) * t / n, a[1] + (b[1] - a[1]) * t / n); };
+    const ring = (pts) => { if (pts && pts.length) for (let k = 0; k < pts.length; k++) segM(pts[k], pts[(k + 1) % pts.length]); };
+    for (const l of model.lines || []) if (l.pts) for (let k = 1; k < l.pts.length; k++) segM(l.pts[k - 1], l.pts[k]);
+    for (const a of model.areas) if (a.cls !== 'boundary') ring(a.pts);
+    for (const o of model.objects || []) markP(o.x, o.y);
+    for (const s of model.stalls || []) ring(s.pts);
+    for (const f of foot) ring(f.poly);   // 앵커 시설·현관 계단
+    for (const w of walkPolys) ring(w.poly);
+    for (const pg of anchors.passages || []) ring(pg.pts || pg);
+    for (const sf of anchors.surfaces || []) ring(sf.pts);
+    for (const e of anchors.entrances || []) markP(e.x, e.y);
+    const dist = new Float32Array(N).fill(Infinity), q = [];
+    for (let id = 0; id < N; id++) if (feat[id] || keepPave[id] || (cls[id] !== K.HARD && cls[id] !== K.OUT && cls[id] !== K.VERGE)) { dist[id] = 0; q.push(id); }
+    for (let h = 0; h < q.length; h++) { const u = q[h], ui = u % nx, uj = (u - ui) / nx;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const vi = ui + di, vj = uj + dj; if (!inGrid(vi, vj)) continue; const v = vj * nx + vi; if (dist[v] > dist[u] + cell) { dist[v] = dist[u] + cell; q.push(v); } } }
+    const seen = new Uint8Array(N);
+    for (let id = 0; id < N; id++) {
+      if (seen[id] || cls[id] !== K.HARD || dist[id] <= BLANK.dist) continue;
+      const st = [id], cells = []; seen[id] = 1;
+      while (st.length) { const u = st.pop(); cells.push(u); const ui = u % nx, uj = (u - ui) / nx;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const vi = ui + di, vj = uj + dj; if (!inGrid(vi, vj)) continue; const v = vj * nx + vi; if (!seen[v] && cls[v] === K.HARD && dist[v] > BLANK.dist) { seen[v] = 1; st.push(v); } } }
+      if (cells.length * cell * cell < BLANK.area) continue;
+      // 빈 땅 덩어리를 도면 쪽으로 BLANK.dist만큼 넓혀 칠함 (가장자리 띠까지 녹지, 단 도면 선·객체 칸과 그 1m 안은 그대로)
+      const grow = cells.slice(), mark = new Uint8Array(N); for (const u of cells) mark[u] = 1;
+      for (let h = 0; h < grow.length; h++) { const u = grow[h], ui = u % nx, uj = (u - ui) / nx;
+        for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const vi = ui + di, vj = uj + dj; if (!inGrid(vi, vj)) continue; const v = vj * nx + vi;
+          if (!mark[v] && cls[v] === K.HARD && !keepPave[v] && dist[v] > 1.0 && dist[v] < dist[u]) { mark[v] = 1; grow.push(v); } } }
+      for (const u of grow) { cls[u] = K.PLANTING; forced[u] = 1; }
+      const xs = grow.map((u) => cx(u % nx)), ys = grow.map((u) => cy((u - (u % nx)) / nx));
+      blankGreen.push({ area: Math.round(grow.length * cell * cell), bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map((v) => Math.round(v * 10) / 10) });
+      // 빈 땅 녹지에 성긴 수림: BLANK.tree m 격자 + 결정론적 흔들림(±BLANK.jitter m), 녹지 가장자리 2m 안·다른 시설 자리는 비움
+      const inside = (x, y) => { for (const [dx, dy] of [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2], [1.4, 1.4], [-1.4, 1.4], [1.4, -1.4], [-1.4, -1.4]]) { const i = ix(x + dx), j = iy(y + dy); if (!inGrid(i, j) || !mark[j * nx + i]) return false; } return true; };
+      const G = BLANK.tree, [bx0, by0, bx1, by1] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+      for (let gy = Math.floor(by0 / G) * G; gy <= by1; gy += G) for (let gx = Math.floor(bx0 / G) * G; gx <= bx1; gx += G) {
+        const x = gx + (hh(gx, gy, 1) - 0.5) * 2 * BLANK.jitter, y = gy + (hh(gx, gy, 2) - 0.5) * 2 * BLANK.jitter; if (!inside(x, y)) continue;
+        const sp = BLANK.species[Math.floor(hh(gx, gy, 3) * BLANK.species.length)], t = { type: 'bgtree', x, y, label: sp, h: 6 + hh(gx, gy, 4) * 3, r: 2 + hh(gx, gy, 5) * 1, rule: 'blank-green' }, poly = circPoly(x, y, FOOT_R.tree);
+        if (hitAny(poly)) continue;
+        bgTrees.push(t); addFoot(t, poly);
+      }
+    }
+  }
   const stalls = (model.stalls || []).filter((s) => { const w = s.pts && s.pts.length >= 3 && onWalk(s.pts); if (w) { const q = s.pts; cleared.push({ id: null, label: '주차면', kind: 'stall', walk: w.wk.label || '보행 동선', x: (q[0][0] + q[2][0]) / 2, y: (q[0][1] + q[2][1]) / 2 }); } return !w; });
   for (const s of stalls) fill(s.pts, K.STALL, (c) => c === K.HARD);
   // 도로도 하나의 시설: 규칙이 만드는 차도(주차 통로·출입구 경로·폭 넓힘)는 도면 시설·수목 줄기(+0.5m)를 지나가지 않음. 여유 폭(clear)에서도 장애물로 봄
@@ -308,6 +357,7 @@ export function build(model, opts = {}) {
   let clearBase = null;   // 시설을 뺀 여유 폭 (법령상 꼭 놓아야 하는 소방구역을 겹쳐 놓을 때)
 
   const issues = [], routes = [], props = [], entrances = [], checks = [], humpLines = [];
+  props.push(...bgTrees);
   let fireReach = null, routeCells = null, lane = null;   // lane: 차로 중심선에서 거리 (전용구역이 차가 다니는 길을 막지 않게)
   if (planted && stalls.length) {
     // 규칙 2: 주차면 앞 통로. 주차면의 두 짧은 변 중 포장면이 열려 있는 쪽으로 6m
@@ -668,7 +718,7 @@ export function build(model, opts = {}) {
   const area = {}; for (let id = 0; id < N; id++) if (cls[id]) area[cls[id]] = (area[cls[id]] || 0) + cell * cell;
   const line = (cells) => cells.filter((_, q) => q % 4 === 0 || q === cells.length - 1).map((u) => [cx(u % nx), cy((u - (u % nx)) / nx)]);
   return {
-    grid: { x0, y0, nx, ny, cell }, cls, planted, stalls, entrances, issues, props, checks, foot, conflicts, cleared, stairs,
+    grid: { x0, y0, nx, ny, cell }, cls, planted, stalls, entrances, issues, props, checks, foot, conflicts, cleared, stairs, blankGreen,
     routes: routes.map(line),   // 차도 중심선 (도면 좌표 m)
     area: Object.fromEntries(Object.entries(area).map(([k, v]) => [KIND_LABEL[k] || k, Math.round(v)])),
     mask: (kind, onlyForced = false) => { const m = new Uint8Array(N); for (let id = 0; id < N; id++) if (cls[id] === kind && (!onlyForced || forced[id])) m[id] = 1; return m; },

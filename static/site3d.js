@@ -394,6 +394,7 @@ export function mount(el, opts0) {
   if (hardBase) {
     zoneLayer(Zones.K.VERGE, 'ground:block_beige', 0.006, 0xd9d2c4);   // 대지 밖 5m 띠: 도로변 보도 (방음벽·담장이 서는 곳)
     zoneLayer(Zones.K.BED, 'ground:groundcover', 0.018, 0x5f8f4e);   // 식재 섬 (외곽선만 그린 지피)
+    zoneLayer(Zones.K.PLANTING, 'ground:groundcover', 0.02, 0x5f8f4e, true);   // 설계 밖 빈 땅을 녹지로 본 칸 (zones.blankGreen): 도면 녹지 판과 같은 높이·재질
     zoneLayer(Zones.K.ROAD, 'ground:asphalt', 0.012, 0x4a4b4f);
     zoneLayer(Zones.K.ROAD, 'ground:asphalt', 0.036, 0x4a4b4f, true);       // 앵커가 도면 녹지를 차도로 바꾼 칸: 녹지 판(0.02)보다 위
     zoneLayer(Zones.K.HARD, 'ground:block_dots', 0.036, 0xcfcac0, true);   // 앵커가 녹지를 포장으로 바꾼 칸 (경사로 앞 등)
@@ -1216,7 +1217,8 @@ export function mount(el, opts0) {
     const pb = parent, gb = gl; parent = dyn; gl = dynGeoms;
     // 현장 앵커 addTrees: 도면에 없는 현장 나무 (원형 화단의 소나무 등). 화면에만 그리고 고르기·기준 판정에는 넣지 않음
     const extraTrees = ((opts0.anchors && opts0.anchors.addTrees) || []).map((t, i) => ({ id: `AT${i + 1}`, cat: 'tree', type: /소나무|잣|전나무|주목|향나무/.test(t.label || '') ? 'conifer' : 'tree', label: t.label || '', x: t.x, y: t.y, h: t.h, r: t.r, spec: '현장', anchorTree: true }))
-      .concat(zones.props.filter((q) => q.type === 'streettree').map((t, i) => ({ id: `ST${i + 1}`, cat: 'tree', type: 'tree', label: t.label, x: t.x, y: t.y, h: t.h, r: t.r, spec: '현장', anchorTree: true, stake: true })));   // 규칙 8 가로수 (삼발이 지주)
+      .concat(zones.props.filter((q) => q.type === 'streettree').map((t, i) => ({ id: `ST${i + 1}`, cat: 'tree', type: 'tree', label: t.label, x: t.x, y: t.y, h: t.h, r: t.r, spec: '현장', anchorTree: true, stake: true })))   // 규칙 8 가로수 (삼발이 지주)
+      .concat(zones.props.filter((q) => q.type === 'bgtree').map((t, i) => ({ id: `BG${i + 1}`, cat: 'tree', type: /소나무/.test(t.label) ? 'conifer' : 'tree', label: t.label, x: t.x, y: t.y, h: t.h, r: t.r, spec: '현장', anchorTree: true })));   // 설계 밖 빈 땅 녹지의 성긴 수림 (zones.blankGreen)
     for (const o of [...m.objects, ...extraTrees]) {
       if (o.deleted) continue;
       if (o.cat === 'tree' && !o.anchorTree && treeOv(o)?.remove) continue;   // 앵커 remove: 도면에는 있으나 현장에 없는 나무 (화면에서만 뺌)
@@ -1276,7 +1278,7 @@ export function mount(el, opts0) {
       }
       if (pr.type === 'crosswalk' || pr.type === 'hump') { roadMark(pr, X, Z); continue; }
       if (pr.type === 'fence') { fenceSegs.push(pr); continue; }
-      if (pr.type === 'streettree') continue;   // 수목 묶음에서 그림
+      if (pr.type === 'streettree' || pr.type === 'bgtree') continue;   // 수목 묶음에서 그림
       const gk = ruleKey(pr), pm = gk && GLB.get(gk) ? GLB.place(gk, { fit: 'native' }) : null; if (!pm) continue;
       pm.position.set(X, groundAt(pr.x, pr.y), Z); pm.rotation.y = (pr.rot || 0) * Math.PI / 180; if (pr.scale) pm.scale.x = pr.scale;
       if (pr.s) { const sc = Array.isArray(pr.s) ? pr.s : [pr.s, pr.s, pr.s]; pm.scale.set(pm.scale.x * sc[0], pm.scale.y * sc[1], pm.scale.z * sc[2]); }   // 앵커 크기 배율 (현장 사진 비례)
@@ -1650,7 +1652,7 @@ export function mount(el, opts0) {
   function ensure(m) {
     GLB.loadSpecies().then(() => {   // 수종 목록을 읽은 뒤에 필요한 모형을 정함
       if (disposed) return;
-      const keys = [...surfs.map((q) => q[1]), ...zoneLayers.map((q) => q.key), ...new Set(zones.props.map(ruleKey).filter(Boolean)), ...m.objects.filter((o) => !o.deleted).map(glbKey).filter(Boolean), ...zones.props.filter((q) => q.type === 'streettree').map((q) => glbKey({ type: 'tree', label: q.label, x: q.x, y: q.y })).filter(Boolean), ...(m.objects.some((o) => o.type === 'play') ? ['ground:play_teal'] : []),
+      const keys = [...surfs.map((q) => q[1]), ...zoneLayers.map((q) => q.key), ...new Set(zones.props.map(ruleKey).filter(Boolean)), ...m.objects.filter((o) => !o.deleted).map(glbKey).filter(Boolean), ...zones.props.filter((q) => q.type === 'streettree' || q.type === 'bgtree').map((q) => glbKey({ type: /소나무/.test(q.label) ? 'conifer' : 'tree', label: q.label, x: q.x, y: q.y, h: q.h })).filter(Boolean), ...(m.objects.some((o) => o.type === 'play') ? ['ground:play_teal'] : []),
         ...(hedgeAreas.length ? ['ground:hedge', 'ground:mulch'] : []), ...(pavingAreas.length ? ['ground:curb'] : [])];
       const finish = () => { applySurfaces(); buildShrubs(); buildCurbs(); invalidate(true); };
       if (keys.every((k) => GLB.get(k))) { finish(); if (!el.__glbReady) { el.__glbReady = true; draw(curModel, lastConf, lastSel); } return; }   // 처음 한 번은 수종 형상으로 다시 그림
