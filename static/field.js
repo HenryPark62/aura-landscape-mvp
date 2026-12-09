@@ -65,10 +65,12 @@
   function recompute() {
     S.changes.forEach((c, i) => { c.n = i + 1; });
     CUR = C.applyChanges(MODEL, S.changes);
+    const clr = viewer && viewer.cleared ? viewer.cleared() : null;   // 현장 보행 동선(앵커 walks) 확보로 치운 도면 객체: 기준 판정·충돌에서도 뺌
+    if (clr && clr.size) CUR = { ...CUR, objects: CUR.objects.map((o) => (clr.has(o.id) && !o.deleted ? { ...o, deleted: true, cleared: true } : o)) };
     // 법령 기준(law.js): 단지 설정(지자체·용도지역·세대수·대지면적)으로 의무 조경면적을 정하고, 도면 엔진도 같은 값으로 계산
     const base = C.checks(CUR), l0 = L.evaluate(CUR, S.site);
     GUIDE = { ...C.GUIDE, landscapeRatio: { ...C.GUIDE.landscapeRatio, value: base.site_m2 ? l0.duty_m2 / base.site_m2 : C.GUIDE.landscapeRatio.value } };
-    CONF = C.conflicts(CUR, GUIDE);
+    CONF = C.conflicts(CUR, GUIDE).concat(viewer && viewer.zoneConflicts ? viewer.zoneConflicts(CUR) : []);   // + 규칙 배치·현장 앵커와의 충돌 (3D를 연 뒤)
     CK = C.checks(CUR, GUIDE);
     LAW = L.evaluate(CUR, S.site, { walk: CK.items.find((i) => i.key === 'walkWidth') });
     const sk = JSON.stringify(S.site);   // 원 설계의 판정 (현장 변경 전후 비교용): 도면이나 단지 설정이 바뀔 때만 다시 계산
@@ -76,6 +78,7 @@
     PROC = L.procedure(MODEL, S.changes, C.TYPES);
     ADV = null;   // 옵션 탭을 열 때 계산
   }
+  const CAUSE = { field: '현장 변경', design: '원 설계', anchor: '현장 앵커·규칙 배치' };
   let GUIDE = C.GUIDE, LAW = null, LAW0 = null, LAW0key = null, LAW0site = '', PROC = null;
   const SPACING = ['buildingClear', 'utilityClear', 'treeSpacing'];   // 이격 기준(사내 가이드)은 도면 엔진 판정을 그대로 씀
   const spacing = () => CK.items.filter((i) => SPACING.includes(i.key));
@@ -317,6 +320,7 @@
       box.innerHTML = '';
       viewer = view3d.mount(box, { model: CUR, conflicts: CONF, selected: S.sel, onPick, onHover, kind: S.profile.kind, present: S.present, anchors: ANCHORS, parcels: S.parcelsOn !== false });
       if (S.present) viewer.setPresent(true);
+      if (viewer.zoneConflicts && viewer.zoneConflicts(CUR).length) refresh();   // 규칙 배치·앵커 충돌을 개수·목록·3D 표시에 더함
     } catch (e) { box.innerHTML = '<p class="viewer-msg">이 기기에서는 3D를 열 수 없음. 인터넷 연결을 확인해 주세요.</p>'; }
   }
   function refresh(opts = {}) {
@@ -423,9 +427,11 @@
   }
   function reviewPane() {
     const byCause = (k) => CONF.filter((c) => c.cause === k);
-    const list = (arr) => arr.length ? `<ul class="f-conf">${arr.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}"><button class="link" data-selid="${esc(c.a)}">${esc(c.a)}</button> <span class="tag">${esc(c.kind)}</span> ${esc(c.msg.replace(/^[^:]*: /, ''))}</li>`).join('')}</ul>` : '<p class="small muted">없음</p>';
+    const list = (arr) => arr.length ? `<ul class="f-conf">${arr.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}">${c.a ? `<button class="link" data-selid="${esc(c.a)}">${esc(c.a)}</button> ` : ''}<span class="tag">${esc(c.kind)}</span> ${esc(c.a ? c.msg.replace(/^[^:]*: /, '') : c.msg)}</li>`).join('')}</ul>` : '<p class="small muted">없음</p>';
     const design = byCause('design');   // 원 설계 충돌은 많을 수 있어 접어 둠
+    const site = byCause('anchor');     // 현장 앵커가 도면과 겹치거나, 법령상 꼭 놓아야 해서 겹쳐 놓은 규칙 배치 (허용하되 알림)
     return `<div class="f-group"><h3>현장 변경으로 생긴 충돌 ${byCause('field').length}</h3>${list(byCause('field'))}</div>
+      ${site.length ? `<div class="f-group"><h3>현장 앵커·규칙 배치 충돌 ${site.length}</h3>${list(site)}</div>` : ''}
       ${procBox()}
       <div class="f-group"><h3>법령 기준 <small>미달 ${LAW.counts.bad} · 확인 ${LAW.counts.check}</small></h3>${siteForm()}${lawDiff()}${checksTable(true)}</div>
       <div class="f-group">${design.length > 12 ? `<details class="f-fold"><summary><h3>원 설계에 있던 충돌 ${design.length}</h3></summary>${list(design)}</details>` : `<h3>원 설계에 있던 충돌 ${design.length}</h3>${list(design)}`}</div>`;
@@ -538,7 +544,8 @@
     if (!pt) { viewer.setGhost(null); return; }
     const type = S.tool || (CUR.objects.find((o) => o.id === S.sel) || {}).type;
     const t = C.TYPES[type]; if (!t) return;
-    const bad = S.tool ? C.placeCheck(CUR, type, pt.x, pt.y) : C.moveCheck(CUR, S.sel, pt.x, pt.y);
+    const zh = viewer.zoneHits ? viewer.zoneHits(S.tool ? { id: '새 객체', type, cat: t.cat, w: t.w, d: t.d, r: t.r, x: pt.x, y: pt.y } : { ...CUR.objects.find((o) => o.id === S.sel), x: pt.x, y: pt.y }) : [];
+    const bad = (S.tool ? C.placeCheck(CUR, type, pt.x, pt.y) : C.moveCheck(CUR, S.sel, pt.x, pt.y)).concat(zh);   // 규칙 배치·앵커 시설과 겹쳐도 미리보기를 빨갛게
     viewer.setGhost({ x: pt.x, y: pt.y, r: t.r || Math.max(t.w, t.d) / 2, h: Math.min(t.h || 1, 4), ok: !bad.filter((c) => c.sev === '충돌').length });
   }
   let flashT = null;
@@ -585,7 +592,7 @@
           <h2 class="f-h2">기준 검토</h2>
           ${checksTable(false)}
           <h2 class="f-h2">남은 충돌 ${CONF.length}</h2>
-          ${CONF.length ? `<ul class="f-conf">${CONF.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}"><span class="tag">${c.cause === 'field' ? '현장 변경' : '원 설계'}</span> ${esc(c.msg)}</li>`).join('')}</ul>` : '<p class="small muted">없음</p>'}
+          ${CONF.length ? `<ul class="f-conf">${CONF.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}"><span class="tag">${CAUSE[c.cause] || '원 설계'}</span> ${esc(c.msg)}</li>`).join('')}</ul>` : '<p class="small muted">없음</p>'}
           ${S.profile.age || S.profile.region || S.profile.floor || S.profile.near.length || S.profile.life.length ? `<h2 class="f-h2">거주자 옵션</h2><p class="small">${esc(profileText())}</p>` : ''}
         </section>
       </div>`;
@@ -672,7 +679,7 @@
     return [`# ${S.name} 현장 변경 검토 보고서`, '', `- 작성: ${today()} · ${roleName()}`, `- 도면: ${(S.files || [S.name]).join(', ')} (단위 ${MODEL.units}, 대지 ${CK.site_m2}㎡, 식재지 ${CK.planting_m2}㎡)`, `- 거주자 옵션: ${profileText()}`, '',
       `## 현장 변경 ${rows.length}건`, '', '| 번호 | 내용 | 사유 | 작성 | 승인 |', '|---|---|---|---|---|', ...rows.map((r) => `| R${r.n} | ${r.id} ${r.what} | ${r.reason || '—'} | ${r.by} ${r.at} | ${r.approved ? '승인' : '검토중'} |`), '',
       '## 입주민 의견', '', ...voiceMd(), '',
-      `## 충돌 ${CONF.length}건`, '', ...(CONF.length ? CONF.map((c) => `- [${c.sev}·${c.cause === 'field' ? '현장 변경' : '원 설계'}] ${c.msg}`) : ['- 없음']), '',
+      `## 충돌 ${CONF.length}건`, '', ...(CONF.length ? CONF.map((c) => `- [${c.sev}·${CAUSE[c.cause] || '원 설계'}] ${c.msg}`) : ['- 없음']), '',
       '## 변경 절차 (공동주택관리법)', '', ...(PROC.tier === 'none' ? ['- 변경 없음'] : [`- 판정: **${PROC.label}** · ${PROC.how}`, ...PROC.reasons.map((r) => `- ${r}`), `- 근거: ${PROC.basis}`]), '',
       '## 법령 기준', '', `- 단지 설정: ${L.REGIONS[LAW.site.region].label}, ${L.ZONES[LAW.site.zone].label}, ${LAW.site.households ? `${LAW.site.households}세대` : '세대수 미입력'}, 대지 ${LAW.site_m2}㎡, 의무 조경면적 ${LAW.duty_m2}㎡ (${Math.round(LAW.ratio * 1000) / 10}%)`, '',
       '| 구분 | 항목 | 도면 값 | 기준 | 판정 | 근거 | 확인 수준 |', '|---|---|---|---|---|---|---|',

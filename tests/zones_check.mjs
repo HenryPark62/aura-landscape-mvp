@@ -114,6 +114,92 @@ t('소방차 전용구역: 동마다 한 곳, 포장면 위, 건물에서 떨어
   // 도면에 전용구역이 이미 있으면 더하지 않음
   assert.equal(Z.build(site({ objects: [{ type: 'firezone', x: 20, y: 30 }] })).props.filter((p) => p.type === 'firezone').length, 0);
 });
+t('겹침: 규칙 배치는 도면 시설·수목·앵커와 겹치지 않음', () => {
+  // 보안등이 서던 자리에 도면 시설을 두면 그 자리는 비고, 남은 규칙 시설은 어느 도면 객체와도 겹치지 않음
+  const bo = z.props.find((p) => p.type === 'lamp');
+  const s2 = site({ objects: [{ id: 'F1', type: 'bench', cat: 'facility', label: '등의자', x: bo.x, y: bo.y, w: 1.8, d: 0.6, rot: 0 }, { id: 'T1', type: 'tree', cat: 'tree', label: '느티나무', x: 10, y: 30, r: 2 }] });
+  const z2 = Z.build(s2);
+  for (const p of z2.props) { const A = Z.footprint(p); if (!A) continue; for (const o of s2.objects) assert.ok(!Z.overlaps(A, Z.footprint(o)), `${p.type}(${p.x},${p.y})가 ${o.id}와 겹침`); }
+  assert.ok(!z2.props.some((p) => p.type === 'lamp' && p.x === bo.x && p.y === bo.y));
+  assert.equal(z2.conflicts.length, 0);
+  // 맞닿기만 한 것은 겹침 아님
+  assert.equal(Z.overlaps([[0, 0], [1, 0], [1, 1], [0, 1]], [[1, 0], [2, 0], [2, 1], [1, 1]]), false);
+});
+t('겹침: 현장 앵커가 도면 객체와 겹치면 그대로 두고 충돌로 알림 (경비실은 문주 아래 허용)', () => {
+  const s3 = site({ objects: [{ id: 'T9', type: 'tree', cat: 'tree', label: '느티나무', x: 10, y: 40, r: 2 }] });
+  const z3 = Z.build(s3, { anchors: { objects: [{ type: 'guard', x: 10, y: 40 }, { type: 'gate', x: 10, y: 20, rot: 90 }, { type: 'guard', x: 10, y: 22 }] } });
+  assert.equal(z3.props.filter((p) => p.rule === 'anchor' && p.type === 'guard').length, 2);
+  const c = z3.conflicts.filter((q) => q.cause === 'anchor');
+  assert.equal(c.length, 1); assert.equal(c[0].a, 'T9'); assert.equal(c[0].sev, '충돌');
+});
+t('겹침: 사용자가 옮기거나 더한 객체가 규칙 시설과 겹치면 허용하되 충돌', () => {
+  const fz = z.props.find((p) => p.type === 'firezone');
+  const objs = [{ id: 'N1', type: 'bench', cat: 'facility', label: '등의자', x: fz.x, y: fz.y, w: 1.8, d: 0.6, origin: 'field' },
+    { id: 'F7', type: 'bench', cat: 'facility', label: '등의자', x: fz.x, y: fz.y, w: 1.8, d: 0.6 }];   // 도면 그대로인 것은 대상 아님
+  const c = Z.clash(z, objs);
+  assert.equal(c.length, 1); assert.equal(c[0].a, 'N1'); assert.equal(c[0].cause, 'field'); assert.match(c[0].msg, /소방차 전용구역/);
+});
+t('겹침: 겹치지 않는 자리가 없으면 소방구역(법령)은 겹쳐 놓고 충돌로 알림', () => {
+  const big = (id, x, y, w, d) => ({ id, type: 'deck', cat: 'facility', label: '데크', x, y, w, d, rot: 0 });
+  const s4 = site({ objects: [big('D1', 58, 16, 76, 16), big('D2', 14.5, 31, 29, 36), big('D3', 83, 31, 24, 36), big('D4', 50, 43.5, 40, 13)] });
+  const z4 = Z.build(s4), f4 = z4.props.filter((p) => p.type === 'firezone');
+  assert.equal(f4.length, 1);
+  assert.ok(z4.conflicts.some((q) => q.kind === '소방구역 겹침' && /^D\d$/.test(q.a)));
+});
+t('현장 보행 동선(walks): 걸리는 주차면·도면 수목은 치우고 동선은 포장, 검토 목록에 남김', () => {
+  const s5 = site({ objects: [{ id: 'T5', type: 'tree', cat: 'tree', label: '청단풍', x: 45, y: 2, r: 1.5 }] });
+  const z5 = Z.build(s5, { anchors: { walks: [{ pts: [[45, 0.5], [45, 9]], w: 3, label: '남쪽 동선' }] } });
+  assert.equal(z5.stalls.length, s5.stalls.length - 2);                     // x 43.5~46.5에 걸친 주차면 2칸 (40+2.3k)
+  assert.deepEqual(z5.cleared.filter((c) => c.kind === 'object').map((c) => c.id), ['T5']);
+  assert.equal(at(z5, 45, 2), Z.K.HARD);                                     // 녹지였던 동선 칸은 포장
+  assert.equal(z5.conflicts.filter((c) => c.kind === '동선 확보').length, 3);
+  assert.ok(z5.conflicts.every((c) => c.kind !== '동선 확보' || c.sev === '주의'));
+});
+t('도로도 시설: 자동 차도(주차 통로)는 도면 수목·시설을 지나가지 않음', () => {
+  const tr = { id: 'T6', type: 'tree', cat: 'tree', label: '느티나무', x: 45, y: 12, r: 2 };
+  const z6 = Z.build(site({ objects: [tr] }));
+  for (const y of [11.6, 12, 12.4]) for (const x of [44.6, 45, 45.4]) assert.notEqual(at(z6, x, y), Z.K.ROAD, `나무 줄기 둘레(${x},${y})가 차도`);
+  assert.equal(at(z, 45, 12), Z.K.ROAD);   // 나무가 없으면 그 자리는 통로
+  // 현장 앵커 차도 위 도면 객체는 그대로 두고 충돌로 알림
+  const z7 = Z.build(site({ objects: [tr] }), { anchors: { passages: [{ pts: rect(40, 10, 50, 16), road: true, label: '앵커 차로' }] } });
+  assert.ok(z7.conflicts.some((c) => c.kind === '앵커 차도·도면 겹침' && c.a === 'T6' && c.sev === '충돌'));
+});
+t('차도 중심선(경로)은 주차면을 가로지르지 않음', () => {
+  // 주차면 두 줄 사이를 지나야 더 짧은 배치: 아래 줄(y 4~9)과 위 줄(y 17~22), 출입구는 오른쪽 끝
+  const two = site({ stalls: [...Array.from({ length: 8 }, (_, i) => stall(40 + i * 2.3, 4)), ...Array.from({ length: 8 }, (_, i) => stall(40 + i * 2.3, 17))] });
+  for (const zz of [z, Z.build(two)]) for (const r of zz.routes) for (const [x, y] of r) assert.notEqual(at(zz, x, y), Z.K.STALL, `경로가 주차면 위 (${x}, ${y})`);
+});
+t('현관 계단: 현관 앞 땅이 낮으면 단·계단·난간, 자리는 규칙 시설·차도가 피하고 도면 객체와 겹치면 충돌', () => {
+  // 동(y 25~37) 북쪽(뒷면, 계단실 쪽)으로 땅이 1m에 0.3m씩 낮아짐 (계단 기울기 0.15/0.32보다 완만)
+  const h = (x, y) => (y <= 37 ? 0 : -(y - 37) * 0.3);
+  const F = Z.aptFrame(rect(30, 25, 70, 37));
+  assert.equal(F.backC, 37); assert.equal(F.cores.length, 2);   // 반듯한 판상형: 26m마다 계단실
+  assert.deepEqual(Z.buildingBase(rect(30, 25, 70, 37), h), { top: 0, low: 0 });
+  const s8 = site({ objects: [{ id: 'T8', type: 'tree', cat: 'tree', label: '이팝나무', x: 40, y: 40.5, r: 2 }] });
+  const z8 = Z.build(s8, { height: h });
+  assert.equal(z8.stairs.length, 2);
+  for (const st of z8.stairs) {
+    assert.ok(st.steps.length >= 5 && st.rail);
+    const last = st.steps[st.steps.length - 1]; assert.ok(last.top > last.ground && last.top - last.ground < 2 * Z.STEP.rise, `${last.top} ${last.ground}`);   // 마지막 단이 땅 가까이
+    for (let k = 1; k < st.steps.length; k++) assert.ok(Math.abs(st.steps[k - 1].top - st.steps[k].top - Z.STEP.rise) < 1e-9);
+  }
+  assert.ok(z8.conflicts.some((c) => c.kind === '현관 계단·도면 겹침' && c.a === 'T8'));
+  for (const p of z8.props) { const A = Z.footprint(p); if (A && p.type !== 'stairs') for (const st of z8.stairs) assert.ok(!Z.overlaps(A, st.poly), `${p.type}가 계단 위`); }
+  for (const st of z8.stairs) assert.ok(z8.foot.some((f) => f.type === 'stairs' && Z.overlaps(f.poly, st.poly)));
+  assert.equal(Z.build(s8).stairs.length, 0);   // 땅 높이가 없으면(지형 없음) 계단 없음
+});
+t('끊긴 차도 잇기: 연석까지 1.5m 이하 띠와 차도에 갇힌 작은 조각은 차도 (건물 앞 보도는 그대로)', () => {
+  // 주차 통로(y 9~15) 바로 위 1.4m 띠: 녹지 연석이면 차도, 건물 앞이면 보도
+  const sp = Z.build(site({ areas: [...site().areas, { cls: 'planting', pts: rect(36, 16.4, 62, 20) }] }));
+  assert.equal(at(sp, 45, 15.25), Z.K.ROAD);
+  assert.equal(at(z, 45, 15.25), Z.K.HARD);   // 띠가 넓으면(연석 없음) 그대로
+  const sb = Z.build(site({ areas: [...site().areas, { cls: 'building', pts: rect(36, 16.4, 62, 20) }] }));
+  assert.equal(at(sb, 45, 15.25), Z.K.HARD);
+  // 사방이 차도로 둘러싸인 8x4m 조각 → 차도. 조각 안에 도면 시설이 있으면 그대로
+  const ring = { passages: [[5, 20, 17, 22], [5, 26, 17, 28], [5, 22, 7, 26], [15, 22, 17, 26]].map(([a, b, c, d]) => ({ pts: rect(a, b, c, d), road: true })) };
+  assert.equal(at(Z.build(site(), { anchors: ring }), 11, 24), Z.K.ROAD);
+  assert.equal(at(Z.build(site({ objects: [{ id: 'F9', type: 'recycle', cat: 'facility', label: '분리수거장', x: 11, y: 24, w: 3, d: 2, rot: 0 }] }), { anchors: ring }), 11, 24), Z.K.HARD);
+});
 t('법령 점검: 근거가 붙고, 놀이터가 차도 3m 안이면 미달', () => {
   for (const c of z.checks) assert.ok(c.basis && c.label);
   assert.ok(z.checks.find((c) => c.id === 'lamp-gap').ok);

@@ -241,7 +241,8 @@ export function mount(el, opts0) {
   baseGround.material = holeTest(baseGround.material.clone());
   const surfs = [];   // [바닥 메시, 포장 재질 키, 밝기]: 재질 GLB를 불러오면 색 대신 텍스처로 바꿈
   // 구획 계층 (zones.js): 도면에 면으로 그려지지 않은 포장면·차도·주차구획과 규칙 배치(볼라드·보안등)
-  const zones = Zones.build(model, { anchors: opts0.anchors || null }); el.__zones = zones;   // anchors: 현장 앵커 (도면에서 알 수 없는 출입구·문주 등, 도면과 함께 올린 JSON)
+  const hgt = (x, y) => TY(...P(x, y));   // 땅 높이 (도면 좌표 → 장면 높이 m)
+  const zones = Zones.build(model, { anchors: opts0.anchors || null, height: TER ? hgt : null }); el.__zones = zones;   // anchors: 현장 앵커 (도면에서 알 수 없는 출입구·문주 등, 도면과 함께 올린 JSON), height: 현관 계단 계산용 땅 높이
   const hardBase = zones.planted;   // 녹지 면이 있는 도면: 건물도 녹지도 아닌 곳은 포장면 (실제 단지의 동 사이 보행로: 짙은 회색 블록 + 흩뿌림 무늬)
   surfs.push([slab(model.boundary, hardBase ? C.paving : C.site, 0.0), hardBase ? 'ground:block_dots' : 'lawn', 1]);   // 대지 바탕
   // 구획 면: 격자 마스크를 알파맵으로 쓴 판 한 장 (선형 보간 + alphaTest라 경계가 계단지지 않음). 재질은 불러온 뒤 applySurfaces에서 입힘
@@ -520,12 +521,7 @@ export function mount(el, opts0) {
   const pavingAreas = model.areas.filter((a) => a.cls === 'paving');
   const buildings = model.areas.filter((a) => a.cls === 'building');
   // 동 바닥 높이 (지형): 바닥면 꼭짓점·안쪽 표본의 땅 높이 중 가장 높은 곳에 세우고(top), 가장 낮은 곳(low)까지는 기단으로 메움
-  const bBase = buildings.map((a) => {
-    const xs = a.pts.map((q) => q[0]), ys = a.pts.map((q) => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-    const hs = a.pts.map(([x, y]) => TY(...P(x, y)));
-    for (let j = 0; j <= 4; j++) for (let i = 0; i <= 4; i++) { const x = x0 + ((x1 - x0) * i) / 4, y = y0 + ((y1 - y0) * j) / 4; if (ptIn([x, y], a.pts)) hs.push(TY(...P(x, y))); }
-    return { top: Math.max(...hs), low: Math.min(...hs) };
-  });
+  const bBase = buildings.map((a) => Zones.buildingBase(a.pts, hgt));   // zones.js와 같은 계산 (현관 계단도 이 높이 기준)
   // 도면 점이 어느 동 안이면 그 동 바닥 높이, 아니면 땅 높이 (동 1층에 붙은 지하주차장 입구 등)
   const groundAt = (x, y) => { const [X, Z] = P(x, y); if (TER) for (let i = 0; i < buildings.length; i++) { const a = buildings[i]; if (ptIn([x, y], a.pts)) return bBase[i].top; } return TY(X, Z); };
   // 단지 종류에 따라 건물 모양이 바뀜: 아파트 15층 / 상가 2층(유리 1층, 차양) / 주택 2층(박공지붕, 울타리)
@@ -658,22 +654,8 @@ export function mount(el, opts0) {
     const pilD = pilotis.map((q) => { const r = [q[0] + cx, q[1] + cx, cy - q[3], cy - q[2]]; r.h = q.h; return r; });
     function aptFacade(a, H, NF, fh, name, shops = false) {   // shops: 앞면 1층이 상가 (앵커 buildings)
       const T = facadeMats(), base = typeof lift === 'number' ? lift : 0, acc = {};
-      // 외곽선 정리: 겹친 점과 일직선 위의 점을 뺌 (한 면이 여러 변으로 쪼개져 있으면 그림이 끊김)
-      let pts = a.pts.filter((p, i, arr) => { const q = arr[(i + 1) % arr.length]; return Math.hypot(q[0] - p[0], q[1] - p[1]) > 0.05; });
-      pts = pts.filter((p, i, arr) => { const a0 = arr[(i + arr.length - 1) % arr.length], b0 = arr[(i + 1) % arr.length]; return Math.abs((p[0] - a0[0]) * (b0[1] - p[1]) - (p[1] - a0[1]) * (b0[0] - p[0])) > 0.02; });
-      const bb = bbox(pts), longX = bb.x1 - bb.x0 >= bb.y1 - bb.y0, ax = longX ? 0 : 1, cr = 1 - ax, lo = cr ? bb.y0 : bb.x0, hi = cr ? bb.y1 : bb.x1, s0 = ax ? bb.y0 : bb.x0, s1 = ax ? bb.y1 : bb.x1;
-      const E = pts.map((A, i) => {
-        const B = pts[(i + 1) % pts.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]), d = [(B[0] - A[0]) / L, (B[1] - A[1]) / L]; let n = [d[1], -d[0]];
-        if (ptIn([(A[0] + B[0]) / 2 + n[0] * 0.3, (A[1] + B[1]) / 2 + n[1] * 0.3], pts)) n = [-n[0], -n[1]];
-        return { A, B, L, d, n, par: Math.abs(d[ax]) > Math.abs(d[cr]), c: (A[cr] + B[cr]) / 2 };
-      });
-      // 앞면: 긴 두 쪽 가운데 더 평평한 쪽 (계단실은 반대쪽으로 튀어나옴)
-      let fLo = 0, fHi = 0; for (const e of E) if (e.par) { if (Math.abs(e.c - lo) < 0.9) fLo += e.L; if (Math.abs(e.c - hi) < 0.9) fHi += e.L; }
-      const frontC = fLo >= fHi ? lo : hi, backC = fLo >= fHi ? hi : lo, frontTotal = Math.max(fLo, fHi), dF = Math.sign(frontC - backC);
-      const isCore = (e) => e.par && Math.abs(e.c - backC) < 1.6 && e.L >= 3 && e.L < (s1 - s0) * 0.6;   // 뒤로 튀어나온 면 (뒷면 전체가 아님)
-      const iv = E.filter(isCore).map((e) => [Math.min(e.A[ax], e.B[ax]), Math.max(e.A[ax], e.B[ax])]).sort((p, q) => p[0] - q[0]), cores = [];
-      for (const v of iv) { const l = cores[cores.length - 1]; if (l && v[0] - l[1] < 6) l[1] = Math.max(l[1], v[1]); else cores.push([...v]); }
-      if (!cores.length) { const n = Math.max(1, Math.round((s1 - s0) / 26)); for (let k = 0; k < n; k++) { const m = s0 + ((s1 - s0) * (k + 0.5)) / n; cores.push([m - 3.6, m + 3.6]); } }   // 반듯한 판상형: 26m마다 계단실 하나로 봄
+      // 평면 읽기 (zones.js aptFrame: 현관 계단 계산과 같은 결과): 겹친 점·일직선 위의 점을 뺀 외곽선, 긴 축, 앞면·뒷면, 계단실 구간
+      const { pts, bb, longX, ax, cr, lo, hi, s0, s1, E, frontC, backC, frontTotal, dF, isCore, cores } = Zones.aptFrame(a.pts);
       const unitW = frontTotal / (cores.length ? cores.length * 2 : Math.max(1, Math.round(frontTotal / 13)));   // 계단실 하나에 두 세대
       const role = (e) => (e.par ? (Math.abs(e.c - frontC) < 1.0 ? 'front' : isCore(e) ? 'core' : e.L >= 5 ? 'back' : 'side')
         : e.L >= 6 && (Math.abs(e.A[ax] - s0) < 0.5 || Math.abs(e.A[ax] - s1) < 0.5) ? 'end' : 'side');
@@ -724,6 +706,24 @@ export function mount(el, opts0) {
         const m = (c0 + c1) / 2;
         rbox('coping', m - 2.3, m + 2.3, backC, backC - dF * 2.4, 3.1, 0.24); for (const sg of [-1, 1]) rbox('plinth', m + sg * 2.05 - 0.17, m + sg * 2.05 + 0.17, backC - dF * 2.0, backC - dF * 2.34, 1.5, 3.0);
         rbox('glassD', m - 1.5, m + 1.5, backC - dF * 0.06, backC - dF * 0.12, 1.3, 2.5); rbox('frame', m - 0.04, m + 0.04, backC - dF * 0.12, backC - dF * 0.16, 1.3, 2.5);
+        // 현관 계단 (zones.stairs: 지형 단차로 현관이 떠 보이는 곳): 캐노피 아래 현관 바닥 높이의 석재 단 + 땅까지 계단, 높으면 난간
+        for (const st of zones.stairs) {
+          if (st.longX !== longX || Math.abs(st.backC - backC) > 0.01 || Math.abs(st.m - m) > 0.01) continue;
+          const L0 = st.landing, hL = -L0.ground + 0.3, SW = st.halfW;
+          rbox('plinth', m - L0.halfW, m + L0.halfW, L0.c0, L0.c1, -hL / 2, hL);
+          for (const q of st.steps) { const hS = q.top - q.ground + 0.3; rbox('plinth', m - SW, m + SW, q.c0, q.c1, q.top - hS / 2, hS); }
+          const XZ = (sa, ca) => P(...(longX ? [sa, ca] : [ca, sa]));
+          const rail = (sa, ca, ya, sb, cb, yb) => {   // 난간 손잡이 (지름 5cm 막대, 장면 좌표로 기울여 놓음) + 양끝·1.5m마다 기둥
+            const [xa, za] = XZ(sa, ca), [xb, zb] = XZ(sb, cb), Lh = Math.hypot(xb - xa, zb - za); if (Lh < 0.1) return;
+            const r = box(Math.hypot(Lh, yb - ya), 0.05, 0.05, 0x3a3d40, (xa + xb) / 2, (ya + yb) / 2 + 0.9, (za + zb) / 2);
+            r.rotation.order = 'YZX'; r.rotation.y = -Math.atan2(zb - za, xb - xa); r.rotation.z = Math.atan2(yb - ya, Lh);
+            const n = Math.max(1, Math.round(Lh / 1.5));
+            for (let k = 0; k <= n; k++) { const t = k / n; box(0.04, 0.9, 0.04, 0x3a3d40, xa + (xb - xa) * t, ya + (yb - ya) * t + 0.45, za + (zb - za) * t); }
+          };
+          const last = st.steps[st.steps.length - 1];
+          if (st.rail && last) for (const sg of [-1, 1]) rail(m + sg * (SW - 0.1), L0.c1, 0, m + sg * (SW - 0.1), last.c1 + st.dF * 0.16, last.top);
+          if (st.landRail) for (const sg of [-1, 1]) rail(m + sg * (L0.halfW - 0.1), L0.c0 - st.dF * 0.3, 0, m + sg * (L0.halfW - 0.1), L0.c1, 0);
+        }
       }
       for (const off of [1.9, 4.5]) for (let sa = s0 + 2.2; sa + 3 < s1 - 2.2; sa += 6.6) rbox('solar', sa, Math.min(sa + 6.2, s1 - 2.2), frontC - dF * off, frontC - dF * (off + 2.0), H + 0.5, 0.07);
     }
@@ -1201,7 +1201,9 @@ export function mount(el, opts0) {
 
   let lastConf = conflicts, lastSel = selected;
   let present = !!opts0.present;   // 발표 보기: 충돌 고리·선택·이동 표시를 숨기고 천천히 돌아봄
+  const clearedIds = new Set(zones.cleared.filter((c) => c.id).map((c) => c.id));   // 현장 보행 동선 확보로 치운 도면 객체
   function draw(m, conf, sel) {
+    if (clearedIds.size) m = { ...m, objects: m.objects.map((o) => (clearedIds.has(o.id) && !o.deleted ? { ...o, deleted: true, cleared: true } : o)) };
     needCompile = true;
     const tD0 = performance.now();
     invalidate(true);   // 장면이 바뀜: 다시 그리고 그림자도 다시
@@ -1276,13 +1278,17 @@ export function mount(el, opts0) {
       if (pr.type === 'fence') { fenceSegs.push(pr); continue; }
       if (pr.type === 'streettree') continue;   // 수목 묶음에서 그림
       const gk = ruleKey(pr), pm = gk && GLB.get(gk) ? GLB.place(gk, { fit: 'native' }) : null; if (!pm) continue;
-      pm.position.set(X, groundAt(pr.x, pr.y), Z); pm.rotation.y = (pr.rot || 0) * Math.PI / 180; if (pr.scale) pm.scale.x = pr.scale; if (pr.mirror) pm.scale.z *= -1; dyn.add(pm);
+      pm.position.set(X, groundAt(pr.x, pr.y), Z); pm.rotation.y = (pr.rot || 0) * Math.PI / 180; if (pr.scale) pm.scale.x = pr.scale;
+      if (pr.s) { const sc = Array.isArray(pr.s) ? pr.s : [pr.s, pr.s, pr.s]; pm.scale.set(pm.scale.x * sc[0], pm.scale.y * sc[1], pm.scale.z * sc[2]); }   // 앵커 크기 배율 (현장 사진 비례)
+      if (pr.mirror) pm.scale.z *= -1; dyn.add(pm);
     }
     if (fenceSegs.length) fences(fenceSegs);
     for (const c of present ? [] : conf) {
-      const o = m.objects.find((q) => q.id === c.a); if (!o || o.deleted) continue;
-      const [X, Z] = P(o.x, o.y);
-      ring(X, Z, (o.r || Math.max(o.w, o.d) / 2) + 0.4, c.sev === '충돌' ? C.conflict : 0xe8b43a, 0.09, 0.18);
+      const o = c.a ? m.objects.find((q) => q.id === c.a) : null;
+      if (o && o.deleted) continue;
+      if (!o && !(c.cause === 'anchor' && c.x != null && c.kind !== '동선 확보')) continue;   // 도면 객체가 아닌 충돌(앵커끼리 등)은 그 자리에 링 (치운 주차면은 링 없음)
+      const [X, Z] = o ? P(o.x, o.y) : P(c.x, c.y);
+      ring(X, Z, (o ? (o.r || Math.max(o.w, o.d) / 2) : (c.r || 2)) + 0.4, c.sev === '충돌' ? C.conflict : 0xe8b43a, 0.09, 0.18);
     }
     if (sel && !present) {
       const o = m.objects.find((q) => q.id === sel);
@@ -1655,6 +1661,10 @@ export function mount(el, opts0) {
 
   return {
     update(m, opts = {}) { curModel = m; draw(m, opts.conflicts || [], opts.selected || null); ensure(m); },
+    // 규칙 배치·현장 앵커와의 충돌: 앵커끼리·앵커와 도면, 겹쳐 놓은 소방구역 (zones.conflicts) + 사용자가 옮기거나 더한 객체가 그 시설과 겹침 (Zones.clash)
+    zoneConflicts: (m) => zones.conflicts.concat(Zones.clash(zones, (m || curModel).objects)),
+    zoneHits: (o) => Zones.clash(zones, [{ ...o, origin: 'field' }]),
+    cleared: () => clearedIds,
     setView, focus, setGhost,
     setStakes(on) { stakesOn = !!on; draw(curModel, lastConf, lastSel); },
     setParcels(on) { if (parcelLines) { parcelLines.visible = !!on; invalidate(); } },
