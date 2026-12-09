@@ -15,7 +15,7 @@ def test_walknet():
     out = subprocess.run([NODE, str(ROOT / "tests" / "walknet_check.mjs")], capture_output=True, text=True,
                          encoding="utf-8", timeout=120, stdin=subprocess.DEVNULL)
     assert out.returncode == 0, out.stderr[-3000:]
-    assert "walknet ok 18" in out.stdout
+    assert "walknet ok 20" in out.stdout
 
 
 @pytest.mark.skipif(NODE is None, reason="node 없음")

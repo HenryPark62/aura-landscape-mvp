@@ -97,6 +97,7 @@ export function doorsOf(a, floors = 15, frame = frameOf) {
 // zones: Zones.build 결과, model: 도면 모델, opts:
 //   roadNet: Roads.build 결과(단지 밖 도로 보도·횡단보도), height(x, y): 해발 m (terrain.js at), margin: 둘레로 넓힐 거리 m(기본 30)
 //   doors: [{x, y, households?}] 공동현관을 직접 줄 때, floors: 층수 기본값(동마다 a.floors 우선), kind: 'apt'(기본)만 공동현관 추정
+//   slopeRef: 지형이 착공 전 수치지형이라 기울기는 참고 (무장애는 폭·계단 기준, metrics.bfSlope에 경사 반영 결과)
 //   frame: 동 평면 틀 함수 (Zones.aptFrame, 없으면 frameOf). zones.stairs(현관 계단)가 있으면 그 자리는 무장애가 아님
 export function build(zones, model, opts = {}) {
   const G = zones.grid, cell = G.cell, mc = Math.round((opts.margin ?? 30) / cell);
@@ -179,7 +180,13 @@ export function build(zones, model, opts = {}) {
 
   // 현관 계단·단 (zones.stairs): 지형 단차를 계단으로 내려가는 자리라 무장애 경로가 지나가지 못함 (경사로가 따로 없으면)
   const steps = new Uint8Array(N), stairs = zones.stairs || [];
-  for (const st of stairs) if (st.poly) fill(st.poly, () => 1, steps);
+  for (const st of stairs) if (st.poly && !st.est) fill(st.poly, () => 1, steps);   // est(지형 추정 단차) 계단은 무장애를 막지 않고 현관별로 '현장 확인'으로 알림
+  // 지형 추정 계단 자리와 둘레 EST_PAD m: 계단을 만든 같은 수치지형 오차가 현관 앞 경사로도 나타나므로 기울기 판정에서 뺌
+  const EST_PAD = 3, estZone = new Uint8Array(N);
+  for (const st of stairs) if (st.poly && st.est) {
+    const xs = st.poly.map((q) => q[0]), ys = st.poly.map((q) => q[1]), x0p = Math.min(...xs) - EST_PAD, x1p = Math.max(...xs) + EST_PAD, y0p = Math.min(...ys) - EST_PAD, y1p = Math.max(...ys) + EST_PAD;
+    fill([[x0p, y0p], [x1p, y0p], [x1p, y1p], [x0p, y1p]], () => 1, estZone);
+  }
 
   const MULT = [0, 1, WALK.cost.v.road, WALK.cost.v.stall, 1, 1, WALK.cost.v.verge];
   const bfW = WALK.bfWidth.v - 1e-6, bfS = WALK.bfSlope.v + 1e-9;
@@ -187,7 +194,7 @@ export function build(zones, model, opts = {}) {
   const MV = MOVES.map(([dx, dy, via]) => ({ dx, dy, off: dy * nx + dx, L: cell * Math.hypot(dx, dy), via: via.map(([a, b]) => b * nx + a) }));
   // 다익스트라. sources: 칸 번호 배열, o: { bf 무장애, pub 단지 밖 보도·횡단보도만, prev 경로 기록, target 칸 하나에 닿으면 멈춤, label 시작 칸 기록 }
   function run(sources, o = {}) {
-    const okf = o.pub ? (c) => PUBLIC(W[c]) : o.bf ? (c) => W[c] && !steps[c] && width[c] >= bfW && (!slope || slope[c] <= bfS) : (c) => W[c] > 0;
+    const okf = o.pub ? (c) => PUBLIC(W[c]) : o.bf ? (c) => W[c] && !steps[c] && width[c] >= bfW && (!slope || o.noSlope || slope[c] <= bfS || estZone[c]) : (c) => W[c] > 0;
     const ok = new Uint8Array(N); for (let c = 0; c < N; c++) if (okf(c)) ok[c] = 1;
     const cost = new Float64Array(N).fill(Infinity), len = new Float32Array(N).fill(Infinity), prev = o.prev ? new Int32Array(N).fill(-1) : null, lab = o.label ? new Int32Array(N).fill(-1) : null;
     const hp = new Heap();
@@ -243,13 +250,15 @@ export function build(zones, model, opts = {}) {
   // 문 앞 현관 계단: 같은 동 계단실 가운데(m)·뒷면(backC)이 문과 3m 안
   for (const d of doors) {
     const st = stairs.find((q) => Math.hypot((q.longX ? q.m : q.backC) - d.x, (q.longX ? q.backC : q.m) - d.y) < 3);
-    if (st) d.step = { drop: Math.round(st.drop * 100) / 100, steps: (st.steps || []).length, ramp: Math.round((st.drop / WALK.bfSlope.v) * 10) / 10 };
+    if (st) d.step = { drop: Math.round(st.drop * 100) / 100, steps: (st.steps || []).length, ramp: Math.round((st.drop / WALK.bfSlope.v) * 10) / 10, ...(st.est ? { est: true } : {}) };
   }
   for (const d of doors) if (d.cell < 0) issues.push({ rule: 'door-no-path', door: d.id, x: d.x, y: d.y, msg: `공동현관 앞 ${WALK.doorSnap.v}m 안에 보행로가 없음 (녹지·차도만)` });
 
   // 8. 지표: 단지 밖 보행망까지 거리(일반·무장애), 공동현관 → 가장 가까운 보행 출입구 우회율
   const pubSrc = []; for (let id = 0; id < N; id++) if (PUBLIC(W[id])) pubSrc.push(id);
-  const out = run(pubSrc, { prev: opts.paths }), outBf = run(pubSrc, { bf: true, prev: opts.paths });
+  // opts.slopeRef: 지형이 시공 높이가 아니라 착공 전 수치지형이면 기울기는 참고 → 무장애는 폭·계단 기준, 경사 반영 결과는 bfSlope로 따로
+  const out = run(pubSrc, { prev: opts.paths }), outBf = run(pubSrc, { bf: true, prev: opts.paths, noSlope: !!opts.slopeRef });
+  const outBfS = opts.slopeRef && slope ? run(pubSrc, { bf: true }) : null;
   function streetPath(cell, field) {
     if (!Number.isFinite(field.len[cell])) return [];
     const points = [];
@@ -272,6 +281,7 @@ export function build(zones, model, opts = {}) {
   for (const d of doors) {
     if (d.cell < 0) { d.reach = false; d.bf = false; continue; }
     d.toStreet = out.len[d.cell]; d.reach = Number.isFinite(d.toStreet); d.bf = Number.isFinite(outBf.len[d.cell]);
+    if (outBfS) d.bfSlope = Number.isFinite(outBfS.len[d.cell]);
     if (d.reach) d.toStreet = Math.round(d.toStreet * 10) / 10;
     if (opts.paths) {
       d.path = streetPath(d.cell, out);
@@ -284,8 +294,9 @@ export function build(zones, model, opts = {}) {
       const [x, y] = xy(d.cell), line = Math.hypot(d.gateAt[0] - x, d.gateAt[1] - y);
       d.prd = line > 10 ? Math.round(best.len / line * 100) / 100 : null;
     }
+    if (d.step && d.step.est) issues.push({ rule: 'door-steps-est', door: d.id, x: d.x, y: d.y, drop: d.step.drop, msg: `공동현관 앞 지형 추정 단차 ${d.step.drop}m: 수치지형으로 추정한 높이차라 무장애 판정에서 뺌 (현장 확인)` });
     if (!d.reach && d.cell >= 0) issues.push({ rule: 'door-closed', door: d.id, x: d.x, y: d.y, msg: '공동현관에서 단지 밖 보도까지 걸어 나갈 길이 없음 (울타리·녹지로 막힘)' });
-    else if (!d.bf && d.step) issues.push({ rule: 'door-steps', door: d.id, x: d.x, y: d.y, drop: d.step.drop, ramp: d.step.ramp, msg: `공동현관 앞 단차 ${d.step.drop}m${d.step.steps ? `(계단 ${d.step.steps}단)` : '(턱)'}: 무장애로 나가려면 1/12 경사로 약 ${d.step.ramp}m 필요` });
+    else if (!d.bf && d.step && !d.step.est) issues.push({ rule: 'door-steps', door: d.id, x: d.x, y: d.y, drop: d.step.drop, ramp: d.step.ramp, msg: `공동현관 앞 단차 ${d.step.drop}m${d.step.steps ? `(계단 ${d.step.steps}단)` : '(턱)'}: 무장애로 나가려면 1/12 경사로 약 ${d.step.ramp}m 필요` });
     else if (!d.bf) issues.push({ rule: 'door-not-bf', door: d.id, x: d.x, y: d.y, msg: `공동현관에서 단지 밖 보도까지 무장애 경로(유효폭 ${WALK.bfWidth.v}m·기울기 1/12)가 없음` });
     if (d.prd && d.prd > p2) issues.push({ rule: 'door-detour', door: d.id, x: d.x, y: d.y, prd: d.prd, msg: `공동현관 → 보행 출입구 우회율 ${d.prd} (${p2} 넘으면 우회적, 권장 ${p0}~${p1})` });
   }
@@ -294,10 +305,11 @@ export function build(zones, model, opts = {}) {
     publicCells: pubSrc.length, doors: doors.length, reached: reached.length, bf: doors.filter((d) => d.bf).length,
     prdMean: prds.length ? Math.round((prds.reduce((s, v) => s + v, 0) / prds.length) * 100) / 100 : null, prdMax: prds.length ? Math.max(...prds) : null,
     toStreetMax: reached.length ? Math.max(...reached.map((d) => d.toStreet)) : null, gates: gates.length, fenced, stepped: doors.filter((d) => d.step).length,
+    ...(outBfS ? { bfSlope: doors.filter((d) => d.bfSlope).length, slopeRef: true } : {}),
   };
   const checks = [
     { id: 'walk-door', label: '공동현관에서 단지 밖 보도까지 보행로', ok: doors.length > 0 && reached.length === doors.length, value: `${reached.length}/${doors.length}곳`, basis: '보행 네트워크' },
-    { id: 'walk-bf', label: `무장애 경로 (유효폭 ${WALK.bfWidth.v}m 이상·기울기 1/12 이하)`, ok: doors.length > 0 && metrics.bf === doors.length, value: `${metrics.bf}/${doors.length}곳`, basis: WALK.bfWidth.basis },
+    { id: 'walk-bf', label: `무장애 경로 (유효폭 ${WALK.bfWidth.v}m 이상·기울기 1/12 이하)`, ok: doors.length > 0 && metrics.bf === doors.length, value: `${metrics.bf}/${doors.length}곳${outBfS ? ` (수치지형 경사 반영 시 ${metrics.bfSlope}곳)` : ''}`, basis: WALK.bfWidth.basis },
     { id: 'walk-prd', label: '공동현관 → 보행 출입구 우회율', ok: metrics.prdMax == null || metrics.prdMax <= p2, value: metrics.prdMean == null ? '—' : `평균 ${metrics.prdMean} · 최대 ${metrics.prdMax}`, basis: WALK.prd.basis },
   ];
 

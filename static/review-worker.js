@@ -14,7 +14,8 @@ export function reviewWalking(model, anchors, kind, { zones, roadNet }) {
   if (!doors) return { note: '공동현관을 추정할 건물 평면이 없습니다.' };
   if (!roadNet) return { doors: positions, note: `추정 공동현관 ${doors}곳. 단지 밖 보도 자료가 없습니다. 주변 도로가 있는 수치지도와 현장 출입구 위치를 추가해 주세요.` };
   const terrain = Terrain.build(model, anchors);
-  const net = Walk.build(zones, model, { roadNet, height: terrain?.at, frame: Zones.aptFrame, kind, paths: true });
+  const slopeRef = terrain?.src === 'anchor';   // 현장 자료 지형(수치지도로 만든 착공 전 지형): 기울기는 참고. 도면 표고(spots)는 설계 높이라 그대로 판정
+  const net = Walk.build(zones, model, { roadNet, height: terrain?.at, frame: Zones.aptFrame, kind, paths: true, slopeRef });
   if (!net.metrics.publicCells) return { doors: positions, note: '도면 주변에 보도·횡단보도 칸이 없습니다. 주변 보도의 위치를 확인해 주세요.' };
   const hasEntrance = zones.entrances.some((e) => ['anchor', 'drawing', 'text'].includes(e.how))
     || !!anchors?.entrances?.length
