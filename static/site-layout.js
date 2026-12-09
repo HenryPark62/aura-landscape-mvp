@@ -5,10 +5,55 @@ import * as Zones from './zones.js';
 // opts.height: 땅 높이 함수 h(x, y) m (지형이 있을 때). 구획 계층이 현관 계단(zones.stairs)을 계산하는 데 씀
 // opts.autoGate: false면 도면·앵커에 없는 차량 문주를 규칙으로 세우지 않음 (구축 단지는 문주가 없음)
 // opts.fireZones: false면 소방차 전용구역을 규칙으로 놓지 않고 없는 것으로 판정 (구축 현황)
+// 현장 도로 종류별 도로망 구성 (cad.js ROAD_KINDS와 같은 값. 이 모듈은 Worker에서도 쓰여 cad.js를 부르지 않음)
+export const FIELD_ROAD_SPEC = {
+  car: { cls: 'complex', fwd: 1, bwd: 1, laneW: 3, sidewalk: [0, 0], markings: true },
+  fire: { cls: 'complex', fwd: 1, bwd: 0, laneW: 4, sidewalk: [0, 0] },
+};
+// 고치기 탭에서 그린 도로(model.roads, origin 'field')의 차로를 앵커 도로망(anchors.roads)에 간선으로 더함.
+//   끝점이 기존 노드 1m 안이면 그 노드, 기존 간선 중심선 (도로 폭/2 + 1m) 안이면 그 간선을 나눠 교차로를 만듦.
+//   단지 밖 도로(수치지도·도로변 선)와는 roads.fromAnchors가 교점에서 이음 (끝점을 0.5m 늘려 중심선을 넘게 함)
+export function withFieldRoads(anchors, model) {
+  const list = (model.roads || []).filter((r) => !r.deleted && FIELD_ROAD_SPEC[r.kind] && r.pts && r.pts.length >= 2);
+  if (!list.length) return anchors;
+  const base = (anchors && anchors.roads) || {}, nodes = (base.nodes || []).map((n) => ({ ...n })), edges = (base.edges || []).map((e) => ({ ...e }));
+  const pos = (id) => { const n = nodes.find((q) => q.id === id); return [n.x, n.y]; };
+  const ptsOf = (e) => [pos(e.a), ...(e.via || []), pos(e.b)];
+  const attach = (p, tag, reach) => {
+    const near = nodes.find((n) => Math.hypot(n.x - p[0], n.y - p[1]) < 1); if (near) return { id: near.id };
+    let best = null;
+    for (const e of edges) {
+      const P = ptsOf(e);
+      for (let k = 1; k < P.length; k++) {
+        const [ax, ay] = P[k - 1], [bx, by] = P[k], vx = bx - ax, vy = by - ay, L2 = vx * vx + vy * vy || 1, t = Math.max(0, Math.min(1, ((p[0] - ax) * vx + (p[1] - ay) * vy) / L2));
+        const q = [ax + vx * t, ay + vy * t], d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        if (d < reach && (!best || d < best.d)) best = { e, k, q, d };
+      }
+    }
+    const id = tag;
+    if (!best) { nodes.push({ id, x: p[0], y: p[1] }); return { id, free: true }; }
+    nodes.push({ id, x: best.q[0], y: best.q[1] });
+    const P = ptsOf(best.e), e = best.e;
+    edges.splice(edges.indexOf(e), 1, { ...e, b: id, via: P.slice(1, best.k) }, { ...e, id: `${e.id}~${id}`, a: id, via: P.slice(best.k, -1) });
+    return { id };
+  };
+  for (const r of list) {
+    const P = r.pts.map(([x, y]) => [x, y]), ext = (a, b) => { const dx = a[0] - b[0], dy = a[1] - b[1], L = Math.hypot(dx, dy) || 1; return [a[0] + dx / L * 0.5, a[1] + dy / L * 0.5]; };
+    const reach = (r.w || 6) / 2 + 1;
+    const ja = attach(P[0], `${r.id}a`, reach), jb = attach(P[P.length - 1], `${r.id}b`, reach), a = ja.id, b = jb.id;
+    // 기존 도로에 붙지 않은 끝은 0.5m 늘림 (밖 도로 중심선 위에서 끝나도 교점이 생기게)
+    const grow = (j, p, q) => { if (!j.free) return; const n = nodes.find((z) => z.id === j.id), e = ext(p, q); n.x = e[0]; n.y = e[1]; };
+    grow(ja, P[0], P[1]); grow(jb, P[P.length - 1], P[P.length - 2]);
+    edges.push({ id: r.id, a, b, via: P.slice(1, -1), spec: { ...FIELD_ROAD_SPEC[r.kind] }, field: true });
+  }
+  return { ...(anchors || {}), roads: { ...base, nodes, edges } };
+}
+
 export function buildLayout(model, anchors, opts = {}) {
-  const net0 = Roads.fromAnchors(anchors, model.boundary);
+  const net0 = Roads.fromAnchors(withFieldRoads(anchors, model), model.boundary);
   let roadNet = net0 ? Roads.build(net0) : null;
-  const zones = Zones.build(model, { anchors, roadNet, height: opts.height || null, kind: opts.kind, autoGate: opts.autoGate, fireZones: opts.fireZones });
+  const fieldWalks = (model.roads || []).filter((r) => !r.deleted && r.kind === 'walk' && r.pts && r.pts.length >= 2);
+  const zones = Zones.build(model, { anchors, roadNet, height: opts.height || null, kind: opts.kind, autoGate: opts.autoGate, fireZones: opts.fireZones, fieldWalks });
   // 단지 진입로: 출입구가 바깥 도로(수치지도·앵커 도로)에 닿은 경계로 나가면 그 도로까지 잇고 다시 만듦. 직접 그린 도로(앵커 roads)가 이미 12m 안에 닿아 있으면 그대로
   if (net0) {
     let n = net0;
