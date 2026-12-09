@@ -42,7 +42,9 @@ function loadLodIndex() {
 const masterOf = (key) => key.startsWith('kr:') ? key.slice(3) : FILES[key] || null;
 const STATIC_LEVEL = new Set(['pine', 'hackberry', 'metasequoia', 'multistem', 'lawn', 'granite', 'woodDeck', 'gravel', 'epdm']);   // 수목(인스턴싱)·바닥 재질
 const hasLods = (key) => !!(lodIndex && lodIndex[masterOf(key)]);
-const firstLevel = (key) => HQ ? 0 : STATIC_LEVEL.has(key) ? 1 : 2;
+// 처음 받는 단계: 수목·바닥 재질은 화면 어디서나 보여 고화질이면 바로 최고 단계. 시설은 고화질도 1K(1단계)로 먼저 열고 가까워지면 2K
+// (고화질 첫 진입 데이터 약 36MB → 줄임. 휴대폰·저화질은 그대로 2단계부터)
+const firstLevel = (key) => STATIC_LEVEL.has(key) ? (HQ ? 0 : 1) : HQ ? 1 : 2;
 function loadLevel(key, lv) {
   const id = `${key}#${lv}`;
   if (!pending.has(id)) {
@@ -112,7 +114,8 @@ async function loadGround(key) {
   groundMeta = groundMeta || fetch(`${GROUND_BASE}ground.json`).then((r) => r.json());
   const meta = (await groundMeta)[key.slice(7)]; if (!meta) return null;
   const tl = new THREE.TextureLoader(), name = key.slice(7);
-  const [map, normal] = await Promise.all([tl.loadAsync(`${GROUND_BASE}${name}_c.webp`), tl.loadAsync(`${GROUND_BASE}${name}_n.webp`)]);
+  const sfx = HQ ? '' : '_s';   // 휴대폰·저화질: 512px 판 (tools/make_ground.py small)
+  const [map, normal] = await Promise.all([tl.loadAsync(`${GROUND_BASE}${name}_c${sfx}.webp`), tl.loadAsync(`${GROUND_BASE}${name}_n${sfx}.webp`)]);
   map.colorSpace = THREE.SRGBColorSpace;
   for (const t of [map, normal]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; }
   return { ground: true, map, normal, meta, obj: new THREE.Group(), size: new THREE.Vector3(1, 1, 1) };
@@ -197,7 +200,7 @@ export const get = (key) => (hasLods(key) ? best(key) : ready.get(key)) || null;
 export function place(key, opts) {
   const a = get(key); if (!a) return null;
   const g = new THREE.Group();
-  if (!hasLods(key) || HQ || STATIC_LEVEL.has(key)) { g.add(fitted(a, opts)); return g; }
+  if (!hasLods(key) || STATIC_LEVEL.has(key)) { g.add(fitted(a, opts)); return g; }
   // 시설: 거리별 단계. 가진 단계로 먼저 채우고, 가까워지면 더 좋은 단계를 받아 끼움 (updateLods)
   const lod = new THREE.LOD(), span = Math.max(a.size.x, a.size.y, a.size.z);
   const near = Math.max(18, span * 3), far = Math.max(45, span * 7);
@@ -228,7 +231,7 @@ export function updateLods(camera) {
   for (const lod of lods) {
     if (!lod.parent) { lods.delete(lod); continue; }
     lod.getWorldPosition(_wp); const d = _wp.distanceTo(camera.position), u = lod.userData;
-    const want = d < u.near ? 0 : d < u.far ? 1 : 2;
+    const want = d < u.near ? 0 : d < u.far || HQ ? 1 : 2;   // 고화질은 멀어도 1단계 아래로 내리지 않음
     if (u.have.has(want) || pending.has(`${u.key}#${want}`) && !ready.get(`${u.key}#${want}`)) continue;   // 이미 있거나 받는 중
     const al = ready.get(`${u.key}#${want}`);   // 필요한 단계 하나만 받음 (중간 단계는 건너뜀)
     if (al) addLevel(lod, al, want); else loadLevel(u.key, want).then((x) => { if (x && lod.parent) addLevel(lod, x, want); });
