@@ -178,7 +178,8 @@
     $app.innerHTML = `
     <div class="page-title intro">
       <div><h1>어떤 조경 공간을 원하세요?</h1>
-        <dl class="site-facts"><div><dt>대상지</dt><dd>단지 내 공터 ${SITE.width}m × ${SITE.height}m</dd></div><div><dt>고정</dt><dd>가운데 산책로, 남·북 출입구</dd></div><div><dt>쉼터 후보</dt><dd>${SITE.candidates || 20}곳</dd></div></dl></div>
+        <dl class="site-facts"><div><dt>대상지</dt><dd>단지 내 공터 ${SITE.width}m × ${SITE.height}m</dd></div><div><dt>고정</dt><dd>가운데 산책로, 남·북 출입구</dd></div><div><dt>쉼터 후보</dt><dd>${SITE.candidates || 20}곳</dd></div></dl>
+        <p class="route small"><b>의견이 가는 곳</b> 입주민 요청·투표 → 입주자대표회의·관리주체 → 조경 설계·시공 담당 검토 → 도면 반영 · 진행 상황은 3단계 '검토'에서 확인</p></div>
     </div>
     <div class="listen">
       <div class="listen-main">

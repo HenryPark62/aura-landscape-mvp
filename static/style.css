@@ -489,3 +489,7 @@ svg.plot.pinnable{cursor:crosshair;touch-action:manipulation}
 .group-table tr.sep th,.group-table tr.sep td{border-top:2px solid var(--hair-strong)}
 .group-table td.top b{color:var(--accent-text)}
 @media (max-width:720px){ .group-table td span.muted{display:none} .group-table .vote-table th,.group-table .vote-table td{font-size:13px;padding-right:6px} }
+
+/* 의견이 가는 곳 (설문: 의견 전달 방법을 모름 34명, 반영 여부 확인 어려움 19명) */
+.route{margin:10px 0 0;color:var(--muted);line-height:1.6}
+.route b{color:var(--ink);margin-right:6px}

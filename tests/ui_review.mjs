@@ -69,7 +69,7 @@ function finish(code, out) {
   setTimeout(() => process.exit(code), 15000).unref();
 }
 let stage = 'Chrome 시작';
-setTimeout(() => { console.error(`timeout: ${stage}`); finish(1); }, 60000);
+setTimeout(() => { console.error(`timeout: ${stage}`); finish(1); }, 180000);   // CI 러너에서 계절별 일조 분석이 1분을 넘기기도 함
 
 // --remote-debugging-port=0 → 실제 포트는 stderr에 나옴
 const wsUrl = await new Promise((resolve, reject) => {

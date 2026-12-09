@@ -297,12 +297,11 @@
     if (!MODEL || pickingDrawing) {
       $app.innerHTML = `<section class="f-hero">
         <div class="f-hero-text">
-          <p class="f-kicker">공동주택 조경 설계·개선 의사결정 지원</p>
-          <h1>조경 도면을 올리면<br>3D로 세워 보고, 고친 내용은 도면으로 돌아감</h1>
-          <ol class="f-flow"><li><b>1</b>DWG·DXF 도면 올리기</li><li><b>2</b>3D에서 보고 고치기</li><li><b>3</b>수정 도면·준공도면 받기</li></ol>
+          <h1>조경 도면 올리기</h1>
+          <p class="f-lead">DWG·DXF를 올리면 3D로 세워 보고, 현장에서 고친 내용은 수정 도면·준공도면으로 받음</p>
           <div class="f-drop" id="drop">
             <input type="file" id="file" accept=".dxf,.dwg,.json,.zip,.shp,.dbf,.shx,.prj,.cpg" multiple hidden>
-            <p><b>DWG·DXF 파일을 여기에 끌어 놓기</b><br><span class="muted small">배경도와 식재·시설 도면을 한 번에 여러 장 · 외부참조로 묶인 도면은 같은 자리에 합침 · 수치지도(zip·SHP·DXF)를 함께 올리면 땅 높이까지</span></p>
+            <p><b>파일을 여기에 끌어 놓기</b><br><span class="muted small">배경도·식재·시설 도면을 여러 장 한 번에. 수치지도(zip·SHP·DXF)를 같이 올리면 땅 높이도 반영</span></p>
             <div class="f-drop-btns"><button class="btn primary f-pick" data-act="pick">파일 고르기</button><button class="btn" data-act="sampleset">예시 단지 묶음 3장</button><button class="btn" data-act="sampleset" data-set="old-before">노후 단지 현황</button><button class="btn" data-act="sampleset" data-set="old-after">노후 단지 리모델링 계획</button><button class="btn" data-act="sample">예시 광장 1장</button></div>
           </div>
           ${MODEL ? '<button class="btn" data-act="cancel-reopen">현재 도면으로 돌아가기</button>' : ''}
@@ -542,6 +541,7 @@
           <div id="walk-detail" class="f-walk-detail f-bubble walk" role="dialog" aria-label="동선 안내" hidden></div></div>
           <p id="analysis-legend" class="small" role="status" hidden></p>
           <p class="f-hint" id="hint"></p>
+          <p class="f-basis small muted">치수와 위치는 도면 값 그대로 · 나무는 심을 때 규격 높이라 자라면 더 커짐</p>
         </section>
         <aside class="f-side" id="side"></aside>
       </div>`;
@@ -827,10 +827,10 @@
     const moved = o.moved ? r1(Math.hypot(o.x - o.x0, o.y - o.y0)) : 0;
     const badge = o.origin === 'field' ? ['field', '현장 추가'] : moved ? ['moved', `${moved}m 이동`] : ['design', '원 설계'];
     const name = o.label && o.label !== t.label ? o.label : t.label || o.label;
-    const meta = [o.label && o.label !== t.label ? t.label : null, o.spec, o.cat === 'tree' || o.cat === 'shrub' ? `수관 ø${r1(o.r ? o.r * 2 : o.w)}m` : o.w ? `${r1(o.w)}×${r1(o.d)}m` : o.r ? `ø${r1(o.r * 2)}m` : null].filter(Boolean).join(' · ');
+    const meta = [o.label && o.label !== t.label ? esc(t.label) : null, o.spec ? `${esc(C.specText(o.spec) || '')} <small class="f-spec">${esc(o.spec)}</small>` : null, o.cat === 'tree' || o.cat === 'shrub' ? `수관 ø${r1(o.r ? o.r * 2 : o.w)}m` : o.w ? `${r1(o.w)}×${r1(o.d)}m` : o.r ? `ø${r1(o.r * 2)}m` : null].filter(Boolean).join(' · ');
     const nc = sc.length && o.cat !== 'obstacle' ? C.nearestClear(CUR, o.id) : null;
     return `<section class="f-selcard ${sc.some((c) => c.sev === '충돌') ? 'bad' : sc.length ? 'mid' : ''}" aria-label="선택한 객체">
-      <header><i class="f-sw ${swOf(t, o.cat)}"></i><div class="f-selname"><b>${esc(name)}</b><span>${esc(o.id)}${meta ? ` · ${esc(meta)}` : ''}</span></div>
+      <header><i class="f-sw ${swOf(t, o.cat)}"></i><div class="f-selname"><b>${esc(name)}</b><span>${esc(o.id)}${meta ? ` · ${meta}` : ''}</span></div>
         <span class="f-badge ${badge[0]}">${badge[1]}</span><button class="f-x" data-act="unsel" aria-label="선택 해제">×</button></header>
       ${sc.length ? `<ul class="f-issues">${sc.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}"><b>${esc(c.kind)}</b> ${esc(c.msg.replace(/^[^:]*: /, ''))}</li>`).join('')}</ul>` : '<p class="f-ok">충돌 없음</p>'}
       ${whatIf(o)}
@@ -921,7 +921,7 @@
         <p class="small muted">수목·시설을 빼기로 하면 변경 기록에 추가됩니다. 주차면은 CAD에서 확인해 주세요.</p>
         ${suggested.length > 1 ? `<button class="btn sm" data-act="apply-clearance">수목·시설 ${suggested.length}건을 제거 변경으로 추가</button>` : ''}
         <ul class="f-conf">${proposals.map(c => `<li class="mid">${c.a ? `<button class="link" data-selid="${esc(c.a)}">${esc(c.a)}</button> ` : ''}${esc(c.msg)}${c.a ? ` <button class="btn sm" data-clearance="${esc(c.a)}">제거 변경 추가</button>` : ''}</li>`).join('')}</ul></div>` : ''}`);
-    const walk = sec('walk', 'rev-walk', '동선·일조', '☀️·🚶 메뉴로 3D에 표시', '<section class="f-group" id="site-analysis" aria-label="보행·일조 분석"></section>');
+    const walk = sec('walk', 'rev-walk', '동선·일조', '3D 위 일조·동선 메뉴로 표시', '<section class="f-group" id="site-analysis" aria-label="보행·일조 분석"></section>');
     const dHard = designL.filter((c) => c.sev === '충돌');
     const hidN = (f) => hidden.filter(f).length;
     const design = sec('design', 'rev-design', '원 설계 참고', `${designL.length}건 · 승인 도면에서 읽은 것이라 판정 참고`,
