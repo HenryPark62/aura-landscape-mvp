@@ -777,6 +777,22 @@
   ]
  },
  {
+  "id": "KR-PRK-003",
+  "key": "KR-PRK-003_straight_ramp",
+  "name": "지하주차장 출입구 (직선 경사로)",
+  "category": "출입",
+  "description": "정문에서 곧게 들어가 내려가는 두 차로 경사로. 화강석 옹벽·난간벽 + 아래쪽 유리 캐노피 + 높이 제한봉 + 터널 입구. 앱에서는 경사로 자리의 지면을 뚫어 속이 보임",
+  "inferred": "폭 7.1m(안쪽 6.5m)·길이 24m·깊이 3.3m(경사 약 15%), 캐노피·제한봉 높이",
+  "size_m": [
+   7.16,
+   24.08,
+   7.1
+  ],
+  "triangles": 684,
+  "how_made": "tools/make_kr_assets.py 코드 모델링",
+  "reference": "실제 신축 단지 로드뷰·단지 사진 (내부 참고, 저장소 밖)"
+ },
+ {
   "id": "KR-WAL-001",
   "key": "KR-WAL-001_noise_barrier",
   "name": "방음벽 (10m 모듈)",

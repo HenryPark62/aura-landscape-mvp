@@ -38,6 +38,9 @@ MATS = {
     "red": dict(color=(0.78, 0.14, 0.12), rough=0.45),
     "yellow": dict(color=(0.96, 0.76, 0.12), rough=0.45),
     "orange": dict(color=(0.92, 0.45, 0.12), rough=0.45),
+    "asphalt": dict(color=(0.20, 0.20, 0.21), rough=0.9),
+    "tunnel": dict(color=(0.03, 0.03, 0.035), rough=1.0),
+    "kr_hole": dict(color=(0, 0, 0), rough=1.0),
     "lime": dict(color=(0.50, 0.76, 0.16), rough=0.4, metal=0.3),
     "beige": dict(color=(0.86, 0.82, 0.74), rough=0.6),
     "solar": dict(color=(0.08, 0.12, 0.22), rough=0.15, metal=0.6),
@@ -259,7 +262,49 @@ def bollard_stone():
     return m
 
 
+# ------------------------------------------------------------ 지하주차장 직선 경사로 (정문에서 곧게 들어가 내려감)
+#   들어가는 쪽 = −y 끝(지면), 내려가는 쪽 = +y 끝(지하 drop m, 문틀·터널 입구). 두 차로(안쪽 폭 6.5m) + 양옆 옹벽·난간벽 + 아래 절반 유리 캐노피 + 높이 제한봉
+#   재질 kr_hole 판은 앱에서 지면을 뚫는 데만 씀 (보이지 않음)
+def straight_ramp(W=7.1, L=24.0, drop=3.3, wall=0.3, cap=1.1):
+    m = Mesh(); h = W / 2; iw = h - wall; y0, y1, yf = -L / 2, L / 2, L / 2 - 2.5
+    quad = lambda mat, a, b, c, d: m.add(mat, np.array([a, b, c, d], float), np.array([[0, 1, 2], [0, 2, 3]]))   # noqa: E731
+    quad("kr_hole", (-iw, y0, 0.03), (iw, y0, 0.03), (iw, y1, 0.03), (-iw, y1, 0.03))
+    quad("asphalt", (-iw, y0, 0.0), (iw, y0, 0.0), (iw, yf, -drop), (-iw, yf, -drop))                  # 경사면
+    quad("asphalt", (-iw, yf, -drop), (iw, yf, -drop), (iw, y1, -drop), (-iw, y1, -drop))            # 아래 평평한 구간
+    zs = lambda y: -drop * min(1.0, (y - y0) / (yf - y0))                                             # noqa: E731
+    for x0, x1, mat in ((-0.12, -0.04, "yellow"), (0.04, 0.12, "yellow"), (-iw + 0.15, -iw + 0.27, "white"), (iw - 0.27, iw - 0.15, "white")):   # 중앙선(복선)·가장자리선
+        quad(mat, (x0, y0 + 0.5, zs(y0 + 0.5) + 0.02), (x1, y0 + 0.5, zs(y0 + 0.5) + 0.02), (x1, yf, -drop + 0.02), (x0, yf, -drop + 0.02))
+    for sg in (-1, 1):                                                                                # 옹벽 + 지면 위 난간벽
+        xa, xb = sorted((sg * iw, sg * h)); box(m, "granite", xa, y0, -drop - 0.2, xb, y1, cap)
+        box(m, "granite_dark", xa - 0.03, y0, cap, xb + 0.03, y1, cap + 0.08)                         # 두겁석
+        box(m, "yellow", xa, y0 - 0.02, 0.0, xb, y0 + 0.25, cap)                                      # 들머리 보호대
+    box(m, "granite", -h, y1 - wall, -drop + 2.5, h, y1, cap)                                         # 아래 끝 벽 (입구 위)
+    quad("tunnel", (-iw, y1 - wall - 0.01, -drop), (iw, y1 - wall - 0.01, -drop), (iw, y1 - wall - 0.01, -drop + 2.5), (-iw, y1 - wall - 0.01, -drop + 2.5))
+    box(m, "yellow", -iw, y1 - wall - 0.06, -drop + 2.3, iw, y1 - wall, -drop + 2.5)                  # 입구 위 높이 표시 띠
+    # 캐노피: 아래쪽 2/3. 벽 위 기둥 + 가로보 + 얕은 박공 유리
+    ca = y0 + L / 3; top = 3.0; ridge = 3.55
+    for y in np.arange(ca, y1 + 0.01, (y1 - ca) / 5):
+        for sg in (-1, 1):
+            boxc(m, "dark_metal", sg * (h - wall / 2), y, cap, 0.12, 0.12, top - cap)
+        tube(m, "dark_metal", np.array([[-h + wall / 2, y, top], [0, y, ridge], [h - wall / 2, y, top]]), 0.05, 8)
+    for sg in (-1, 1):
+        quad("glass", (sg * (h - wall / 2), ca, top + 0.05), (0, ca, ridge + 0.05), (0, y1, ridge + 0.05), (sg * (h - wall / 2), y1, top + 0.05))
+        tube(m, "dark_metal", np.array([[sg * (h - wall / 2), ca, top], [sg * (h - wall / 2), y1, top]]), 0.05, 8)
+    tube(m, "dark_metal", np.array([[0, ca, ridge], [0, y1, ridge]]), 0.05, 8)
+    # 높이 제한봉 (들머리 안쪽 3m)
+    yb = y0 + 3.0
+    for sg in (-1, 1):
+        boxc(m, "dark_metal", sg * (h - wall / 2), yb, cap, 0.14, 0.14, 2.75 - cap)
+    tube(m, "yellow", np.array([[-h + wall / 2, yb, 2.6], [h - wall / 2, yb, 2.6]]), 0.07, 10, cap=True)
+    for x in np.linspace(-iw + 0.6, iw - 0.6, 5):
+        tube(m, "dark_metal", np.array([[x - 0.25, yb, 2.6], [x + 0.25, yb, 2.6]]), 0.075, 10)
+    return m
+
+
 ASSETS = [
+    ("KR-PRK-003", "straight_ramp", "지하주차장 출입구 (직선 경사로)", "출입", straight_ramp, {},
+     "정문에서 곧게 들어가 내려가는 두 차로 경사로. 화강석 옹벽·난간벽 + 아래쪽 유리 캐노피 + 높이 제한봉 + 터널 입구. 앱에서는 경사로 자리의 지면을 뚫어 속이 보임",
+     "폭 7.1m(안쪽 6.5m)·길이 24m·깊이 3.3m(경사 약 15%), 캐노피·제한봉 높이"),
     ("KR-WAT-001", "reflecting_pool", "반사 수조 + 낙수벽", "수경시설", reflecting_pool, {"L": 20, "W": 4},
      "중앙 마당 긴 반사 수조. 화강석 2단 테두리, 끝에 화강석 낙수벽과 물막", "수조 길이·폭(사진에서 약 4×20m로 판독), 테두리 단 높이, 낙수벽 높이 1.25m"),
     ("KR-FAC-001", "cafe_pavilion", "카페 파빌리온", "휴게", cafe_pavilion, {"W": 9, "D": 5},

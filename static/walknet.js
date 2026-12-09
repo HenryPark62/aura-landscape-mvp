@@ -74,7 +74,7 @@ function isDong(a, texts = isDong.texts || []) {
   let ar = 0; for (let i = 0, j = a.pts.length - 1; i < a.pts.length; j = i++) ar += a.pts[j][0] * a.pts[i][1] - a.pts[i][0] * a.pts[j][1];
   if (Math.abs(ar) / 2 < 60) return false;
   const nm = a.name || texts.filter((q) => !q.leader && q.s && ptIn([q.x, q.y], a.pts)).map((q) => q.s).join(' ');
-  return !/상가|점포|근린|판매|관리|경로|노인|주민|경비/.test(nm);
+  return !/상가|점포|근린|판매|관리|경로|노인|주민|경비|커뮤니티|티하우스|카페/.test(nm);
 }
 // 아파트 동 평면 틀 (zones.js aptFrame과 같은 규칙, 그쪽이 있으면 opts.frame으로 받아 씀): 긴 두 면 중 더 평평한 쪽이 앞면,
 // 계단실은 뒷면으로 튀어나옴. 계단실(뒤로 튀어나온 면 묶음)이 안 보이면 26m마다 하나로 봄

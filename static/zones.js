@@ -128,9 +128,11 @@ export function annexName(model, a) {
 export function annexKind(model, a) {
   if (!a || a.cls !== 'building' || !a.pts || a.pts.length < 3) return null;
   const nm = String(annexName(model, a) || ''); let ar = 0; for (let i = 0, j = a.pts.length - 1; i < a.pts.length; j = i++) ar += a.pts[j][0] * a.pts[i][1] - a.pts[i][0] * a.pts[j][1];
-  if (/\d+\s*동/.test(nm) && !/상가|관리|경로|경비/.test(nm)) return null;
+  if (/\d+\s*동/.test(nm) && !/상가|관리|경로|경비|커뮤니티|티하우스/.test(nm)) return null;
   if (/경비/.test(nm) || Math.abs(ar) / 2 < 40) return 'guard';
   if (/상가|점포|근린|판매/.test(nm)) return 'shop';
+  if (/티하우스|카페/.test(nm)) return 'teahouse';   // 주민 카페 티하우스 (계획 생성기, 에셋 건물)
+  if (/커뮤니티|주민공동/.test(nm)) return 'community';   // 새로 짓는 주민공동시설 건물 (계획 생성기)
   if (/관리|경로|노인|주민/.test(nm)) return 'office';
   return null;
 }
