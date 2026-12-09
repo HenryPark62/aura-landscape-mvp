@@ -27,7 +27,7 @@ export const LAW = {
   stall: { v: [2.5, 5.0], unit: 'm', label: '주차단위구획 일반형 (2019년 3월 전 승인 단지는 2.3×5.0)', basis: '주차장법 시행규칙 제3조제1항', ok: false },
   gateWidth: { v: 5.5, unit: 'm', label: '주차장 출입구 너비 (50대 이상, 또는 출구·입구 분리)', basis: '주차장법 시행규칙 제6조제1항제4호', ok: true },
   ramp: { v: { width2: 6.5, inner: 6, slopeCurve: 14, slopeStraight: 17, height: 2.3 }, label: '지하주차장 경사로: 곡선 2차로 폭 6.5m·내변반경 6m·경사 14%(직선 17%)·높이 2.3m', basis: '주차장법 시행규칙 제6조제1항제5호', ok: true },
-  fireZone: { v: [6, 12], unit: 'm', label: '소방자동차 전용구역: 100세대 이상 아파트, 동마다 전면 또는 후면 1곳 이상 (크기 6×12m)', basis: '소방기본법 시행령 제7조의12·제7조의13, 별표 2의5', ok: false },
+  fireZone: { v: [6, 12], unit: 'm', label: '소방자동차 전용구역: 100세대 이상 아파트, 동마다 전면 또는 후면 1곳 이상 (크기 6×12m). 한 구역에서 여러 동에 접근할 수 있으면 공유 (공유로 보는 거리: 동에서 구역 가운데까지 13m, 설계 기본값)', basis: '소방기본법 시행령 제7조의12·제7조의13, 별표 2의5', ok: false },
   speedHump: { label: '지하주차장 출입구 등 과속방지턱 (높이 7.5~10cm, 너비 1m 이상)', basis: '주택건설기준 등에 관한 규칙 제6조제3항제2호', ok: true },
   crosswalk: { v: { stripe: 0.45, gap: 0.45, minWidth: 4 }, label: '횡단보도 노면표시: 줄 폭 45cm·간격 45cm 안팎, 횡단보도 폭 4m 이상', basis: '도로교통법 시행규칙 별표 6 (532 횡단보도표시)', ok: false },
   streetTreeGap: { v: 8, unit: 'm', label: '가로수 심는 간격 (도로변 보도 바깥 녹지 띠)', basis: '가로수 조성 및 관리규정 (산림청 고시)', ok: false },
@@ -309,41 +309,69 @@ export function build(model, opts = {}) {
   }
   for (const o of anchors.objects || []) { const r = Math.ceil(3 / cell), ci = ix(o.x), cj = iy(o.y); for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) if (inGrid(ci + di, cj + dj) && Math.hypot(di, dj) * cell <= 3) noFire[(cj + dj) * nx + ci + di] = 1; }
   // 규칙 6: 소방자동차 전용구역 (6×12m). 동마다 한 곳: 건물에서 2~10m, 주차면·녹지와 겹치지 않고, 소방차가 닿는 포장면
+  //   1차(차도 옆): 차도에 닿고(구역 어딘가가 차도 칸 1m 안) 구역 전체가 차도에서 FW+1m 안 = 긴 변을 차도에 대고 나란히 (한쪽 끝만 차도에 닿고 보행축으로 들어간 자리는 X). 짧은 변만 차도에 닿고 보행축으로 들어가는 자리는 X
+  //   여러 동 공유: 1차 구역이 이미 그 동에서 FW/2+10m 안이면 그 동은 따로 두지 않음 (시행령 제7조의13 단서: 하나의 전용구역에서 여러 동에 접근 가능한 경우)
+  //   2차(차로 위): 남은 동은 단지 안 차도 위에 노면표시로 (구역 60% 넘게가 차도 칸, 1차와 같은 나란함 조건. 차로를 막는 것은 허용: 소방차가 서는 자리)
+  //   3차(비상차로): 그래도 남은 동만, 출입구에서 폭 4m 넘게 이어진 포장면에. 한쪽 긴 변을 포장 가장자리(녹지·건물)에 붙이고 반대쪽에 PASS m 넘게 포장을 남기며,
+  //   동과 동 사이 틈(어느 한 축으로 양쪽 GAP m 안에 건물)은 피함 (동 사이 보행축·보행 광장 한가운데를 막지 않게)
+  const ROADSIDE = 1, PASS = 3, GAP = 15, ROADMAX = LAW.fireZone.v[0] + 1, roadD = new Float32Array(N).fill(Infinity);
+  { const q = []; for (let id = 0; id < N; id++) if (cls[id] === K.ROAD) { roadD[id] = 0; q.push(id); }
+    for (let h = 0; h < q.length; h++) { const u = q[h], ui = u % nx, uj = (u - ui) / nx;
+      for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const vi = ui + di, vj = uj + dj; if (!inGrid(vi, vj)) continue; const v = vj * nx + vi; if (roadD[v] === Infinity && roadD[u] + cell <= ROADMAX) { roadD[v] = roadD[u] + cell; q.push(v); } } } }
+  const anyRoad = roadD.some((d) => d === 0);
+  const clsAt = (x, y) => { const i = ix(x), j = iy(y); return inGrid(i, j) ? cls[j * nx + i] : K.OUT; };
+  const paved = (x, y) => { const c = clsAt(x, y); return c === K.HARD || c === K.ROAD; };
   const polyArea = (pts) => { let t = 0; for (let a = 0, b = pts.length - 1; a < pts.length; b = a++) t += pts[b][0] * pts[a][1] - pts[a][0] * pts[b][1]; return Math.abs(t) / 2; };
   const buildings = model.areas.filter((a) => a.cls === 'building').map((a) => ({ ...a, area: a.area || polyArea(a.pts) }));
+  const bigs = buildings.filter((b) => (b.area || 0) >= 150);   // 경비실·부속동 제외
   const haveFire = (model.objects || []).filter((o) => o.type === 'firezone' && !o.deleted).length;
+  let fireCovered = 0, fireShared = 0;
   if (planted && !haveFire) {
-    const [FW, FD] = LAW.fireZone.v, placed = [];
+    const [FW, FD] = LAW.fireZone.v, placed = [], REACH = FW / 2 + 10;
     const dSeg = (px, py, a, b) => { const vx = b[0] - a[0], vy = b[1] - a[1], L = vx * vx + vy * vy || 1, t = Math.max(0, Math.min(1, ((px - a[0]) * vx + (py - a[1]) * vy) / L)); return Math.hypot(px - a[0] - vx * t, py - a[1] - vy * t); };
     const dPoly = (px, py, pts) => { let d = Infinity; for (let a = 0, b = pts.length - 1; a < pts.length; b = a++) d = Math.min(d, dSeg(px, py, pts[a], pts[b])); return d; };
-    for (const bd of buildings) {
-      if ((bd.area || 0) < 150) continue;   // 경비실·부속동 제외
+    const covered = (bd) => placed.some((q) => dPoly(q.x, q.y, bd.pts) <= REACH);
+    const place = (bd, pass) => {
       const bb = bd.bb || [Math.min(...bd.pts.map((q) => q[0])), Math.min(...bd.pts.map((q) => q[1])), Math.max(...bd.pts.map((q) => q[0])), Math.max(...bd.pts.map((q) => q[1]))];
       let best = null;
       for (let y = bb[1] - 14; y <= bb[3] + 14; y += 1) for (let x = bb[0] - 14; x <= bb[2] + 14; x += 1) {
         const i = ix(x), j = iy(y); if (!inGrid(i, j)) continue; const id = j * nx + i;
         if ((cls[id] !== K.HARD && cls[id] !== K.ROAD) || clear[id] < FW / 2) continue;
         if (fireReach && fireReach[id] === Infinity) continue;
-        const db = dPoly(x, y, bd.pts); if (db < FW / 2 + 2 || db > FW / 2 + 10) continue;
+        const db = dPoly(x, y, bd.pts); if (db < FW / 2 + 2 || db > REACH) continue;
         if (placed.some((q) => Math.hypot(q.x - x, q.y - y) < FD + 2)) continue;
         for (const rot of [0, 90, 45, 135]) {
-          const a = rot * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a); let ok = true;
+          const a = rot * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), P = (u, v) => [x + u * ca - v * sa, y + u * sa + v * ca];
+          let ok = true, touch = false, far = false, onRoad = 0, n = 0;
           for (let u = -FD / 2; u <= FD / 2 && ok; u += 1) for (let v = -FW / 2; v <= FW / 2; v += 1) {
-            const qi = ix(x + u * ca - v * sa), qj = iy(y + u * sa + v * ca), c = inGrid(qi, qj) ? cls[qj * nx + qi] : K.OUT;
+            const [px, py] = P(u, v), qi = ix(px), qj = iy(py), c = clsAt(px, py);
             if (c !== K.HARD && c !== K.ROAD) { ok = false; break; }
             if (noFire[qj * nx + qi]) { ok = false; break; }   // 진입 광장 등 지정 포장·앵커 시설
-            if (lane && lane[qj * nx + qi] <= 3) { ok = false; break; }   // 차로(중심선 3m 안)를 막지 않음
+            if (pass !== 'lane' && lane && lane[qj * nx + qi] <= 3) { ok = false; break; }   // 차로(중심선 3m 안)를 막지 않음 (2차 제외)
+            n++; if (c === K.ROAD) onRoad++;
+            const rd = roadD[qj * nx + qi]; if (rd <= ROADSIDE) touch = true; if (rd > ROADMAX) far = true;
           }
           if (!ok) continue;
+          const frac = (v, f) => { let k = 0, n = 0; for (let u = -FD / 2; u <= FD / 2; u += 1) { n++; if (f(...P(u, v))) k++; } return k / n; };
+          if (pass === 'road' || pass === 'lane') { if (anyRoad && (!touch || far)) continue; if (pass === 'lane' && onRoad < 0.6 * n) continue; }
+          else {
+            const hug = (sg) => frac(sg * (FW / 2 + 1), paved) < 0.5 && [1, 2, PASS].every((dv) => frac(-sg * (FW / 2 + dv), paved) > 0.7);
+            if (!hug(1) && !hug(-1)) continue;
+            // 구역 변에서 바깥으로 GAP m 안에 건물이 있나 (변을 따라 여러 줄로 쏨). 짧은 축·긴 축 어느 쪽이든 양쪽 다 건물이면 동 사이 틈
+            const hit = (sg, alongU) => { for (let t = -1; t <= 1; t += 0.5) for (let r = 0.5; r <= GAP; r += 0.5) {
+              const [px, py] = alongU ? P(sg * (FD / 2 + r), t * FW / 2) : P(t * FD / 2, sg * (FW / 2 + r)); if (clsAt(px, py) === K.BUILDING) return true; } return false; };
+            if ((hit(1, false) && hit(-1, false)) || (hit(1, true) && hit(-1, true))) continue;
+          }
           const score = Math.abs(db - (FW / 2 + 4)) + (cls[id] === K.ROAD ? 0 : 1.5);   // 건물에서 4m쯤, 차도 위를 조금 선호
           if (!best || score < best.score - 1e-9) best = { x, y, rot, score };
           break;
         }
       }
-      if (best) { placed.push(best); props.push({ type: 'firezone', x: best.x, y: best.y, rot: best.rot + 90, w: FW, d: FD, rule: 'fire-per-building', for: bd.name || null }); }
-    }
-    const nb = buildings.filter((b) => (b.area || 0) >= 150).length;
-    if (placed.length < nb) issues.push({ rule: 'fire-zone', n: nb - placed.length, msg: `소방차 전용구역(6×12m)을 놓을 자리가 없는 동 ${nb - placed.length}곳` });
+      if (best) { placed.push(best); props.push({ type: 'firezone', x: best.x, y: best.y, rot: best.rot + 90, w: FW, d: FD, rule: 'fire-per-building', on: pass, for: bd.name || null }); }
+    };
+    for (const pass of anyRoad ? ['road', 'lane', 'path'] : ['road']) for (const bd of bigs) if (!covered(bd)) place(bd, pass);
+    fireCovered = bigs.filter(covered).length; fireShared = Math.max(0, fireCovered - placed.length);   // 공유: 구역보다 많은, 구역이 닿는 동 수
+    if (fireCovered < bigs.length) issues.push({ rule: 'fire-zone', n: bigs.length - fireCovered, msg: `소방차 전용구역(6×12m)을 놓을 자리가 없는 동 ${bigs.length - fireCovered}곳` });
   }
   // 현장 앵커 시설: 그대로 놓음. 방음벽은 선을 따라 10m 모듈
   for (const o of anchors.objects || []) props.push({ type: o.type, x: o.x, y: o.y, rot: o.rot || 0, mirror: !!o.mirror, rule: 'anchor', label: o.label || null });   // mirror: 좌우 반전 (곡선 경사로가 굽는 방향 등)
@@ -439,8 +467,8 @@ export function build(model, opts = {}) {
     const w = Math.min(...stalls.map((q) => q.w || 0));
     checks.push({ id: 'stall-size', label: LAW.stall.label, ok: w >= LAW.stall.v[0] - 0.01 ? true : null, value: `주차면 ${stalls.length}칸, 너비 ${w}m`, basis: LAW.stall.basis, note: w < LAW.stall.v[0] ? '2019년 3월 전 기준(2.3m)으로 그려진 도면' : null });
   }
-  const fz = props.filter((q) => q.type === 'firezone').length + haveFire, nbig = buildings.filter((b) => (b.area || 0) >= 150).length;
-  if (planted && nbig) checks.push({ id: 'fire-zone', label: LAW.fireZone.label, ok: fz >= nbig, value: `동 ${nbig}곳 / 전용구역 ${fz}곳${haveFire ? '' : ' (규칙 배치)'}`, basis: LAW.fireZone.basis });
+  const fz = props.filter((q) => q.type === 'firezone').length + haveFire, nbig = bigs.length;
+  if (planted && nbig) checks.push({ id: 'fire-zone', label: LAW.fireZone.label, ok: haveFire ? fz >= nbig : fireCovered >= nbig, value: `동 ${nbig}곳 / 전용구역 ${fz}곳${haveFire ? '' : ` (규칙 배치${fireShared ? `, ${fireShared}개 동은 이웃 동과 공유` : ''})`}`, basis: LAW.fireZone.basis });
 
   const area = {}; for (let id = 0; id < N; id++) if (cls[id]) area[cls[id]] = (area[cls[id]] || 0) + cell * cell;
   const line = (cells) => cells.filter((_, q) => q % 4 === 0 || q === cells.length - 1).map((u) => [cx(u % nx), cy((u - (u % nx)) / nx)]);
