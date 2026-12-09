@@ -46,6 +46,9 @@ body.field main{max-width:1400px}
 .f-views{position:absolute;left:10px;bottom:46px;display:flex;flex-wrap:wrap;gap:4px;z-index:2}
 .f-canvas-wrap{position:relative}
 .f-analysis-mode{position:absolute;bottom:8px;left:10px;display:flex;align-items:center;gap:6px;padding:4px 8px;background:#fff;border:1px solid var(--hair);border-radius:6px;font-size:13px}
+.f-views .f-iconbtn{display:inline-flex;align-items:center;gap:4px;padding:0 8px}   /* 일조(해)·동선(사람) 아이콘 메뉴 */
+.f-views .f-iconbtn .f-emoji{font-size:18px;line-height:1}
+.f-analysis-mode[hidden]{display:none}   /* 화면에는 시점 옆 일조·동선 메뉴. 선택 상자는 상태 보관용 */
 .f-analysis-mode select{font:inherit;min-height:32px;max-width:58vw}
 #analysis-legend{margin:6px 10px}
 .f-walk-detail{margin:8px 10px;padding:10px 12px;background:#f3f8f8;border:1px solid #c8dedc;border-radius:8px;font-size:14px}
@@ -71,6 +74,7 @@ body.field main{max-width:1400px}
 .f-views button[aria-pressed=true]{background:var(--accent);border-color:var(--accent-line);color:var(--on-accent);font-weight:700}
 .f-viewmenu{position:relative}
 .f-views .f-viewbtn{font-weight:700}
+.f-views .f-viewbtn[aria-pressed=true]{background:var(--accent);border-color:var(--accent-line);color:var(--on-accent)}   /* 일조·동선이 켜져 있으면 메뉴 버튼도 강조 */
 .f-viewlist{display:none;position:absolute;left:0;top:100%;padding-top:4px;flex-direction:column;gap:4px;min-width:100%}
 .f-viewlist button{white-space:nowrap;text-align:left}
 .f-viewlist .f-viewpresent{margin-top:4px;border-top:2px solid var(--hair-strong)}

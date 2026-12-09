@@ -123,6 +123,15 @@ async function fieldReview() {
   await until("document.querySelector('#analysis-legend').innerText.includes('평지 가정') && document.querySelector('.f-walk-arrow.accessible') && document.querySelector('#walk-entrance').value==='0'", '무장애 경로로 전환');
   await overlay('');
   await until("document.querySelector('#analysis-legend').hidden && document.querySelector('#walk-detail').hidden", '기본 3D 복원');
+  // 시점 옆 일조·동선 메뉴: 메뉴로 고르면 같은 분석이 켜지고, 한쪽을 켜면 다른 쪽은 꺼짐, '끄기'로 기본 3D
+  const menuText = "[...document.querySelectorAll('#views .f-viewbtn')].map((b) => b.getAttribute('aria-label') || b.innerText).join('|')";
+  await until("!document.querySelector('.f-analysis-mode') || document.querySelector('.f-analysis-mode').offsetParent === null", '분석 선택 상자는 숨김');
+  await click('[data-analysis="winter"]');
+  await until(`(${menuText}).includes('일조: 겨울') && document.querySelector('#analysis-legend').innerText.includes('9~15시')`, '일조 메뉴로 겨울 일조');
+  await click('[data-analysis="walk"]');
+  await until(`(${menuText}).includes('동선: 보행') && (${menuText}).includes('일조: 끔') && document.querySelector('#analysis-mode').value === 'walk'`, '동선 메뉴로 바꾸면 일조는 꺼짐');
+  await click('[data-analysis=""][data-menu="walk"]');
+  await until(`(${menuText}).includes('동선: 끔') && document.querySelector('#analysis-legend').hidden`, '동선 끄기');
   await click('button[role="tab"][data-tab="review"]');
   await until("!!document.querySelector('.f-sun-map')", '보행·일조 계산');
   const initial = await js("document.querySelector('#site-analysis').innerText");

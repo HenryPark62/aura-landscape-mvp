@@ -314,7 +314,7 @@
           <div class="f-stats" id="status"></div>
           <div class="f-canvas-wrap"><div class="f-canvas" id="stage"><p class="viewer-msg">3D 불러오는 중…</p></div>
           <div class="f-views" id="views"></div>
-          <label class="f-analysis-mode">분석 보기 <select id="analysis-mode">
+          <label class="f-analysis-mode" hidden>분석 보기 <select id="analysis-mode">
             <option value="">기본 3D</option>
             <optgroup label="환산 일조시간"><option value="spring">봄 일조 · 3월 21일</option><option value="summer">여름 일조 · 6월 21일</option><option value="winter">겨울 일조 · 12월 21일</option></optgroup>
             <optgroup label="현관 → 외부 보도"><option value="walk">보행 동선</option><option value="accessible">무장애 동선</option></optgroup>
@@ -425,16 +425,37 @@
     }
     legend.textContent = viewerFailed ? '3D 표시를 열 수 없습니다. 검토 탭에서 분석을 확인하세요. ' + text : text;
   }
+  // 분석 보기: 일조·동선 메뉴 (시점 메뉴와 같은 방식). 고른 값은 숨긴 #analysis-mode에 넣어 분석 표시·범례·검토 탭이 그대로 읽음.
+  //  3D 분석 표시는 한 번에 하나라 한쪽을 켜면 다른 쪽은 꺼짐
+  const ANALYSIS_MENUS = [
+    { key: 'sun', name: '일조', title: '계절별 환산 일조시간 (지면·외벽·시설 상단)', items: [['spring', '봄 · 3월 21일'], ['summer', '여름 · 6월 21일'], ['winter', '겨울 · 12월 21일']],
+      icon: '<span class="f-emoji" aria-hidden="true">☀️</span>' },
+    { key: 'walk', name: '동선', title: '공동현관 → 단지 밖 보도 경로', items: [['walk', '보행 동선'], ['accessible', '무장애 동선']],
+      icon: '<span class="f-emoji" aria-hidden="true">🚶</span>' },
+  ];
+  const analysisMode = () => (document.getElementById('analysis-mode') || {}).value || '';
+  function analysisMenu(M) {
+    const cur = analysisMode(), on = M.items.find(([k]) => k === cur);
+    const state = on ? on[1].split(' · ')[0].replace(' 동선', '') : '끔';   // 켜져 있으면 아이콘 옆에 지금 값 (여름·보행·무장애)
+    return `<div class="f-viewmenu"><button class="f-viewbtn f-iconbtn" aria-haspopup="true" aria-pressed="${!!on}" aria-label="${M.name}: ${state}" title="${M.name}: ${state} · ${M.title}">${M.icon}${on ? `<span class="f-iconstate">${state}</span>` : ''} <span aria-hidden="true">▾</span></button>`
+      + `<div class="f-viewlist" role="menu">${M.items.map(([k, t]) => `<button role="menuitemradio" data-analysis="${k}" aria-pressed="${cur === k}" aria-checked="${cur === k}">${t}</button>`).join('')}`
+      + `<button role="menuitemradio" class="f-viewpresent" data-analysis="" data-menu="${M.key}" aria-pressed="${!on}" aria-checked="${!on}">끄기</button></div></div>`;
+  }
+  function setAnalysis(mode) {
+    const s = document.getElementById('analysis-mode'); if (!s || s.value === mode) { renderViews(); return; }
+    s.value = mode; s.dispatchEvent(new Event('change', { bubbles: true }));   // 기존 처리(syncReview·renderOverlay)를 그대로 탐
+  }
   function renderViews() {
     const el = document.getElementById('views'); if (!el) return;
     const cur = viewer ? viewer.view() : 'oblique';
     // 시점 버튼 하나로 묶음: 마우스를 올리거나(키보드·터치는 눌러서 포커스) 아래로 네 시점이 펼쳐짐. 버튼 이름은 지금 시점
     const views = [['oblique', '비스듬히'], ['top', '위에서'], ['eye', '사람 눈높이'], ['floor', `${floorOf()}층${S.profile.kind === 'apt' ? ' 창' : ''}에서`]];
     const now = (views.find(([k]) => k === cur) || views[0])[1];
-    //  발표 보기(충돌·선택 표시를 숨기고 천천히 돌아봄)는 시점과 함께 켜고 끄는 모드라 목록 맨 아래 구분선 밑에 따로 둠
-    el.innerHTML = `<div class="f-viewmenu"><button class="f-viewbtn" aria-haspopup="true" title="시점 바꾸기">시점: ${now}${S.present ? ' · 발표' : ''} <span aria-hidden="true">▾</span></button>`
+    //  발표 보기(충돌·선택 표시를 숨기고 천천히 돌아봄)는 시점과 함께 켜고 끄는 모드라 목록 맨 아래 구분선 밑에 따로 둠. 켜짐은 항목 색으로만 표시
+    el.innerHTML = `<div class="f-viewmenu"><button class="f-viewbtn" aria-haspopup="true" title="시점 바꾸기">시점: ${now} <span aria-hidden="true">▾</span></button>`
       + `<div class="f-viewlist" role="menu">${views.map(([k, t]) => `<button role="menuitemradio" data-view="${k}" aria-pressed="${cur === k}" aria-checked="${cur === k}">${t}</button>`).join('')}`
-      + `<button role="menuitemcheckbox" class="f-viewpresent" data-act="present" aria-pressed="${!!S.present}" aria-checked="${!!S.present}" title="충돌·선택 표시를 숨기고 천천히 돌아봄">발표 보기${S.present ? ' 켜짐' : ''}</button></div></div>`;
+      + `<button role="menuitemcheckbox" class="f-viewpresent" data-act="present" aria-pressed="${!!S.present}" aria-checked="${!!S.present}" title="충돌·선택 표시를 숨기고 천천히 돌아봄">발표 보기</button></div></div>`
+      + ANALYSIS_MENUS.map(analysisMenu).join('');
   }
   function renderSide(opts = {}) {
     const el = document.getElementById('side'); if (!el) return;
@@ -865,6 +886,7 @@
     if (d.act === 'print') { window.print(); return; }
     if (d.act === 'parcels') { S.parcelsOn = S.parcelsOn === false; if (viewer) viewer.setParcels(S.parcelsOn); renderSide(); save(); return; }   // 지적선 켜기·끄기 (앵커 parcels)
     if (d.act === 'present') { S.present = !S.present; if (viewer) viewer.setPresent(S.present); renderViews(); save(); return; }
+    if (d.analysis !== undefined) { const M = ANALYSIS_MENUS.find((q) => q.key === d.menu); if (d.analysis === '' && M && !M.items.some(([k]) => k === analysisMode())) { renderViews(); return; } setAnalysis(d.analysis); return; }   // '끄기'는 그 메뉴가 켜져 있을 때만
     if (d.view) { if (!viewer) return; d.view === 'floor' ? viewer.setView('floor', floorOf()) : viewer.setView(d.view); setTimeout(renderViews, 0); return; }
     if (d.tab) { S.tab = d.tab; renderSide(); save(); return; }
     if (d.prof) {
@@ -920,7 +942,7 @@
   });
   document.addEventListener('change', (e) => {
     const t = e.target;
-    if (t.id === 'analysis-mode') { syncReview(); renderOverlay(); return; }
+    if (t.id === 'analysis-mode') { syncReview(); renderOverlay(); renderViews(); return; }
     if (t.id === 'walk-entrance') {
       walkTarget = t.value === '' ? null : +t.value;
       renderOverlay().then(() => document.getElementById(t.id)?.focus()); return;
