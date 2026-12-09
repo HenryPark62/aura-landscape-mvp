@@ -298,14 +298,12 @@ def old_square(seed, tile=2.4):
 
 
 def old_asphalt(seed, tile=4.0):
-    """낡은 아스팔트: 바랜 회색 + 거북등 금 + 땜질한 짙은 사각 자국"""
+    """낡은 아스팔트: 바랜 회색 + 큰 얼룩 + 거북등 금"""
     r = rng(seed)
     color, height = chips(seed, (92, 92, 90), [(128, 126, 120), (70, 70, 70), (150, 146, 138)], tile=tile, size=0.004, density=0.9, dark=0.12)
     img = Image.fromarray(np.clip(color, 0, 255).astype(np.uint8)); dr = ImageDraw.Draw(img); px = N / tile
-    for _ in range(5):   # 땜질 자국
-        x, y, w, h = r.random() * N, r.random() * N, r.uniform(0.6, 1.8) * px, r.uniform(0.5, 1.4) * px
-        for ox in (-N, 0, N):
-            for oy in (-N, 0, N): dr.rectangle([x + ox, y + oy, x + ox + w, y + oy + h], fill=(58, 58, 60))
+    # 땜질 자국은 타일(4m)마다 같은 자리에 되풀이되어 보여서 넣지 않음. 바랜 얼룩만 크게
+    color = np.asarray(img, float) * (0.9 + 0.16 * noise(rng(seed + 7), scale=256, octaves=2)[..., None]); img = Image.fromarray(np.clip(color, 0, 255).astype(np.uint8))
     cr = noise(rng(seed + 5), scale=48, octaves=2)   # 거북등 금: 노이즈 등고선
     lines = (np.abs((cr * 9) % 1 - 0.5) < 0.025) & (noise(rng(seed + 6), scale=96, octaves=2) > 0.55)
     color = np.asarray(img, float); color[lines] *= 0.55
@@ -352,7 +350,7 @@ def main(only=None) -> None:
         meta["old_square"] = save("old_square", c, h, 2.4, strength=4, rough=0.93, label="구축 시멘트 보도블록 300각 (금·얼룩)")
     if want("old_asphalt"):
         c, h = old_asphalt(73)
-        meta["old_asphalt"] = save("old_asphalt", c, h, 4.0, strength=1.5, rough=0.95, label="낡은 아스팔트 (거북등 금·땜질)")
+        meta["old_asphalt"] = save("old_asphalt", c, h, 4.0, strength=1.5, rough=0.95, label="낡은 아스팔트 (바랜 얼룩·거북등 금)")
     if only:
         p.write_text(json.dumps(meta, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         print("갱신:", ", ".join(k for k in meta if k in only)); return
