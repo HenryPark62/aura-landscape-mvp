@@ -1,6 +1,8 @@
 // 도면 +x 동, +y 북. 서울 기준일의 직달광을 수평 지면에 투영한다.
 // NOAA 태양 위치 근사식 https://gml.noaa.gov/grad/solcalc/solareqns.PDF
 import { KIND, buildingAnchor, buildingFloors, extraTrees, treeDimensions } from './site-layout.js';
+import { receivingSurfaces } from './solar-receivers.js';
+import * as Terrain from './terrain.js';
 
 export const SEASONS = {
   spring: { date: '3월 21일', day: 80, start: 0, end: 24 },
@@ -67,7 +69,7 @@ function castShadows(grid, buildings, trees, roofs, sun, light, summer) {
   }
 }
 
-export function solarFields(model, anchors, kind, props = [], surfaces = []) {
+export function solarFields(model, anchors, kind, props = [], surfaces = [], types = {}) {
   const boundary = model.boundary;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const [x, y] of boundary) {
@@ -79,10 +81,14 @@ export function solarFields(model, anchors, kind, props = [], surfaces = []) {
   const grid = { x0, y0, cell, nx, ny };
   const mask = new Uint8Array(nx * ny); // 0 대지 밖, 1 지면, 2 건물
   raster(grid, boundary, (k) => { mask[k] = 1; });
-  const buildings = model.areas.filter((a) => a.cls === 'building' && a.pts.length >= 3).map((a) => {
+  const terrain = Terrain.build(model, anchors);
+  const ground = terrain ? (x,y) => terrain.at(x,y) - terrain.base : () => 0;
+  const buildings = model.areas.filter((a) => a.cls === 'building' && a.pts.length >= 3).map((a, index) => {
     raster(grid, a.pts, (k) => { if (mask[k]) mask[k] = 2; });
     const anchor = buildingAnchor(a, anchors);
-    return { pts: a.pts, h: buildingFloors(a, anchor, kind) * KIND[kind].fh,
+    const floors = buildingFloors(a, anchor, kind);
+    return { pts: a.pts, floors, h: floors * KIND[kind].fh, name: a.name || anchor?.name || `건물 ${index + 1}`,
+      base: Terrain.footprintHeights(a.pts, ground).top,
       assumed: kind !== 'apt' || !(a.floors || anchor?.floors) };
   });
   const dims = treeDimensions(anchors), trees = [];
@@ -91,11 +97,16 @@ export function solarFields(model, anchors, kind, props = [], surfaces = []) {
     const override = dims.treeOv(o);
     if (override?.remove && !o.anchorTree) continue;
     const evergreen = override?.as ? /소나무|해송|곰솔|적송|잣나무|전나무|주목|향나무/.test(override.as) : o.evergreen || o.type === 'conifer';
-    trees.push({ x: o.x, y: o.y, r: dims.treeR(o), h: dims.treeTop(o), evergreen });
+    trees.push({ id:o.id, label:o.label, x: o.x, y: o.y, r: dims.treeR(o), h: dims.treeTop(o), evergreen });
   }
   const count = mask.reduce((sum, v) => sum + (v === 1), 0);
   const roofs = surfaces.filter((o) => o.roof > 0);
-  const amenities = surfaces.map(({ id, label, pts, x, y }) => {
+  const assets = [...model.objects, ...props].filter((o) => !o.deleted && o.cat !== 'tree' && o.cat !== 'obstacle' && o.type !== 'streettree')
+    .map((o) => ({...types[o.type], ...o, h:o.h ?? types[o.type]?.h})).filter((o) => Number.isFinite(o.h));
+  const solids = surfaces.filter(o=>o.solid>0).map(o=>({pts:o.pts,h:o.solid,base:ground(o.x,o.y)}));
+  const masses = [...buildings,...solids];
+  const receivers = receivingSurfaces(buildings, trees, roofs, assets, ground, solids);
+  const amenities = surfaces.filter(o=>!o.solid).map(({ id, label, pts, x, y }) => {
     const cells = [];
     raster(grid, pts, (k) => { if (mask[k] === 1) cells.push(k); });
     // 한 칸보다 좁은 벤치 등은 중앙 위치의 값으로 표시한다.
@@ -111,11 +122,13 @@ export function solarFields(model, anchors, kind, props = [], surfaces = []) {
     for (let t = season.start + 0.125; t < season.end; t += 0.25) {
       const sun = sunlight(season.day, t);
       if (sun.up <= 0) continue;
-      light.fill(1); castShadows(grid, buildings, trees, roofs, sun, light, key === 'summer');
+      receivers.accumulate(key, sun);
+      light.fill(1); castShadows(grid, masses, trees, roofs, sun, light, key === 'summer');
       for (let k = 0; k < mask.length; k++) if (mask[k] === 1) hours[k] += 0.25 * light[k];
       daylight += 0.25;
     }
     let total = 0, twoHours = 0;
+    receivers.summarize(key);
     for (let k = 0; k < hours.length; k++) if (mask[k] === 1) {
       total += hours[k]; if (hours[k] >= 2) twoHours++;
     }
@@ -123,5 +136,5 @@ export function solarFields(model, anchors, kind, props = [], surfaces = []) {
     periods[key] = { hours, daylight, mean: count ? total / count : null, twoHourShare: count ? twoHours / count : null };
   }
   return { grid, mask, periods, count, buildings: buildings.length, assumed: buildings.filter((b) => b.assumed).length,
-    trees: trees.length, roofs: roofs.length, amenities: amenities.map(({ cells, ...a }) => ({ ...a, count: cells.length })) };
+    trees: trees.length, roofs: roofs.length, receivers: receivers.data, amenities: amenities.map(({ cells, ...a }) => ({ ...a, count: cells.length })) };
 }

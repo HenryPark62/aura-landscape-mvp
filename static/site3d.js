@@ -560,13 +560,7 @@ export function mount(el, opts0) {
   const pavingAreas = model.areas.filter((a) => a.cls === 'paving');
   const buildings = model.areas.filter((a) => a.cls === 'building');
   // 동 바닥 높이 (지형): 바닥면 꼭짓점·안쪽 표본의 땅 높이 중 가장 높은 곳에 세우고(top), 가장 낮은 곳(low)까지는 기단으로 메움
-  const bBase = buildings.map((a) => {
-    const xs = a.pts.map((q) => q[0]), ys = a.pts.map((q) => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-    const hs = a.pts.map(([x, y]) => TY(...P(x, y)));
-    for (let j = 0; j <= 4; j++) for (let i = 0; i <= 4; i++) { const x = x0 + ((x1 - x0) * i) / 4, y = y0 + ((y1 - y0) * j) / 4; if (ptIn([x, y], a.pts)) hs.push(TY(...P(x, y))); }
-    return { top: Math.max(...hs), low: Math.min(...hs) };
-  });
-  // 도면 점이 어느 동 안이면 그 동 바닥 높이, 아니면 땅 높이 (동 1층에 붙은 지하주차장 입구 등)
+  const bBase = buildings.map(a => Terrain.footprintHeights(a.pts, (x,y) => TY(...P(x,y))));
   const groundAt = (x, y) => { const [X, Z] = P(x, y); if (TER) for (let i = 0; i < buildings.length; i++) { const a = buildings[i]; if (ptIn([x, y], a.pts)) return bBase[i].top; } return TY(X, Z); };
   // 단지 종류에 따라 건물 모양이 바뀜: 아파트 15층 / 상가 2층(유리 1층, 차양) / 주택 2층(박공지붕, 울타리)
 
@@ -574,7 +568,9 @@ export function mount(el, opts0) {
   const ctx = new THREE.Group(); ctx.userData.isCtx = true; scene.add(ctx);
   let ctxGeoms = [], ctxMats = [], ctxInst = [], skirtD = 0;
   // '위에서' 보기: 고층 동을 배치도처럼 낮춤. 동마다 제 바닥(base)을 기준으로 누름 (지형이 있으면 동 바닥 높이가 서로 다름)
+  let analysis;
   function ctxFlatten(s) {
+    analysis?.setHeightScale(s);
     for (const o of ctx.children) { const f = o.userData.flat; if (!f) continue; o.position.y = f.base + f.ly * s; if (!o.isSprite) o.scale.y = s; }
     const t3 = new THREE.Object3D();
     for (const { im, list } of ctxInst) { list.forEach((t, i) => { t3.position.set(t[0], t[6] + t[1] * s, t[2]); t3.scale.set(t[3], t[4] * s, t[5]); t3.updateMatrix(); im.setMatrixAt(i, t3.matrix); }); im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); }
@@ -1417,7 +1413,7 @@ export function mount(el, opts0) {
 
   // ---------- 누르기: 객체 고르기 / 땅 좌표
   const ray = new THREE.Raycaster(); ray.layers.enable(LABEL_LAYER); const ndc = new THREE.Vector2(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  function hitAt(ev) {
+  function hitAt(ev, inspect = false) {
     const b = renderer.domElement.getBoundingClientRect();
     ndc.set(((ev.clientX - b.left) / b.width) * 2 - 1, -((ev.clientY - b.top) / b.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
@@ -1427,12 +1423,12 @@ export function mount(el, opts0) {
     let pt = ray.ray.intersectPlane(floor, g) ? { x: g.x + cx, y: cy - g.z } : null;
     if (pt && TER) for (let k = 0; k < 4; k++) { floor.constant = -TY(g.x, g.z); if (!ray.ray.intersectPlane(floor, g)) break; pt = { x: g.x + cx, y: cy - g.z }; }   // 지형: 땅 높이 면으로 몇 번 고쳐 맞춤
     floor.constant = 0;
-    return { id, pt };
+    return { id, pt, receiver: inspect ? analysis?.pick(ray, hit?.distance ?? Infinity) : null };
   }
   let down = null;
   const cv = renderer.domElement;
   const onDown = (ev) => { down = { x: ev.clientX, y: ev.clientY, t: performance.now() }; };
-  const onUp = (ev) => { if (!down) return; const mv = Math.hypot(ev.clientX - down.x, ev.clientY - down.y), dt = performance.now() - down.t; down = null; if (mv < 8 && dt < 700 && onPick) onPick(hitAt(ev)); };
+  const onUp = (ev) => { if (!down) return; const mv = Math.hypot(ev.clientX - down.x, ev.clientY - down.y), dt = performance.now() - down.t; down = null; if (mv < 8 && dt < 700 && onPick) onPick(hitAt(ev, true)); };
   const onMove = (ev) => { if (ev.pointerType === 'mouse' && !ev.buttons && onHover) { onHover(hitAt(ev)); invalidate(); } };
   cv.addEventListener('pointerdown', onDown); cv.addEventListener('pointerup', onUp); cv.addEventListener('pointermove', onMove);
 
@@ -1683,12 +1679,17 @@ export function mount(el, opts0) {
     });
   }
   ensure(model);
-  const analysis = analysisLayer(scene, P, TY, invalidate);
+  analysis = analysisLayer(scene, P, TY, invalidate);
 
   return {
     update(m, opts = {}) { curModel = m; draw(m, opts.conflicts || [], opts.selected || null); ensure(m); },
     setView, focus, setGhost,
-    setAnalysis: analysis.show,
+    setAnalysis(data, mode) {
+      // 창틀·발코니가 분석면 앞을 덮지 않게 일조 모드에서는 층별 분석 외피와 기존 동 이름표를 그린다.
+      const facadeMode = !!data?.solar?.receivers.buildings.length && !!data.solar.periods[mode];
+      for (const part of ctx.children) if (!part.isSprite) part.visible = !facadeMode;
+      analysis.show(data, mode);
+    },
     setStakes(on) { stakesOn = !!on; draw(curModel, lastConf, lastSel); },
     setParcels(on) { if (parcelLines) { parcelLines.visible = !!on; invalidate(); } },
     hasParcels: () => !!parcelLines,

@@ -46,6 +46,17 @@ function inside([x, y], pts) {
 }
 
 // 지형 만들기. 반환 { at(x, y) 해발 m, base 대지 평균, min, max (대지 안), src: 'anchor' | 'spots' } 또는 null(평지)
+export function footprintHeights(pts, ground) {
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0=Math.min(...xs), x1=Math.max(...xs), y0=Math.min(...ys), y1=Math.max(...ys);
+  const heights = pts.map(([x,y]) => ground(x,y));
+  for (let j=0; j<=4; j++) for (let i=0; i<=4; i++) {
+    const x=x0+(x1-x0)*i/4, y=y0+(y1-y0)*j/4;
+    if (inside([x,y],pts)) heights.push(ground(x,y));
+  }
+  return {top:Math.max(...heights), low:Math.min(...heights)};
+}
+
 export function build(model, anchors) {
   let at = null, src = '';
   if (anchors && anchors.terrain) { at = grid(anchors.terrain); src = 'anchor'; }

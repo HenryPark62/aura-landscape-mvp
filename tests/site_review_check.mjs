@@ -9,6 +9,22 @@ const base = { boundary: rect(0, 0, 48, 48), ext: [0, 0, 48, 48], objects: [], a
 const at = (x, y) => y * 48 + x;
 const fields = (model, anchors = null, kind = 'apt') => solarFields(model, anchors, kind, [], cad.reviewSurfaces(model));
 const light = fields(base);
+// 겨울 남향·북향, 맞은편 동이 가리는 저층과 열린 고층, 옥상·시설 상단을 같은 좌표계에서 비교.
+const northWing = { cls:'building', name:'101동', floors:10, pts:rect(12,28,32,38) };
+const southWing = { cls:'building', name:'102동', floors:6, pts:rect(4,10,40,18) };
+const facadeModel = { ...base, areas:[northWing,southWing], objects:[
+  {id:'bench',cat:'facility',x:22,y:21,h:0.5},{id:'high',cat:'facility',x:22,y:21,h:32}] };
+const rec = fields(facadeModel).receivers;
+const block = rec.buildings[0].summary.winter;
+assert.equal(block.floors[9][0], 0);
+assert.equal(block.floors[9][4], 6);
+assert.ok(block.floors[0][4] < block.floors[9][4]);
+assert.equal(block.roof, 6);
+assert.ok(rec.periods.winter[rec.tops[0].probe] < rec.periods.winter[rec.tops[1].probe]);
+const reverse = fields({...facadeModel,areas:[{...northWing,pts:[...northWing.pts].reverse()},southWing]}).receivers;
+assert.deepEqual(reverse.buildings[0].summary.winter, block);
+const open = fields({...facadeModel, areas:[northWing]}).receivers.buildings[0].summary.winter;
+assert.equal(open.floors[0][4], 6);
 assert.equal(light.count, 48 * 48);
 assert.equal(light.periods.summer.mean, 6);
 assert.equal(light.periods.winter.mean, 6);

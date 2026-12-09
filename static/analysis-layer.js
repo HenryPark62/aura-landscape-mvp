@@ -5,13 +5,14 @@ export function analysisLayer(scene, project, ground, invalidate) {
   const group = new THREE.Group();
   group.name = 'site-analysis';
   scene.add(group);
-  let current, mode;
+  let current, mode, heightScale = 1;
 
   function clear() {
     for (const mesh of group.children) {
       mesh.geometry.dispose();
       mesh.material.map?.dispose();
       mesh.material.dispose();
+      if (mesh.isInstancedMesh) mesh.dispose();
     }
     group.clear();
   }
@@ -34,6 +35,57 @@ export function analysisLayer(scene, project, ground, invalidate) {
     }
     const mat = new THREE.MeshBasicMaterial({ map: tex, alphaTest: 0.1, opacity: 0.82, transparent: true, depthWrite: false, toneMapped: false });
     const mesh = new THREE.Mesh(geom, mat); mesh.renderOrder = 4; group.add(mesh);
+    surfaceColors(s.receivers, season, period.daylight);
+  }
+
+  function surfaceColors(receivers, season, daylight) {
+    const hours = receivers.periods[season];
+    const color = new THREE.Color();
+    function tint(value) {
+      const f = daylight ? value / daylight : 0;
+      return color.setRGB((36+212*f)/255, (60+156*f)/255, (115-35*f)/255, THREE.SRGBColorSpace);
+    }
+    const batches = receivers.buildings.map(() => ({pos:[], rgb:[], panels:[]}));
+    function face(batch, vertices, value) {
+      tint(value);
+      for (const v of vertices) { batch.pos.push(...v); batch.rgb.push(color.r,color.g,color.b); }
+    }
+    for (const wall of receivers.walls) {
+      const {a,c,nx,ny,bi,first,fh} = wall;
+      const [ax,az] = project(a[0]+nx*0.09,a[1]+ny*0.09);
+      const [cx,cz] = project(c[0]+nx*0.09,c[1]+ny*0.09);
+      for (let f=0; f<receivers.buildings[bi].floors; f++) {
+        const lo=fh*f, hi=fh*(f+1), p=[ax,lo,az], q=[cx,lo,cz], r=[ax,hi,az], t=[cx,hi,cz];
+        face(batches[bi], [p,q,r,q,t,r], hours[first+f]);
+        batches[bi].panels.push(first+f);
+      }
+    }
+    receivers.buildings.forEach((b,i) => {
+      const batch = batches[i];
+      if (b.roofProbes?.length) {
+        const mean = b.roofProbes.reduce((v,k)=>v+hours[k],0)/b.roofProbes.length;
+        const pts = b.pts.map(([x,y])=>new THREE.Vector2(...project(x,y)));
+        for (const tri of THREE.ShapeUtils.triangulateShape(pts,[])) {
+          face(batch,tri.map(k=>[pts[k].x,b.h+0.12,pts[k].y]),mean);
+        }
+      }
+      if (!batch.pos.length) return;
+      const geometry=new THREE.BufferGeometry();
+      geometry.setAttribute('position',new THREE.Float32BufferAttribute(batch.pos,3));
+      geometry.setAttribute('color',new THREE.Float32BufferAttribute(batch.rgb,3));
+      const mesh=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,toneMapped:false}));
+      mesh.userData.facade=true; mesh.position.y=b.base; mesh.scale.y=heightScale; group.add(mesh);
+      mesh.userData.building=i; mesh.userData.panels=batch.panels;
+    });
+    if (!receivers.tops.length) return;
+    const marks = new THREE.InstancedMesh(new THREE.SphereGeometry(1,10,6),new THREE.MeshBasicMaterial({toneMapped:false}), receivers.tops.length);
+    const transform = new THREE.Object3D();
+    receivers.tops.forEach((o,i) => {
+      const [x,z]=project(o.x,o.y), radius=Math.max(0.28,Math.min(1.6,o.r*0.8));
+      transform.position.set(x,ground(x,z)+o.h+0.14,z); transform.scale.set(radius,0.28,radius); transform.updateMatrix();
+      marks.setMatrixAt(i, transform.matrix); marks.setColorAt(i,tint(hours[o.probe]));
+    });
+    marks.userData.tops=true; group.add(marks);
   }
 
   function walking(walk, accessible) {
@@ -72,6 +124,22 @@ export function analysisLayer(scene, project, ground, invalidate) {
   }
 
   return {
+    pick(ray, nearest) {
+      if (!current?.solar?.periods[mode]) return null;
+      const meshes=group.children.filter(m=>m.userData.facade || m.userData.tops);
+      const hit=ray.intersectObjects(meshes,false)[0];
+      if (!hit || hit.distance>nearest) return null;
+      const r=current.solar.receivers, meta=hit.object.userData;
+      if (meta.tops) return {target:r.buildings.length+hit.instanceId};
+      const b=r.buildings[meta.building], probe=meta.panels[Math.floor(hit.faceIndex/2)];
+      const z=(hit.point.y-hit.object.position.y)/heightScale;
+      return {target:meta.building, floor:Math.min(b.floors,Math.max(1,Math.floor(z*b.floors/b.h)+1)),
+        probe, roof:probe==null};
+    },
+    setHeightScale(scale) {
+      heightScale = scale;
+      for (const mesh of group.children) if (mesh.userData.facade) mesh.scale.y = scale;
+    },
     show(data, next) {
       if (data === current && mode === next) return;
       clear(); current = data; mode = next;

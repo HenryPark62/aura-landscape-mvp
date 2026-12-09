@@ -1365,9 +1365,10 @@
   function reviewSurfaces(model) {
     const roofs = new Set(['shelter', 'pavilion', 'canopy', 'parasol', 'cafe']);
     return model.objects.filter((o) => !o.deleted && o.w > 0 && o.d > 0
-      && ['쉼터·휴게', '놀이·운동'].includes(TYPES[o.type]?.grp)).map((o) => ({
+      && (TYPES[o.type]?.ui === 'building' || ['쉼터·휴게', '놀이·운동'].includes(TYPES[o.type]?.grp))).map((o) => ({
       id: o.id, label: o.label, x: o.x, y: o.y, pts: corners(o),
       roof: roofs.has(o.type) ? o.h || TYPES[o.type].h : 0,
+      solid: TYPES[o.type]?.ui === 'building' ? o.h || TYPES[o.type].h : 0,
     }));
   }
 

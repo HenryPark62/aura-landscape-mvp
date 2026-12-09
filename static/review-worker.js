@@ -27,7 +27,7 @@ export function reviewWalking(model, anchors, kind, { zones, roadNet }) {
 }
 
 // 각 분석은 독립적으로 반환해서 한쪽 자료가 부족해도 다른 쪽 결과를 쓸 수 있다.
-export function analyzeSite({ model, anchors, kind, surfaces }) {
+export function analyzeSite({ model, anchors, kind, surfaces, types }) {
   const [x0, y0, x1, y1] = model.ext;
   // 보행 격자(0.5m)와 단지 밖 여유 37m. 큰 도시 전체 도면에서 단말 메모리를 소진하지 않게 한다.
   const cells = Math.ceil((x1 - x0 + 74) * 2) * Math.ceil((y1 - y0 + 74) * 2);
@@ -37,14 +37,14 @@ export function analyzeSite({ model, anchors, kind, surfaces }) {
     else { layout = buildLayout(model, anchors); walk = reviewWalking(model, anchors, kind, layout); }
   } catch (e) { walk = { note: `보행 자료를 확인해 주세요. ${e.message}` }; }
   try {
-    return { walk, solar: solarFields(model, anchors, kind, layout?.zones.props || [], surfaces) };
+    return { walk, solar: solarFields(model, anchors, kind, layout?.zones.props || [], surfaces, types) };
   } catch (e) { return { walk, solarError: e.message }; }
 }
 
 if (typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope) {
   self.onmessage = ({ data }) => {
     const result = analyzeSite(data), s = result.solar;
-    const buffers = s ? [s.mask.buffer, ...Object.values(s.periods).map((p) => p.hours.buffer)] : [];
+    const buffers = s ? [s.mask.buffer, ...Object.values(s.periods).map((p) => p.hours.buffer), ...Object.values(s.receivers.periods).map((p) => p.buffer)] : [];
     self.postMessage(result, buffers);
   };
 }

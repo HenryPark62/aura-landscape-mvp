@@ -31,7 +31,8 @@
       };
       job.onmessage = (e) => finish(e.data, '');
       job.onerror = () => finish(null, '분석 모듈을 열지 못했습니다. 연결 상태를 확인하고 다시 계산해 주세요.');
-      job.postMessage({ model, anchors, kind, surfaces: window.AuraCad.reviewSurfaces(model) });
+      const cad = window.AuraCad;
+      job.postMessage({ model, anchors, kind, surfaces: cad.reviewSurfaces(model), types: cad.TYPES });
     } catch {
       if (worker) worker.terminate();
       worker = null; failure = '이 브라우저에서 분석을 시작하지 못했습니다.';
@@ -71,7 +72,7 @@
   }
 
   function assumptions(s) {
-    return `서울(북위 37.57°, 동경 127°), 도면 위쪽이 북쪽인 평지에서 15분 간격으로 계산. 건물 ${s.buildings}동(기본 층수 적용 ${s.assumed}동), 교목 ${s.trees}그루, 차양 ${s.roofs}개. 차양은 시설 바닥 크기의 불투명 지붕으로 가정. 수관 투과율은 여름과 상록수 3%, 봄·겨울 낙엽수 50%로 가정. 구름·도면 밖 건물·기타 시설물 그림자는 계산에서 제외.`;
+    return `서울(북위 37.57°, 동경 127°), 도면 위쪽을 북쪽으로 두고 15분 간격으로 계산. 지면 지도는 평지 투영이며, 외벽·옥상·에셋 표본은 입력된 지형 높이를 반영. 건물 ${s.buildings}동(기본 층수 적용 ${s.assumed}동), 교목 ${s.trees}그루, 차양 ${s.roofs}개. 수관 투과율은 여름과 상록수 3%, 봄·겨울 낙엽수 50%로 가정. 차양은 시설 바닥 크기의 불투명 지붕으로 가정. 구름, 발코니·창틀, 도면 밖 건물, 지형 자체의 그림자는 제외.`;
   }
 
   function facilityValue(a, key, daylight) {
@@ -85,6 +86,7 @@
     return `<h4>계절별 일조·그늘</h4><div class="f-sun-period" role="group" aria-label="일조 기준일">
       ${Object.entries(periods).map(([k, label]) => `<button class="btn sm" data-season="${k}" aria-pressed="${k === season}">${label}</button>`).join('')}</div>
       <p aria-live="polite"><b>${sunText(s, season)}</b></p>
+      ${s.receivers.buildings.length ? `<h4>동별 외벽 일조</h4><table class="f-checks"><thead><tr><th>건물</th><th>외벽 평균</th><th>옥상 평균</th></tr></thead><tbody>${s.receivers.buildings.map(b=>`<tr><th>${escape(b.name)}</th><td>${duration(b.summary[season].mean)}</td><td>${duration(b.summary[season].roof)}</td></tr>`).join('')}</tbody></table>` : ''}
       ${s.count ? `<canvas class="f-sun-map" width="${s.grid.nx}" height="${s.grid.ny}" aria-label="${periods[season]} 지면 환산 일조 지도" role="img"></canvas>
       <p class="small">북쪽 ↑ · 남색 0시간 → 노랑 ${p.daylight}시간 · 회색 건물</p>` : ''}
       ${s.amenities.length ? `<details><summary>놀이·휴게시설별 ${season === 'summer' ? '평균 그늘 비율' : '평균 환산 일조'} · ${s.amenities.length}곳</summary>
@@ -128,11 +130,34 @@
     if (canvas) paint(canvas, result.solar);
   }
 
+  const duration = (v) => v == null ? '—' : v.toFixed(2) + '시간';
+  const directions = ['북','북동','동','남동','남','남서','서','북서'];
+  function receiverHtml(s, season, target, floor) {
+    const r = s.receivers, count = r.buildings.length;
+    if (!count && !r.tops.length) return '';
+    const options = (items, offset) => items.map((o,i) => {
+      const value = i+offset;
+      return `<option value="${value}" ${value===target?'selected':''}>${escape(o.name || [o.id,o.label].filter(Boolean).join(' ') || '상단 표본 '+(i+1))}</option>`;
+    }).join('');
+    const selector = `<label>일조 대상 <select id="solar-target"><optgroup label="건물">${options(r.buildings,0)}</optgroup><optgroup label="수목·시설 상단">${options(r.tops,count)}</optgroup></select></label>`;
+    const b = r.buildings[target];
+    if (!b) {
+      const o=r.tops[target-count];
+      return selector + (o ? ` <strong>상단 ${duration(r.periods[season][o.probe])}</strong> · 높이 ${o.h.toFixed(1)}m` : '');
+    }
+    const summary=b.summary[season], level=Math.min(b.floors,Math.max(1,floor));
+    const values=summary.floors[level-1].flatMap((h,d)=>h==null ? [] : [`${directions[d]}향 ${duration(h)}`]);
+    return selector + ` <label>층 <select id="solar-floor">${summary.floors.map((_,i)=>`<option value="${i+1}" ${level===i+1?'selected':''}>${i+1}층</option>`).join('')}</select></label>
+      <p><strong>${escape(b.name)} ${level}층</strong> · ${values.join(' · ')}</p>
+      <p class="small">외벽 전체 평균 ${duration(summary.mean)} · 옥상 평균 ${duration(summary.roof)}${b.assumed?' · 층수 추정':''}</p>
+      <small>외벽 각 층 중간 높이에서 약 6m 이하 간격으로 햇빛을 계산합니다. 같은 방위의 표본은 벽 길이로 가중합니다. 창 위치와 실내 채광은 별도입니다.</small>`;
+  }
   function markdown() {
     if (!result) return failure ? ['## 보행·일조 분석', '', failure, ''] : [];
     const s = result.solar;
     return ['## 보행·일조 분석', '', '- ' + walkText(result.walk),
       ...(s ? Object.entries(periods).map(([key, name]) => `- ${name} · ${sunText(s, key)}`) : [`- ${result.solarError}`]),
+      ...(s?.receivers.buildings.length ? ['', '### 건물 외벽 평균 환산 일조', '', ...s.receivers.buildings.map(b => `- ${b.name} · ${Object.entries(periods).map(([k,date])=>date+' '+duration(b.summary[k].mean)).join(' / ')}`), ''] : []),
       ...(s ? ['- ' + assumptions(s) + ` 지면 ${s.count}칸, 격자 ${s.grid.cell}m.${drawing?.boundaryGuessed ? ' 대지 경계 추정.' : ''}`] : []),
       ...(s?.amenities.length ? ['', '### 놀이·휴게시설의 여름 그늘', '', ...s.amenities.map((a) => `- ${a.id} ${a.label} · ${facilityValue(a, 'summer', s.periods.summer.daylight)}`)] : []), ''];
   }
@@ -141,5 +166,5 @@
     if (enabled && !result && !failure && !worker) run(model);
     return pending || Promise.resolve(true);
   }
-  window.AuraSiteReview = { sync, draw, ready, markdown, get result() { return result; }, get failure() { return failure; } };
+  window.AuraSiteReview = { sync, draw, ready, markdown, receiverHtml, get result() { return result; }, get failure() { return failure; } };
 })();

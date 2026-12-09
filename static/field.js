@@ -312,6 +312,7 @@
             <optgroup label="현관 → 외부 보도"><option value="walk">보행 동선</option><option value="accessible">무장애 동선</option></optgroup>
           </select></label></div>
           <p id="analysis-legend" class="small" role="status" hidden></p>
+          <div id="solar-detail" class="f-solar-detail" hidden></div>
           <p class="f-hint" id="hint"></p>
         </section>
         <aside class="f-side" id="side"></aside>
@@ -360,10 +361,13 @@
     if (hint) hint.textContent = S.tool ? `${C.TYPES[S.tool].label}: 놓을 자리를 누름 · 다시 누르면 계속 놓음` : S.moving ? `${S.sel}: 옮길 자리를 누름` : (matchMedia('(pointer: fine)').matches ? '객체를 누르면 선택 · 끌어서 돌리기, 휠로 확대 · WASD 이동, Q/E 높이, 화살표 둘러보기(고른 객체는 옮기기), Shift 빠르게' : '객체를 누르면 선택 · 끌어서 돌리기, 두 손가락으로 확대');
   }
   let overlayRequest = 0, viewerFailed = false;
+  let solarTarget = 0, solarFloor = 1, solarSelection, solarBase, pickedSurface, pickedData;
   async function renderOverlay() {
     const control = document.getElementById('analysis-mode'), legend = document.getElementById('analysis-legend');
     if (!control) return;
     const mode = control.value, request = ++overlayRequest;
+    const detail = document.getElementById('solar-detail');
+    detail.hidden = true;
     legend.hidden = !mode;
     const review = window.AuraSiteReview;
     if (!mode || !review.result) viewer?.setAnalysis(null, '');
@@ -371,6 +375,7 @@
     if (!review.result) legend.textContent = '도면 분석 중…';
     if (!await review.ready(CUR, true) || request !== overlayRequest || !control.isConnected) return;
     const data = review.result;
+    if (data !== pickedData) { pickedData = null; pickedSurface = null; }
     viewer?.setAnalysis(data, mode);
     let text;
     if (!data) text = review.failure || '분석 결과를 불러오지 못했습니다.';
@@ -382,8 +387,24 @@
       if (!w.note && mode === 'accessible' && !w.hasTerrain) text += ' · 지형 미입력, 평지 가정';
     } else {
       const p = data.solar?.periods[mode];
-      text = !p ? data.solarError : !data.solar.count ? '일조를 표시할 지면이 없습니다.' :
-        `${{spring:'일출~일몰', summer:'10~16시', winter:'9~15시'}[mode]} 지면 환산 일조 · 남색 0시간 → 노랑 ${p.daylight}시간`;
+      text = !p ? data.solarError :
+        `${{spring:'일출~일몰', summer:'10~16시', winter:'9~15시'}[mode]} 환산 일조 · 남색 0시간 → 노랑 ${p.daylight}시간 · 외벽이나 수목·시설 상단 표식을 눌러 시간 확인`;
+      if (p) {
+        const r = data.solar.receivers;
+        if (solarBase !== MODEL) { solarBase=MODEL; solarTarget=0; solarFloor=1; solarSelection=null; }
+        if (solarSelection !== S.sel) {
+          solarSelection = S.sel;
+          const i = S.sel ? r.tops.findIndex(o=>o.id===S.sel) : -1;
+          if (i>=0) solarTarget=r.buildings.length+i;
+        }
+        solarTarget=Math.min(solarTarget,Math.max(0,r.buildings.length+r.tops.length-1));
+        detail.innerHTML = review.receiverHtml(data.solar,mode,solarTarget,solarFloor);
+        if (pickedData === data && pickedSurface?.target === solarTarget && (pickedSurface.probe != null || pickedSurface.roof)) {
+          const value = pickedSurface.roof ? r.buildings[solarTarget].summary[mode].roof : r.periods[mode][pickedSurface.probe];
+          if (Number.isFinite(value)) text += ` · 선택한 ${pickedSurface.roof?'옥상':'외벽 구간'} ${value.toFixed(2)}시간`;
+        }
+        detail.hidden = !detail.innerHTML;
+      }
     }
     legend.textContent = viewerFailed ? '3D 표시를 열 수 없습니다. 검토 탭에서 분석을 확인하세요. ' + text : text;
   }
@@ -606,7 +627,12 @@
   }
 
   // 3D 누르기
-  function onPick({ id, pt }) {
+  function onPick({ id, pt, receiver }) {
+    if (receiver && !S.tool && !S.moving) {
+      solarSelection=S.sel; solarTarget=receiver.target; solarFloor=receiver.floor || 1;
+      pickedSurface=receiver; pickedData=window.AuraSiteReview.result;
+      renderOverlay(); return;
+    }
     if (S.tool) {
       if (!pt || !C.geom.inPoly([pt.x, pt.y], MODEL.boundary)) { flash('대지 밖'); return; }
       addAt(S.tool, pt.x, pt.y);
@@ -866,6 +892,12 @@
   document.addEventListener('change', (e) => {
     const t = e.target;
     if (t.id === 'analysis-mode') { syncReview(); renderOverlay(); return; }
+    if (t.id === 'solar-target' || t.id === 'solar-floor') {
+      pickedSurface=null;
+      if (t.id === 'solar-target') { solarTarget=+t.value; solarFloor=1; }
+      else solarFloor=+t.value;
+      renderOverlay().then(()=>document.getElementById(t.id)?.focus()); return;
+    }
     if (t.dataset.site) {
       const k = t.dataset.site, v = t.value.trim();
       if (k === 'region' || k === 'zone') S.site[k] = v;

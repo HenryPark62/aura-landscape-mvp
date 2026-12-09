@@ -110,6 +110,11 @@ async function fieldReview() {
   const overlay = (mode) => js(`(() => { const s = document.querySelector('#analysis-mode'); s.value = ${JSON.stringify(mode)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await overlay('summer');
   await until("document.querySelector('#analysis-legend').innerText.includes('노랑 6시간')", '검토 탭 밖에서 여름 일조');
+  await until("document.querySelector('#solar-detail')?.innerText.includes('외벽 전체 평균')", '동별 외벽 결과');
+  await js("const fl=document.querySelector('#solar-floor'); fl.selectedIndex=fl.options.length-1; fl.dispatchEvent(new Event('change',{bubbles:true}))");
+  await until("document.querySelector('#solar-floor').selectedIndex>0 && document.querySelector('#solar-detail strong').innerText.endsWith(document.querySelector('#solar-floor').value+'층')", '고층 일조 결과');
+  await js("const st=document.querySelector('#solar-target'); st.selectedIndex=st.options.length-1; st.dispatchEvent(new Event('change',{bubbles:true}))");
+  await until("document.querySelector('#solar-detail strong')?.innerText.includes('상단')", '수목·시설 상단 결과');
   await overlay('walk');
   await until("document.querySelector('#analysis-legend').innerText.includes('회색 표식')", '예시 도면 현관 위치 표시');
   await overlay('');
