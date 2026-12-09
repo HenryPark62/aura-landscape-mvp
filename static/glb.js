@@ -253,7 +253,7 @@ export function instanced(key, items, { shadow = true } = {}) {
     const im = new THREE.InstancedMesh(src.geometry, src.material, items.length);
     items.forEach((it, i) => {
       const k = (2 * it.r) / span;
-      _m.compose(_p.set(it.x, 0, it.z), _q.setFromAxisAngle(_up, it.yaw || 0), _s.set(k, it.h / a.size.y, k)).multiply(src.matrixWorld);
+      _m.compose(_p.set(it.x, it.y || 0, it.z), _q.setFromAxisAngle(_up, it.yaw || 0), _s.set(k, it.h / a.size.y, k)).multiply(src.matrixWorld);
       im.setMatrixAt(i, _m);
     });
     im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere();
@@ -262,7 +262,7 @@ export function instanced(key, items, { shadow = true } = {}) {
   });
   // 보일 나무만 채우기 (가까운 나무만 원본으로 그릴 때): idx = items 번호들
   g.userData.setIdx = (idx) => g.children.forEach((im) => {
-    idx.forEach((j, i) => { const it = items[j], k = (2 * it.r) / span; _m.compose(_p.set(it.x, 0, it.z), _q.setFromAxisAngle(_up, it.yaw || 0), _s.set(k, it.h / a.size.y, k)).multiply(im.userData.src); im.setMatrixAt(i, _m); });
+    idx.forEach((j, i) => { const it = items[j], k = (2 * it.r) / span; _m.compose(_p.set(it.x, it.y || 0, it.z), _q.setFromAxisAngle(_up, it.yaw || 0), _s.set(k, it.h / a.size.y, k)).multiply(im.userData.src); im.setMatrixAt(i, _m); });
     im.count = idx.length; im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere();
   });
   return g;

@@ -8,6 +8,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as GLB from './glb.js';
 import * as Zones from './zones.js';
 import * as Imp from './impostor.js';
+import * as Terrain from './terrain.js';
 
 // 화질: 고화질(HQ)은 그림자 4K·앰비언트 오클루전(GTAO)·멀티샘플. 발표 영상 녹화는 ?hq=1, 끄기는 ?hq=0
 // 기본: 터치 위주 기기(휴대폰·태블릿)는 끄고 PC는 켬
@@ -61,6 +62,12 @@ export function mount(el, opts0) {
   const [ex0, ey0, ex1, ey1] = model.ext;
   const cx = (ex0 + ex1) / 2, cy = (ey0 + ey1) / 2, SW = ex1 - ex0, SH = ey1 - ey0, R = Math.max(SW, SH);
   const P = (x, y) => [x - cx, cy - y];
+  // 지형 (terrain.js): 앵커 높이 격자 > 도면 표고 문자 > 평지. 장면 높이 0 = 대지 평균 높이. TY(X, Z) = 장면 좌표의 땅 높이
+  const TER = Terrain.build(model, opts0.anchors || null);
+  el.__terrain = TER ? { src: TER.src, base: Math.round(TER.base * 10) / 10, min: Math.round(TER.min * 10) / 10, max: Math.round(TER.max * 10) / 10 } : null;
+  const TY = TER ? (X, Z) => TER.at(X + cx, cy - Z) - TER.base : () => 0;
+  // 땅 기울기로 법선 (평평한 판을 땅에 맞춰 휠 때 빛이 비탈을 따라 들게)
+  const tyNormal = (X, Z, out) => { const e = 1.0, gx = (TY(X + e, Z) - TY(X - e, Z)) / (2 * e), gz = (TY(X, Z + e) - TY(X, Z - e)) / (2 * e); return out.set(-gx, 1, -gz).normalize(); };
 
   const HQ = highQuality();
   GLB.setQuality(HQ);
@@ -116,7 +123,7 @@ export function mount(el, opts0) {
     const { x: cx, y: cyy, z: cz } = camera.position, n2 = NEAR * NEAR;
     for (const t of treeSets) {
       const ni = [], fi = [];
-      t.items.forEach((it, j) => { const d2 = (it.x - cx) ** 2 + (it.z - cz) ** 2 + (cyy - it.h / 2) ** 2; (full || d2 < n2 ? ni : fi).push(j); });
+      t.items.forEach((it, j) => { const d2 = (it.x - cx) ** 2 + (it.z - cz) ** 2 + (cyy - (it.y || 0) - it.h / 2) ** 2; (full || d2 < n2 ? ni : fi).push(j); });
       t.near.userData.setIdx(ni); t.far.userData.setIdx(fi);
     }
     return true;
@@ -144,21 +151,83 @@ export function mount(el, opts0) {
   const mat = (color, extra) => { const k = color + (extra ? JSON.stringify(extra) : ''); if (!mats.has(k)) mats.set(k, new THREE.MeshStandardMaterial({ color, roughness: 0.9, ...(extra || {}) })); return mats.get(k); };
   const geoms = [];
   let parent = scene, gl = geoms;
-  const add = (g, color, x, y, z, shadow = true, extra) => { gl.push(g); const m = new THREE.Mesh(g, mat(color, extra)); m.position.set(x, y, z); m.castShadow = shadow; m.receiveShadow = true; parent.add(m); return m; };
+  // 높이 올리기 lift: 'ground' = 놓는 자리의 땅 높이(지형), 숫자 = 그 높이 (동 하나·옹벽 한 토막), null = 그대로 (모형 무리 안: 무리가 이미 땅 높이에 있음)
+  let lift = 'ground';
+  const liftAt = (x, z) => (lift === 'ground' ? TY(x, z) : lift || 0);
+  const addRaw = (g, color, x, y, z, shadow = true, extra) => { gl.push(g); const m = new THREE.Mesh(g, mat(color, extra)); m.position.set(x, y, z); m.castShadow = shadow; m.receiveShadow = true; parent.add(m); return m; };
+  // flat: '위에서' 보기에서 동을 납작하게 누를 때 기준 (base = 동 바닥 높이, ly = 그 위 높이)
+  const add = (g, color, x, y, z, shadow = true, extra) => { const b = liftAt(x, z), m = addRaw(g, color, x, y + b, z, shadow, extra); if (parent.userData.isCtx) m.userData.flat = { base: b, ly: y }; return m; };
+  // ---------- 땅 따라 휘기: 삼각형을 수평 길이 maxLen 이하로 나눈 뒤(모든 속성 보간) 꼭짓점마다 땅 높이를 더함. 위를 보는 면은 법선도 땅 기울기로
+  function tessellate(geo, maxLen) {
+    const src = geo.index ? geo.toNonIndexed() : geo, names = Object.keys(src.attributes), A = names.map((n) => src.attributes[n]);
+    const st = A.map((a) => a.itemSize), S = st.reduce((s, v) => s + v, 0), po = st.slice(0, names.indexOf('position')).reduce((s, v) => s + v, 0);
+    const vert = (i) => { const v = new Float32Array(S); let o = 0; A.forEach((a, k) => { for (let c = 0; c < st[k]; c++) v[o++] = a.array[i * st[k] + c]; }); return v; };
+    const mid = (a, b) => { const m = new Float32Array(S); for (let c = 0; c < S; c++) m[c] = (a[c] + b[c]) / 2; return m; };
+    const d2 = (a, b) => (a[po] - b[po]) ** 2 + (a[po + 2] - b[po + 2]) ** 2, L2 = maxLen * maxLen;
+    const out = [], stack = [], n = src.attributes.position.count;
+    for (let i = 0; i + 2 < n; i += 3) stack.push([vert(i), vert(i + 1), vert(i + 2)]);
+    let guard = 0;
+    while (stack.length) {   // 가장 긴 변의 가운데로 반씩 나눔 (도는 방향 유지)
+      const [a, b, c] = stack.pop(), ab = d2(a, b), bc = d2(b, c), ca = d2(c, a), m = Math.max(ab, bc, ca);
+      if (m <= L2 || ++guard > 3e6) { out.push(a, b, c); continue; }
+      if (m === ab) { const p = mid(a, b); stack.push([a, p, c], [p, b, c]); }
+      else if (m === bc) { const p = mid(b, c); stack.push([a, b, p], [a, p, c]); }
+      else { const p = mid(c, a); stack.push([a, b, p], [p, b, c]); }
+    }
+    const g = new THREE.BufferGeometry(); let o = 0;
+    A.forEach((a, k) => { const arr = new Float32Array(out.length * st[k]); out.forEach((v, i) => { for (let c = 0; c < st[k]; c++) arr[i * st[k] + c] = v[o + c]; }); g.setAttribute(names[k], new THREE.BufferAttribute(arr, st[k], a.normalized)); o += st[k]; });
+    if (src !== geo) src.dispose();
+    return g;
+  }
+  const _tn = new THREE.Vector3();
+  function drape(geo, maxLen = 2) {   // 평지면 그대로. 원래 판은 버림
+    if (!TER) return geo;
+    const g = tessellate(geo, maxLen); geo.dispose();
+    const p = g.attributes.position, nr = g.attributes.normal;
+    for (let i = 0; i < p.count; i++) {
+      const X = p.getX(i), Z = p.getZ(i); p.setY(i, p.getY(i) + TY(X, Z));
+      if (nr && nr.getY(i) > 0.9) { tyNormal(X, Z, _tn); nr.setXYZ(i, _tn.x, _tn.y, _tn.z); }
+    }
+    g.computeBoundingBox(); g.computeBoundingSphere(); return g;
+  }
+  // 무리(Group) 안 평평한 판을 땅에 맞춤: 무리는 y축으로만 돌고 땅 높이에 서 있음. 판 꼭짓점의 땅 높이 - 무리 높이만큼 올리고 내림
+  function drapeIn(mesh, group, base = group.position.y, maxLen = 1.5) {   // base: 무리가 기준으로 삼은 땅 높이
+    if (!TER) return;
+    group.updateMatrixWorld(true); const M = mesh.matrixWorld.clone(), g = tessellate(mesh.geometry, maxLen), p = g.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i).applyMatrix4(M); p.setY(i, p.getY(i) + TY(v.x, v.z) - base); }
+    g.computeBoundingBox(); g.computeBoundingSphere();
+    const old = mesh.geometry; mesh.geometry = g; const k = dynGeoms.indexOf(old); if (k >= 0) dynGeoms[k] = g; else dynGeoms.push(g); old.dispose();
+  }
   const box = (w, h, d, color, x, y, z, shadow) => add(new THREE.BoxGeometry(w, h, d), color, x, y, z, shadow);
   const cyl = (rt, rb, h, color, x, y, z, seg = 12, shadow) => add(new THREE.CylinderGeometry(rt, rb, h, seg), color, x, y, z, shadow);
   const sphere = (r, color, x, y, z) => add(new THREE.SphereGeometry(r, 14, 10), color, x, y, z);
-  // 다각형 판·돌출 (도면 좌표 그대로)
-  const slab = (pts, color, y, h) => {
+  // 다각형 판·돌출 (도면 좌표 그대로). lift가 'ground'면 땅을 따라 휨 (돌출은 위아래가 같이 휘어 벽은 수직)
+  const slabGeo = (pts, y, h) => {
     const sh = new THREE.Shape(pts.map(([x, yy]) => { const [X, Z] = P(x, yy); return new THREE.Vector2(X, -Z); }));
     const g = h ? new THREE.ExtrudeGeometry(sh, { depth: h, bevelEnabled: false }) : new THREE.ShapeGeometry(sh);
-    g.rotateX(-Math.PI / 2); const m = add(g, color, 0, y, 0, !!h && h > 0.3); m.receiveShadow = true; return m;
+    g.rotateX(-Math.PI / 2); if (y) g.translate(0, y, 0);
+    return lift === 'ground' ? drape(g) : g;
+  };
+  const slab = (pts, color, y, h) => {
+    const b = lift === 'ground' ? 0 : lift || 0, m = addRaw(slabGeo(pts, 0, h), color, 0, y + b, 0, !!h && h > 0.3); m.receiveShadow = true;
+    if (parent.userData.isCtx) m.userData.flat = { base: b, ly: y };
+    return m;
   };
 
   // ---------- 고정: 땅, 대지, 포장, 식재지, 건물
   // 지면판은 스텐실이 구멍(GLB.HOLE_REF)인 곳을 그리지 않음: 경사로처럼 땅 밑으로 내려가는 에셋 속이 보이게 (구멍 판은 glb.js prep)
   const holeTest = (m) => Object.assign(m, { stencilWrite: true, stencilRef: GLB.HOLE_REF, stencilFunc: THREE.NotEqualStencilFunc, stencilFail: THREE.KeepStencilOp, stencilZFail: THREE.KeepStencilOp, stencilZPass: THREE.KeepStencilOp });
-  const baseGround = box(R * 24, 0.1, R * 24, 0xc4c8bc, 0, -0.1, 0, false);   // 안개 끝(R*9)보다 넓게: 지평선까지 땅
+  let baseGround;
+  if (!TER) baseGround = box(R * 24, 0.1, R * 24, 0xc4c8bc, 0, -0.1, 0, false);   // 안개 끝(R*9)보다 넓게: 지평선까지 땅
+  else {   // 지형 바탕: 대지 둘레 40m까지는 2m 칸, 그 밖은 점점 넓은 칸으로 지평선까지 (높이는 지형 격자 가장자리 값을 이어 씀)
+    const axis = (lo, hi, far) => { const a = []; for (let v = lo; v < hi; v += 2) a.push(v); a.push(hi); let s = 2; for (let v = hi; v < far;) { s *= 1.3; v += s; a.push(v); } s = 2; const b = []; for (let v = lo; v > -far;) { s *= 1.3; v -= s; b.unshift(v); } return [...b, ...a]; };
+    const xs = axis(-SW / 2 - 40, SW / 2 + 40, R * 12), zs = axis(-SH / 2 - 40, SH / 2 + 40, R * 12), nx = xs.length, nz = zs.length;
+    const pos = new Float32Array(nx * nz * 3), nor = new Float32Array(nx * nz * 3), idx = [];
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) { const o = (j * nx + i) * 3, X = xs[i], Z = zs[j]; pos[o] = X; pos[o + 1] = TY(X, Z) - 0.05; pos[o + 2] = Z; tyNormal(X, Z, _tn); nor[o] = _tn.x; nor[o + 1] = _tn.y; nor[o + 2] = _tn.z; }
+    for (let j = 0; j + 1 < nz; j++) for (let i = 0; i + 1 < nx; i++) { const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1; idx.push(a, c, b, b, c, d); }
+    const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); gg.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); gg.setIndex(idx);
+    baseGround = addRaw(gg, 0xc4c8bc, 0, 0, 0, false); baseGround.receiveShadow = true;
+  }
   baseGround.material = holeTest(baseGround.material.clone());
   const surfs = [];   // [바닥 메시, 포장 재질 키, 밝기]: 재질 GLB를 불러오면 색 대신 텍스처로 바꿈
   // 구획 계층 (zones.js): 도면에 면으로 그려지지 않은 포장면·차도·주차구획과 규칙 배치(볼라드·보안등)
@@ -179,8 +248,9 @@ export function mount(el, opts0) {
     geo.setAttribute('position', new THREE.Float32BufferAttribute([Xa, y, Zs, Xb, y, Zs, Xb, y, Zn, Xa, y, Zn], 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1], 2));
-    geo.setIndex([0, 1, 2, 0, 2, 3]); geoms.push(geo);
-    const mesh = new THREE.Mesh(geo, holeTest(new THREE.MeshStandardMaterial({ color, roughness: 0.95, alphaMap: tex, alphaTest: 0.5 })));
+    geo.setIndex([0, 1, 2, 0, 2, 3]);
+    const dg = drape(geo); geoms.push(dg);
+    const mesh = new THREE.Mesh(dg, holeTest(new THREE.MeshStandardMaterial({ color, roughness: 0.95, alphaMap: tex, alphaTest: 0.5 })));
     mesh.receiveShadow = true; scene.add(mesh);
     zoneLayers.push({ mesh, key, tex, w: nx * cell, h: ny * cell });
   };
@@ -192,9 +262,9 @@ export function mount(el, opts0) {
     const holeM = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, stencilWrite: true, stencilRef: GLB.HOLE_REF,
       stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp });
     const wallC = 0xd9d7d0, bankC = 0x8a857a, walkC = 0xb7b2a6, fenceC = 0x23262a, glassC = 0xa9c6cf;
-    const seg = (ax, az, bx, bz, y0, y1, color) => {   // 화면 좌표 선분 위 세운 판 (두께 0.3)
+    const seg = (ax, az, bx, bz, y0, y1, color, tilt = 0) => {   // 화면 좌표 선분 위 세운 판 (두께 0.3). tilt: 선분 방향 기울기(지형 비탈)
       const L = Math.hypot(bx - ax, bz - az); if (L < 0.05) return;
-      const m = box(L, y1 - y0, 0.3, color, (ax + bx) / 2, (y0 + y1) / 2, (az + bz) / 2); m.rotation.y = -Math.atan2(bz - az, bx - ax); m.receiveShadow = true;
+      const m = box(L / Math.cos(tilt), y1 - y0, 0.3, color, (ax + bx) / 2, (y0 + y1) / 2, (az + bz) / 2); m.rotation.order = 'YZX'; m.rotation.y = -Math.atan2(bz - az, bx - ax); m.rotation.z = tilt; m.receiveShadow = true;
       return m;
     };
     for (const r of R) {
@@ -214,17 +284,32 @@ export function mount(el, opts0) {
         return [p[0] + n[0] / k * w / c, p[1] + n[1] / k * w / c];
       });
       const band = [...pts, ...outer.slice().reverse()];
+      // 데크 높이 = 옹벽 선(안쪽) 위 땅 높이. 낮은 길은 가장 가까운 옹벽 점의 데크 높이 - h (지형이 없으면 0 - h)
+      const W2 = pts.map((p) => P(p[0], p[1]));
+      const deckAt = (X, Z) => { let best = Infinity, by = 0; for (let i = 0; i + 1 < W2.length; i++) { const [ax, az] = W2[i], [bx, bz] = W2[i + 1], vx = bx - ax, vz = bz - az, t = Math.max(0, Math.min(1, ((X - ax) * vx + (Z - az) * vz) / (vx * vx + vz * vz || 1))), qx = ax + vx * t, qz = az + vz * t, d = (X - qx) ** 2 + (Z - qz) ** 2; if (d < best) { best = d; by = TY(qx, qz); } } return by; };
       const hole = slab(band, 0x000000, 0.02); hole.material = holeM; hole.renderOrder = -10; hole.castShadow = false; hole.receiveShadow = false;
-      const low = slab(band, walkC, -h); low.receiveShadow = true;                                     // 낮은 길 바닥
+      { lift = 0; const lg0 = slabGeo(band, 0, 0), lg = TER ? tessellate(lg0, 2) : lg0; if (lg !== lg0) lg0.dispose();   // 낮은 길 바닥
+        const lp = lg.attributes.position; for (let i = 0; i < lp.count; i++) lp.setY(i, deckAt(lp.getX(i), lp.getZ(i)) - h);
+        lg.computeBoundingSphere(); const low = addRaw(lg, walkC, 0, 0, 0, false); low.receiveShadow = true; lift = 'ground'; }
       for (let i = 0; i + 1 < pts.length; i++) {
         const a = pts[i], b = pts[i + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.1) continue;
-        const [Ax, Az] = P(a[0], a[1]), [Bx, Bz] = P(b[0], b[1]);
-        const [Ox, Oz] = P(outer[i][0], outer[i][1]), [Qx, Qz] = P(outer[i + 1][0], outer[i + 1][1]);
-        seg(Ax, Az, Bx, Bz, -h, 0.25, wallC);                                                          // 옹벽 (데크보다 25cm 위로 두겁)
-        seg(Ox, Oz, Qx, Qz, -h, 0, bankC);                                                             // 바깥 석축
-        const nP = Math.max(1, Math.round(L / 2.4));                                                   // 데크 위 검은 펜스
-        for (let k = 0; k <= nP; k++) { const t = k / nP; box(0.06, 1.2, 0.06, fenceC, Ax + (Bx - Ax) * t, 0.85, Az + (Bz - Az) * t); }
-        seg(Ax, Az, Bx, Bz, 1.38, 1.44, fenceC); seg(Ax, Az, Bx, Bz, 0.42, 0.47, fenceC);
+        const [Ax0, Az0] = P(a[0], a[1]), [Bx0, Bz0] = P(b[0], b[1]);
+        const [Ox0, Oz0] = P(outer[i][0], outer[i][1]), [Qx0, Qz0] = P(outer[i + 1][0], outer[i + 1][1]);
+        const nS = TER ? Math.max(1, Math.ceil(L / 4)) : 1;                                              // 비탈을 따라가게 4m 토막
+        for (let s = 0; s < nS; s++) {
+          const t0 = s / nS, t1 = (s + 1) / nS, lp2 = (u, A, B) => A + (B - A) * u;
+          const Ax = lp2(t0, Ax0, Bx0), Az = lp2(t0, Az0, Bz0), Bx = lp2(t1, Ax0, Bx0), Bz = lp2(t1, Az0, Bz0);
+          const Ox = lp2(t0, Ox0, Qx0), Oz = lp2(t0, Oz0, Qz0), Qx = lp2(t1, Ox0, Qx0), Qz = lp2(t1, Oz0, Qz0);
+          const deck = TY((Ax + Bx) / 2, (Az + Bz) / 2), outG = TY((Ox + Qx) / 2, (Oz + Qz) / 2) - deck;   // 바깥 땅이 낮은 길보다 높으면 석축이 그만큼
+          const pl = Math.hypot(Bx - Ax, Bz - Az) || 1, tilt = Math.atan2(TY(Bx, Bz) - TY(Ax, Az), pl);   // 토막을 비탈대로 기울여 이음매 계단을 없앰
+          lift = deck;
+          seg(Ax, Az, Bx, Bz, -h, 0.25, wallC, tilt);                                                    // 옹벽 (데크보다 25cm 위로 두겁)
+          if (outG > -h + 0.05) seg(Ox, Oz, Qx, Qz, -h, Math.min(0, outG), bankC, tilt);                 // 바깥 석축
+          seg(Ax, Az, Bx, Bz, 1.38, 1.44, fenceC, tilt); seg(Ax, Az, Bx, Bz, 0.42, 0.47, fenceC, tilt);
+        }
+        lift = 'ground';
+        const nP = Math.max(1, Math.round(L / 2.4));                                                   // 데크 위 검은 펜스 (기둥마다 그 자리 데크 높이)
+        for (let k = 0; k <= nP; k++) { const t = k / nP; box(0.06, 1.2, 0.06, fenceC, Ax0 + (Bx0 - Ax0) * t, 0.85, Az0 + (Bz0 - Az0) * t); }
       }
       // 옹벽 보행 출입구 (r.stairs: 도면 점): 낮은 길에서 옹벽을 따라 데크로 오르는 계단(단높이 약 15cm) + 바깥 유리 난간 + 계단 아래 출입문 (로드뷰 25)
       for (const sp of r.stairs || []) {
@@ -232,17 +317,19 @@ export function mount(el, opts0) {
         for (let i = 0; i + 1 < pts.length; i++) { const a = pts[i], b = pts[i + 1], vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy || 1, t = Math.max(0, Math.min(1, ((sp[0] - a[0]) * vx + (sp[1] - a[1]) * vy) / L2)), d = Math.hypot(a[0] + vx * t - sp[0], a[1] + vy * t - sp[1]); if (d < bd) { bd = d; bi = i; } }
         const a = pts[bi], b = pts[bi + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / L, dy = (b[1] - a[1]) / L, nx = sa > 0 ? dy : -dy, ny = sa > 0 ? -dx : dx;
         const t0 = ((sp[0] - a[0]) * dx + (sp[1] - a[1]) * dy), n = Math.round(h / 0.155), run = 0.3, SW = 2.0, ang = -Math.atan2(-(dy), dx);
+        { const [Sx, Sz] = P(a[0] + dx * (t0 + n * run / 2), a[1] + dy * (t0 + n * run / 2)); lift = TY(Sx, Sz); }   // 계단·문은 그 자리 데크 높이 기준
         for (let k = 0; k < n; k++) {   // 아래에서 위로, 선분 방향으로 오름
           const u = t0 + k * run, cxp = a[0] + dx * (u + run / 2) + nx * (SW / 2 + 0.15), cyp = a[1] + dy * (u + run / 2) + ny * (SW / 2 + 0.15), [X, Z] = P(cxp, cyp);
           const st = box(run, (k + 1) * h / n, SW, wallC, X, -h + (k + 1) * h / n / 2, Z); st.rotation.y = ang; st.receiveShadow = true;
         }
         const g0 = [a[0] + dx * t0 + nx * (SW + 0.2), a[1] + dy * t0 + ny * (SW + 0.2)], g1 = [a[0] + dx * (t0 + n * run) + nx * (SW + 0.2), a[1] + dy * (t0 + n * run) + ny * (SW + 0.2)];
         const [G0x, G0z] = P(g0[0], g0[1]), [G1x, G1z] = P(g1[0], g1[1]), GL = Math.hypot(G1x - G0x, G1z - G0z);
-        const gl = box(GL, 1.0, 0.03, glassC, (G0x + G1x) / 2, 0.5, (G0z + G1z) / 2); gl.rotation.y = -Math.atan2(G1z - G0z, G1x - G0x); gl.rotation.z = Math.atan2(h, GL); gl.position.y = -h / 2 + 0.6;
+        const gl = box(GL, 1.0, 0.03, glassC, (G0x + G1x) / 2, 0.5, (G0z + G1z) / 2); gl.rotation.y = -Math.atan2(G1z - G0z, G1x - G0x); gl.rotation.z = Math.atan2(h, GL); gl.position.y = -h / 2 + 0.6 + lift;
         gl.material = new THREE.MeshStandardMaterial({ color: glassC, roughness: 0.05, transparent: true, opacity: 0.35 });
         const dp = [a[0] + dx * (t0 - 1.6) + nx * 0.17, a[1] + dy * (t0 - 1.6) + ny * 0.17], [DX, DZ] = P(dp[0], dp[1]);   // 출입문 (짙은 유리)
         const door = box(1.8, 2.4, 0.06, 0x2c3438, DX, -h + 1.2, DZ); door.rotation.y = -Math.atan2(-(dy), dx);
         const fr = box(2.4, 2.9, 0.05, 0x8c9396, DX, -h + 1.45, DZ); fr.rotation.y = door.rotation.y; fr.position.x -= nx * 0.0;
+        lift = 'ground';
       }
     }
   }
@@ -264,7 +351,8 @@ export function mount(el, opts0) {
       }
     }
     if (lp.length) {
-      const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); lg.setIndex(li); lg.computeVertexNormals(); geoms.push(lg);
+      const lg0 = new THREE.BufferGeometry(); lg0.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); lg0.setIndex(li); lg0.computeVertexNormals();
+      const lg = drape(lg0, 1.5); geoms.push(lg);
       const lm = new THREE.Mesh(lg, mat(0xf2f2ee, { roughness: 0.8 })); lm.receiveShadow = true; scene.add(lm);
     }
   }
@@ -297,17 +385,33 @@ export function mount(el, opts0) {
   const hedgeSlabs = hedgeAreas.map((a) => { const m = slab(a.pts, C.hedge, 0.03, 0.9); surfs.push([m, 'lawn', 0.55]); return m; });
   const pavingAreas = model.areas.filter((a) => a.cls === 'paving');
   const buildings = model.areas.filter((a) => a.cls === 'building');
+  // 동 바닥 높이 (지형): 바닥면 꼭짓점·안쪽 표본의 땅 높이 중 가장 높은 곳에 세우고(top), 가장 낮은 곳(low)까지는 기단으로 메움
+  const bBase = buildings.map((a) => {
+    const xs = a.pts.map((q) => q[0]), ys = a.pts.map((q) => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const hs = a.pts.map(([x, y]) => TY(...P(x, y)));
+    for (let j = 0; j <= 4; j++) for (let i = 0; i <= 4; i++) { const x = x0 + ((x1 - x0) * i) / 4, y = y0 + ((y1 - y0) * j) / 4; if (ptIn([x, y], a.pts)) hs.push(TY(...P(x, y))); }
+    return { top: Math.max(...hs), low: Math.min(...hs) };
+  });
+  // 도면 점이 어느 동 안이면 그 동 바닥 높이, 아니면 땅 높이 (동 1층에 붙은 지하주차장 입구 등)
+  const groundAt = (x, y) => { const [X, Z] = P(x, y); if (TER) for (let i = 0; i < buildings.length; i++) { const a = buildings[i]; if (ptIn([x, y], a.pts)) return bBase[i].top; } return TY(X, Z); };
   // 단지 종류에 따라 건물 모양이 바뀜: 아파트 15층 / 상가 2층(유리 1층, 차양) / 주택 2층(박공지붕, 울타리)
   const KIND = { apt: { floors: 15, fh: 3 }, mall: { floors: 2, fh: 4 }, villa: { floors: 2, fh: 3 } };
   let kind = KIND[opts0.kind] ? opts0.kind : 'apt';
-  const ctx = new THREE.Group(); scene.add(ctx);
-  let ctxGeoms = [], ctxMats = [];
+  const ctx = new THREE.Group(); ctx.userData.isCtx = true; scene.add(ctx);
+  let ctxGeoms = [], ctxMats = [], ctxInst = [], skirtD = 0;
+  // '위에서' 보기: 고층 동을 배치도처럼 낮춤. 동마다 제 바닥(base)을 기준으로 누름 (지형이 있으면 동 바닥 높이가 서로 다름)
+  function ctxFlatten(s) {
+    for (const o of ctx.children) { const f = o.userData.flat; if (!f) continue; o.position.y = f.base + f.ly * s; if (!o.isSprite) o.scale.y = s; }
+    const t3 = new THREE.Object3D();
+    for (const { im, list } of ctxInst) { list.forEach((t, i) => { t3.position.set(t[0], t[6] + t[1] * s, t[2]); t3.scale.set(t[3], t[4] * s, t[5]); t3.updateMatrix(); im.setMatrixAt(i, t3.matrix); }); im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); }
+    invalidate(true);
+  }
   const bbox = (pts) => { const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
   function buildContext() {
     invalidate(true);
     ctxGeoms.forEach((g) => g.dispose()); ctxMats.forEach((m) => m.dispose());
     ctx.traverse((o) => { if (o.isSprite) { o.material.map.dispose(); o.material.dispose(); } });
-    ctx.clear(); ctxGeoms = []; ctxMats = [];
+    ctx.clear(); ctxGeoms = []; ctxMats = []; ctxInst = [];
     const pb = parent, gb = gl; parent = ctx; gl = ctxGeoms;
     const K = KIND[kind];
     let H = K.floors * K.fh, NF = K.floors;   // 동마다 도면 층수 표기("24F")가 있으면 그 층수
@@ -315,7 +419,8 @@ export function mount(el, opts0) {
     const lines = (a, y, color) => {
       const g = new THREE.EdgesGeometry(new THREE.ShapeGeometry(new THREE.Shape(a.pts.map(([x, yy]) => { const [X, Z] = P(x, yy); return new THREE.Vector2(X, -Z); }))));
       g.rotateX(-Math.PI / 2); ctxGeoms.push(g);
-      const ln = new THREE.LineSegments(g, own(new THREE.LineBasicMaterial({ color }))); ln.position.y = y; ctx.add(ln);
+      const b = typeof lift === 'number' ? lift : 0;
+      const ln = new THREE.LineSegments(g, own(new THREE.LineBasicMaterial({ color }))); ln.position.y = y + b; ln.userData.flat = { base: b, ly: y }; ctx.add(ln);
     };
     // ---- 건물 외관 부품: 같은 재질끼리 InstancedMesh 하나로 그림 (휴대폰 성능)
     const PAL = {
@@ -345,12 +450,14 @@ export function mount(el, opts0) {
       if (z1 > r[3]) out.push([a, b, r[3], z1]);
       return out;
     };
+    // 부품 [x, 동 바닥에서 높이 y, z, 크기 sx·sy·sz, 동 바닥 높이]
     const put = (k, x, y, z, sx, sy, sz) => {
+      const cb = typeof lift === 'number' ? lift : 0;
       const cut = pilotis.filter((r) => y - sy / 2 < r.h);
-      if (!cut.length) { (BK[k] ||= []).push([x, y, z, sx, sy, sz]); return; }
+      if (!cut.length) { (BK[k] ||= []).push([x, y, z, sx, sy, sz, cb]); return; }
       let parts = [[x - sx / 2, x + sx / 2, z - sz / 2, z + sz / 2]];
       for (const r of cut) parts = parts.flatMap((q) => cutBox(...q, r));
-      for (const [a, b, c, d] of parts) if (b - a > 0.01 && d - c > 0.01) (BK[k] ||= []).push([(a + b) / 2, y, (c + d) / 2, b - a, sy, d - c]);
+      for (const [a, b, c, d] of parts) if (b - a > 0.01 && d - c > 0.01) (BK[k] ||= []).push([(a + b) / 2, y, (c + d) / 2, b - a, sy, d - c, cb]);
     };
     // 면 기준 배치: side s·n·e·w(남·북·동·서), u = 면 가운데에서 옆으로, y = 높이 중심, du·dy = 크기, out = 벽에서 나온 거리, dep = 두께
     const fput = (k, F, side, u, y, du, dy, out, dep) => {
@@ -387,9 +494,12 @@ export function mount(el, opts0) {
       const rects = pilotis.map((q) => { const r = [q[0] + cx, q[1] + cx, cy - q[3], cy - q[2]]; r.h = q.h; r.cols = q.cols; return r; });
       const bb0 = bbox(a.pts), hit = rects.filter((r) => r[0] < bb0.x1 && r[1] > bb0.x0 && r[2] < bb0.y1 && r[3] > bb0.y0);
       const PHb = hit.length ? Math.max(...hit.map((r) => r.h)) : PH;   // 이 동에서 비우는 높이
-      if (!hit.length || h <= PHb) { const m = slab(a.pts, color, 0, h); m.material = mat0; m.castShadow = true; return m; }
+      // 기단 (지형): 동 바닥(가장 높은 땅)보다 낮은 쪽을 메움. 필로티 차도 구간은 비움 (차로는 땅 높이로 지나감)
+      const skirt = (list) => { if (skirtD > 0.05) for (const pts of list) { const s = slab(pts, PAL.plinth.c, -skirtD - 0.3, skirtD + 0.3); s.castShadow = true; } };
+      if (!hit.length || h <= PHb) { skirt([a.pts]); const m = slab(a.pts, color, 0, h); m.material = mat0; m.castShadow = true; return m; }
       const BIG = 1e5; let lows = [a.pts];
       for (const [x0, x1, y0, y1] of hit) lows = lows.flatMap((pts) => [clipRect(pts, -BIG, x0, -BIG, BIG), clipRect(pts, x1, BIG, -BIG, BIG), clipRect(pts, x0, x1, -BIG, y0), clipRect(pts, x0, x1, y1, BIG)].filter((q) => q.length >= 3));
+      skirt(lows);
       for (const pts of lows) { const lm = slab(pts, color, 0, PHb); lm.material = mat0; lm.castShadow = true; }
       // 필로티 기둥: 통로 가운데(두 차로 사이), 건물 앞뒤 면 안쪽에 하나씩 (로드뷰 10)
       for (const r of hit) {
@@ -496,6 +606,7 @@ export function mount(el, opts0) {
 
     buildings.forEach((a, i) => {
       NF = kind === 'apt' && a.floors ? a.floors : K.floors; H = NF * K.fh;
+      lift = bBase[i].top; skirtD = bBase[i].top - bBase[i].low;   // 이 동의 부품은 모두 동 바닥 높이 기준
       const b = bbox(a.pts), [X, Z] = P((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), w = b.x1 - b.x0, d = b.y1 - b.y0;
       const F = { X, Z, w, d };
       const rect = area(a.pts) / Math.max(1e-6, w * d) > 0.85;   // 직사각형이 아니면 외관 부품 없이 덩어리 + 층선
@@ -507,15 +618,16 @@ export function mount(el, opts0) {
       // 이름표: 아파트는 도면 문자, 그 밖은 단지 종류 이름
       const named = [a.name, a.floors && `${a.floors}층`].filter(Boolean).join(' · ');
       const tops = kind === 'apt' ? (named ? [{ s: named, x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }] : model.texts.filter((q) => !q.leader && /동/.test(q.s) && ptIn([q.x, q.y], a.pts)).slice(0, 1)) : [{ s: kind === 'mall' ? `상가 ${String.fromCharCode(65 + i)}동` : (i ? '별채' : '주택'), x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 }];
-      for (const t of tops) { const sp = label(t.s); const [tx, tz] = P(t.x, t.y); sp.position.set(tx, top + 1.6, tz); sp.scale.multiplyScalar(kind === 'apt' ? 2.2 : 1.6); ctx.add(sp); }
+      for (const t of tops) { const sp = label(t.s); const [tx, tz] = P(t.x, t.y); sp.position.set(tx, top + 1.6 + lift, tz); sp.userData.flat = { base: lift, ly: top + 1.6 }; sp.scale.multiplyScalar(kind === 'apt' ? 2.2 : 1.6); ctx.add(sp); }
     });
+    lift = 'ground'; skirtD = 0;
     const unit = new THREE.BoxGeometry(1, 1, 1); ctxGeoms.push(unit);
     const tmp = new THREE.Object3D();
     for (const [k, list] of Object.entries(BK)) {
       const p = PAL[k];
       const im = new THREE.InstancedMesh(unit, own(new THREE.MeshStandardMaterial({ color: p.c, roughness: p.r ?? 0.9, metalness: p.m || 0 })), list.length);
-      list.forEach((t, i) => { tmp.position.set(t[0], t[1], t[2]); tmp.scale.set(t[3], t[4], t[5]); tmp.updateMatrix(); im.setMatrixAt(i, tmp.matrix); });
-      im.castShadow = !!p.sh; im.receiveShadow = true; ctx.add(im);
+      list.forEach((t, i) => { tmp.position.set(t[0], t[1] + t[6], t[2]); tmp.scale.set(t[3], t[4], t[5]); tmp.updateMatrix(); im.setMatrixAt(i, tmp.matrix); });
+      im.castShadow = !!p.sh; im.receiveShadow = true; ctx.add(im); ctxInst.push({ im, list });
     }
     // 주택 정원: 대지 경계 낮은 나무 울타리
     if (kind === 'villa') {
@@ -561,11 +673,11 @@ export function mount(el, opts0) {
     const mx = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), sc = new THREE.Vector3();
     const inst = (geo, mat, list, f, shadow = true) => { if (!list.length) return; const im = new THREE.InstancedMesh(geo, mat, list.length); list.forEach((it, i) => im.setMatrixAt(i, f(it))); im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); im.castShadow = shadow && !heavy; im.receiveShadow = true; dyn.add(im); };
     const tieH = (it) => Math.min(1.8, Math.max(1.2, it.h * 0.3));
-    inst(stakeGeo.tri, woodMat, big, (it) => mx.compose(v.set(it.x, 0, it.z), q.setFromAxisAngle(up, it.yaw), sc.set(1, tieH(it), 1)));
-    inst(stakeGeo.two, woodMat, small, (it) => mx.compose(v.set(it.x, 0, it.z), q.setFromAxisAngle(up, it.yaw), sc.set(1, 1, 1)));
+    inst(stakeGeo.tri, woodMat, big, (it) => mx.compose(v.set(it.x, it.y || 0, it.z), q.setFromAxisAngle(up, it.yaw), sc.set(1, tieH(it), 1)));
+    inst(stakeGeo.two, woodMat, small, (it) => mx.compose(v.set(it.x, it.y || 0, it.z), q.setFromAxisAngle(up, it.yaw), sc.set(1, 1, 1)));
     const all = big.concat(small);
-    inst(stakeGeo.wrap, wrapMat, all, (it) => mx.compose(v.set(it.x, 0.15, it.z), q.identity(), sc.set(it.trunk * 1.35 + 0.01, tieH(it) + 0.1, it.trunk * 1.35 + 0.01)), false);
-    inst(stakeGeo.tie, tieMat, all, (it) => mx.compose(v.set(it.x, 0.15 + tieH(it) * 0.92, it.z), q.identity(), sc.set(it.trunk * 1.5 + 0.015, 1, it.trunk * 1.5 + 0.015)), false);
+    inst(stakeGeo.wrap, wrapMat, all, (it) => mx.compose(v.set(it.x, (it.y || 0) + 0.15, it.z), q.identity(), sc.set(it.trunk * 1.35 + 0.01, tieH(it) + 0.1, it.trunk * 1.35 + 0.01)), false);
+    inst(stakeGeo.tie, tieMat, all, (it) => mx.compose(v.set(it.x, (it.y || 0) + 0.15 + tieH(it) * 0.92, it.z), q.identity(), sc.set(it.trunk * 1.5 + 0.015, 1, it.trunk * 1.5 + 0.015)), false);
   }
   const shared = (g, color, x, y, z, sx, sy, sz) => { const m = new THREE.Mesh(g, mat(color)); m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = !heavy; m.receiveShadow = !heavy; parent.add(m); return m; };
   const maxFloors = Math.max(KIND.apt.floors, ...buildings.map((a) => a.floors || 0));
@@ -636,8 +748,8 @@ export function mount(el, opts0) {
   };
 
   function model3d(o, X, Z) {
-    const g = new THREE.Group(); g.position.set(X, 0, Z); g.rotation.y = (o.rot || 0) * Math.PI / 180;
-    const pb = parent; parent = g;
+    const g = new THREE.Group(); g.position.set(X, groundAt(o.x, o.y), Z); g.rotation.y = (o.rot || 0) * Math.PI / 180;   // 무리는 그 자리 땅(동 안이면 동 바닥) 높이
+    const pb = parent, lb = lift; parent = g; lift = null;
     const w = o.w, d = o.d;
     const tag = (s, y) => { const t = label(s); t.position.set(0, y, 0); g.add(t); };
     // 소형 건물: 벽·기단·창(창틀)·출입문·캐노피·파라펫. 남쪽(+Z)이 정면
@@ -674,9 +786,9 @@ export function mount(el, opts0) {
       sh.lineTo(-pw / 2 + r, pd / 2); sh.quadraticCurveTo(-pw / 2, pd / 2, -pw / 2, pd / 2 - r); sh.lineTo(-pw / 2, -pd / 2 + r); sh.quadraticCurveTo(-pw / 2, -pd / 2, -pw / 2 + r, -pd / 2);
       const pg = new THREE.ShapeGeometry(sh); pg.rotateX(-Math.PI / 2); dynGeoms.push(pg);
       if (!padMat) padMat = holeTest(GLB.groundMat('ground:play_teal'));   // 옹벽 아래 낮은 길(지면 구멍)에 걸치지 않게
-      const pad = new THREE.Mesh(pg, padMat); pad.position.y = 0.04; pad.receiveShadow = true; pad.userData.glb = true; g.add(pad);
+      const pad = new THREE.Mesh(pg, padMat); pad.position.y = 0.04; pad.receiveShadow = true; pad.userData.glb = true; g.add(pad); drapeIn(pad, g);
     }
-    if (gm) { g.add(gm); parent = pb; return g; }
+    if (gm) { g.add(gm); parent = pb; lift = lb; return g; }
     switch (o.type) {
       case 'tree': {   // 도면 규격 H(수고)가 있으면 그 높이
         const r = o.r || 1.5, s = 0.85 + hash(o.x, o.y) * 0.3, top = o.h && o.spec ? o.h : 2.4 + r * 1.6, th = Math.max(1.2, top - r * 1.6 * s);
@@ -699,7 +811,7 @@ export function mount(el, opts0) {
         box(w * 0.6, 0.08, 0.45, C.wood, 0, 0.45, 0); break;
       case 'firezone': {   // 소방자동차 전용구역 노면 표시: 노란 빗금 테두리(두께 30cm, 간격 50cm) + 글자 (소방기본법 시행령 별표 2의5)
         const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshStandardMaterial({ map: fireTex(w, d), transparent: true, roughness: 0.8, depthWrite: false }));
-        dynGeoms.push(m.geometry); m.rotation.x = -Math.PI / 2; m.position.y = 0.045; m.receiveShadow = true; m.renderOrder = 2; g.add(m); break;
+        dynGeoms.push(m.geometry); m.geometry.rotateX(-Math.PI / 2); m.position.y = 0.045; m.receiveShadow = true; m.renderOrder = 2; g.add(m); drapeIn(m, g); break;
       }
       case 'seatwall': box(w, 0.38, d, 0xbdb7aa, 0, 0.19, 0); box(w + 0.04, 0.05, d + 0.06, C.wood, 0, 0.405, 0); break;   // 앉음벽: 석재 벽 + 목재 좌판
       case 'bench': box(w, 0.08, d, C.wood, 0, 0.45, 0); box(w, 0.4, 0.06, C.wood, 0, 0.7, -d / 2 + 0.05); box(0.08, 0.42, d * 0.8, C.metal, -w / 2 + 0.2, 0.21, 0); box(0.08, 0.42, d * 0.8, C.metal, w / 2 - 0.2, 0.21, 0); break;
@@ -853,14 +965,14 @@ export function mount(el, opts0) {
       case 'rock': { const m = new THREE.Mesh(new THREE.DodecahedronGeometry(o.r, 0), mat(0x9a948a)); dynGeoms.push(m.geometry); m.scale.set(1, 0.6, 1); m.position.y = o.r * 0.4; m.castShadow = true; g.add(m); break; }
       default: box(w, Math.max(0.4, o.h || 1), d, 0xd9cdb8, 0, Math.max(0.4, o.h || 1) / 2, 0);
     }
-    parent = pb;
+    parent = pb; lift = lb;
     return g;
   }
 
   function ring(X, Z, r, color, y = 0.08, width = 0.12, dashed = false) {
     const g = new THREE.RingGeometry(r, r + width, 48); g.rotateX(-Math.PI / 2); dynGeoms.push(g);
     const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: dashed, opacity: dashed ? 0.55 : 1, depthWrite: false }));
-    m.position.set(X, y, Z); m.renderOrder = 5; dyn.add(m); return m;
+    m.position.set(X, y + TY(X, Z), Z); m.renderOrder = 5; dyn.add(m); return m;
   }
 
   let lastConf = conflicts, lastSel = selected;
@@ -882,7 +994,7 @@ export function mount(el, opts0) {
       if (o.cat === 'tree' && !o.anchorTree && treeOv(o)?.remove) continue;   // 앵커 remove: 도면에는 있으나 현장에 없는 나무 (화면에서만 뺌)
       const [X, Z] = P(o.x, o.y);
       if (o.pts) {   // 매설관: 선
-        const pts = o.pts.map(([x, y]) => { const [a, b] = P(x, y); return new THREE.Vector3(a, 0.1, b); });
+        const pts = o.pts.map(([x, y]) => { const [a, b] = P(x, y); return new THREE.Vector3(a, 0.1 + TY(a, b), b); });
         const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0), Math.max(8, pts.length * 6), 0.12, 6, false);
         dynGeoms.push(tube); const mm = new THREE.Mesh(tube, mat(C.obstacle)); mm.userData.id = o.id; dyn.add(mm); pickables.push(mm);
         continue;
@@ -890,7 +1002,7 @@ export function mount(el, opts0) {
       const tk = o.cat === 'tree' ? glbKey(o) : null;
       if (tk && GLB.get(tk)) {   // 수목: 수종별로 모아 한 번에 그림 (아래). 좌표 시드로 방향·키(0.88~1.12배)·수관 폭(0.9~1.1배)을 따로 흔듦
         const hk = 0.88 + hash(o.x * 1.7, o.y) * 0.24, rk = 0.9 + hash(o.y, o.x * 1.3) * 0.2;
-        (batches.get(tk) || batches.set(tk, []).get(tk)).push({ id: o.id, x: X, z: Z, r: treeR(o) * rk, h: treeTop(o) * hk, yaw: hash(o.y, o.x) * Math.PI * 2, trunk: trunkR(o), field: o.origin === 'field', noPick: !!o.anchorTree });
+        (batches.get(tk) || batches.set(tk, []).get(tk)).push({ id: o.id, x: X, y: TY(X, Z), z: Z, r: treeR(o) * rk, h: treeTop(o) * hk, yaw: hash(o.y, o.x) * Math.PI * 2, trunk: trunkR(o), field: o.origin === 'field', noPick: !!o.anchorTree });
       } else {
         const g = model3d(o, X, Z);
         g.userData.id = o.id; g.traverse((q) => { q.userData.id = o.id; });
@@ -899,7 +1011,7 @@ export function mount(el, opts0) {
       if (o.moved && !present) {
         const [ox, oz] = P(o.x0, o.y0);
         ring(ox, oz, (o.r || Math.max(o.w, o.d) / 2), C.ghost, 0.07, 0.1, true);
-        const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(ox, 0.12, oz), new THREE.Vector3(X, 0.12, Z)]); dynGeoms.push(lg);
+        const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(ox, 0.12 + TY(ox, oz), oz), new THREE.Vector3(X, 0.12 + TY(X, Z), Z)]); dynGeoms.push(lg);
         dyn.add(new THREE.Line(lg, new THREE.LineBasicMaterial({ color: C.conflict })));
       }
     }
@@ -919,7 +1031,7 @@ export function mount(el, opts0) {
     if (picks.length && stakesOn) addStakes(picks);
     if (picks.length) {
       const pm = new THREE.InstancedMesh(pickG, pickMat, picks.length), mx = new THREE.Matrix4();
-      picks.forEach((it, i) => pm.setMatrixAt(i, mx.makeScale(it.r, it.h, it.r).setPosition(it.x, it.h / 2, it.z)));
+      picks.forEach((it, i) => pm.setMatrixAt(i, mx.makeScale(it.r, it.h, it.r).setPosition(it.x, (it.y || 0) + it.h / 2, it.z)));
       pm.instanceMatrix.needsUpdate = true; pm.computeBoundingSphere(); pm.visible = false; pm.userData.ids = picks.map((it) => it.id);
       dyn.add(pm); pickables.push(pm);
     }
@@ -928,12 +1040,12 @@ export function mount(el, opts0) {
       const [X, Z] = P(pr.x, pr.y);
       if (pr.type === 'firezone') {   // 소방자동차 전용구역 노면 표시 (동마다 한 곳, 소방기본법 시행령 제7조의13)
         const fm = new THREE.Mesh(new THREE.PlaneGeometry(pr.w, pr.d), new THREE.MeshStandardMaterial({ map: fireTex(pr.w, pr.d), transparent: true, roughness: 0.8, depthWrite: false }));
-        dynGeoms.push(fm.geometry); fm.rotation.x = -Math.PI / 2; fm.receiveShadow = true; fm.renderOrder = 2;
-        const fg = new THREE.Group(); fg.position.set(X, 0.045, Z); fg.rotation.y = (pr.rot || 0) * Math.PI / 180; fg.add(fm); dyn.add(fg);
+        dynGeoms.push(fm.geometry); fm.geometry.rotateX(-Math.PI / 2); fm.receiveShadow = true; fm.renderOrder = 2;
+        const fy = TY(X, Z), fg = new THREE.Group(); fg.position.set(X, fy + 0.045, Z); fg.rotation.y = (pr.rot || 0) * Math.PI / 180; fg.add(fm); drapeIn(fm, fg, fy); dyn.add(fg);
         continue;
       }
       const gk = ruleKey(pr), pm = gk && GLB.get(gk) ? GLB.place(gk, { fit: 'native' }) : null; if (!pm) continue;
-      pm.position.set(X, 0, Z); pm.rotation.y = (pr.rot || 0) * Math.PI / 180; if (pr.scale) pm.scale.x = pr.scale; if (pr.mirror) pm.scale.z *= -1; dyn.add(pm);
+      pm.position.set(X, groundAt(pr.x, pr.y), Z); pm.rotation.y = (pr.rot || 0) * Math.PI / 180; if (pr.scale) pm.scale.x = pr.scale; if (pr.mirror) pm.scale.z *= -1; dyn.add(pm);
     }
     for (const c of present ? [] : conf) {
       const o = m.objects.find((q) => q.id === c.a); if (!o || o.deleted) continue;
@@ -956,7 +1068,7 @@ export function mount(el, opts0) {
     invalidate();
     if (!gh) { ghost.visible = false; return; }
     const [X, Z] = P(gh.x, gh.y), r = gh.r || 1, h = gh.h || 1;
-    ghost.scale.set(r, h, r); ghost.position.set(X, h / 2, Z); ghostMat.color.set(gh.ok ? C.select : C.conflict); ghost.visible = true;
+    ghost.scale.set(r, h, r); ghost.position.set(X, h / 2 + TY(X, Z), Z); ghostMat.color.set(gh.ok ? C.select : C.conflict); ghost.visible = true;
   }
 
   // ---------- 카메라
@@ -983,11 +1095,12 @@ export function mount(el, opts0) {
     oblique: () => { const tall = kind === 'apt' && (R > 120 || buildings.some((a) => a.floors));   // 큰 단지·층수 표기 도면: 고층 동이 조경을 가리지 않게 더 위에서
       const dir = new THREE.Vector3(-0.3, tall ? 2.6 : 1.15, tall ? 0.7 : 0.85), d = fit(SW + 6, SH + 6) * (camera.aspect < 1 ? 1.15 : 1.12); return { pos: dir.normalize().multiplyScalar(d).add(new THREE.Vector3(0, 0, 3)).toArray(), target: [0, 0, 3] }; },
     top: () => ({ pos: [0, fit(SW + 2, SH + 2) + 1, 0.01], target: [0, 0, 0] }),
-    eye: () => eyeSpot() || { pos: [0, 1.6, SH / 2 + (kind === 'villa' ? -1 : 2)], target: [0, 1.4, 0] },   // 주택은 울타리 안쪽에서
+    eye: () => { const v = eyeSpot() || { pos: [0, 1.6, SH / 2 + (kind === 'villa' ? -1 : 2)], target: [0, 1.4, 0] }; v.pos[1] += TY(v.pos[0], v.pos[2]); v.target[1] += TY(v.target[0], v.target[2]); return v; },   // 땅 높이 + 눈높이   // 주택은 울타리 안쪽에서
     floor: (n = 3) => {
       const K = KIND[kind], y = Math.max(1.6, Math.min(n, kind === 'apt' ? maxFloors : K.floors) * K.fh - 1.4), front = frontAt();
-      if (!front) return { pos: [0, y, -SH / 2], target: [0, 0, SH / 4] };
-      return { pos: [front[0], y, front[1] + 1.2], target: [front[0] * 0.3, 0, front[1] + Math.min(SH * 0.7, 18 + y * 0.3)] };
+      if (!front) return { pos: [0, y + TY(0, -SH / 2), -SH / 2], target: [0, TY(0, SH / 4), SH / 4] };
+      const tg = [front[0] * 0.3, 0, front[1] + Math.min(SH * 0.7, 18 + y * 0.3)]; tg[1] = TY(tg[0], tg[2]);
+      return { pos: [front[0], y + (bBase[0] ? bBase[0].top : 0), front[1] + 1.2], target: tg };   // 동 바닥 높이 + 층 높이
     },
   };
   // 사람 눈높이 자리 찾기: 포장 면 위(건물에서 3m 이상)에 서서 8방향 가운데 수목·시설이 가장 많이 보이고 건물에 막히지 않는 쪽
@@ -1018,7 +1131,7 @@ export function mount(el, opts0) {
   let anim = null, last = 'oblique', lastArg = null;
   function setView(name, arg, instant) {
     if (!views[name]) return; last = name; lastArg = arg;
-    ctx.scale.y = name === 'top' && kind === 'apt' ? 0.08 : 1;   // 위에서 볼 때 고층 동은 배치도처럼 낮춤
+    ctxFlatten(name === 'top' && kind === 'apt' ? 0.08 : 1);   // 위에서 볼 때 고층 동은 배치도처럼 낮춤 (동마다 제 바닥 기준)
     const v = views[name](arg);
     const to = { p: new THREE.Vector3(...v.pos), t: new THREE.Vector3(...v.target) };
     if (instant) { camera.position.copy(to.p); controls.target.copy(to.t); controls.update(); return; }
@@ -1027,7 +1140,7 @@ export function mount(el, opts0) {
   function focus(x, y) {
     const [X, Z] = P(x, y);
     const off = camera.position.clone().sub(controls.target).setLength(Math.min(30, camera.position.distanceTo(controls.target)));
-    anim = { from: { p: camera.position.clone(), t: controls.target.clone() }, to: { p: new THREE.Vector3(X, 0, Z).add(off), t: new THREE.Vector3(X, 0, Z) }, t0: performance.now() };
+    anim = { from: { p: camera.position.clone(), t: controls.target.clone() }, to: { p: new THREE.Vector3(X, TY(X, Z), Z).add(off), t: new THREE.Vector3(X, TY(X, Z), Z) }, t0: performance.now() };
   }
   function resize() {
     const w = el.clientWidth || 1, h = el.clientHeight || 1;
@@ -1048,7 +1161,9 @@ export function mount(el, opts0) {
     const objs = ray.intersectObjects(pickables, true), hit = objs[0];
     const id = !hit ? null : hit.instanceId != null && hit.object.userData.ids ? hit.object.userData.ids[hit.instanceId] : hit.object.userData.id;
     const g = new THREE.Vector3();
-    const pt = ray.ray.intersectPlane(floor, g) ? { x: g.x + cx, y: cy - g.z } : null;
+    let pt = ray.ray.intersectPlane(floor, g) ? { x: g.x + cx, y: cy - g.z } : null;
+    if (pt && TER) for (let k = 0; k < 4; k++) { floor.constant = -TY(g.x, g.z); if (!ray.ray.intersectPlane(floor, g)) break; pt = { x: g.x + cx, y: cy - g.z }; }   // 지형: 땅 높이 면으로 몇 번 고쳐 맞춤
+    floor.constant = 0;
     return { id, pt };
   }
   let down = null;
@@ -1089,12 +1204,14 @@ export function mount(el, opts0) {
       const mv = kbFwd.multiplyScalar(mf * v).add(kbRight.multiplyScalar(mr * v));
       const lim = R * 1.2, nt = controls.target.clone().add(mv);   // 대지에서 너무 멀리 나가지 않게
       nt.x = THREE.MathUtils.clamp(nt.x, -lim, lim); nt.z = THREE.MathUtils.clamp(nt.z, -lim, lim); mv.subVectors(nt, controls.target);
+      const g0 = TY(controls.target.x, controls.target.z);
       controls.target.add(mv); camera.position.add(mv);
+      const dg = TY(controls.target.x, controls.target.z) - g0; controls.target.y += dg; camera.position.y += dg;   // 지형: 땅을 따라 오르내림
     }
     const up = k('KeyE') - k('KeyQ');
     if (up) {   // 높이만 바꿈: 카메라와 보는 점을 같이 올리고 내림 (보는 각도는 그대로). 땅 밑(눈높이 1.2m 아래)·너무 높은 곳은 막음
       const v = THREE.MathUtils.clamp(dist * 0.6, 3, 40) * fast * dt * up;
-      const dy = THREE.MathUtils.clamp(camera.position.y + v, 1.2, R * 2) - camera.position.y;
+      const gy = TY(camera.position.x, camera.position.z), dy = THREE.MathUtils.clamp(camera.position.y + v, gy + 1.2, gy + R * 2) - camera.position.y;
       camera.position.y += dy; controls.target.y += dy;
     }
     const rl = k('ArrowLeft') - k('ArrowRight'), ud = k('ArrowUp') - k('ArrowDown');
@@ -1152,8 +1269,9 @@ export function mount(el, opts0) {
   el.__look = (x, y, { h = 2, az = 210, elv = 12, dist = 30 } = {}) => {
     const [X, Z] = P(x, y), a = az * Math.PI / 180, e = elv * Math.PI / 180;
     controls.autoRotate = false; anim = null;
-    controls.target.set(X, h, Z); invalidate();
-    camera.position.set(X + dist * Math.cos(e) * Math.cos(a), h + dist * Math.sin(e), Z - dist * Math.cos(e) * Math.sin(a));
+    const hy = h + TY(X, Z);   // h는 그 자리 땅에서 높이
+    controls.target.set(X, hy, Z); invalidate();
+    camera.position.set(X + dist * Math.cos(e) * Math.cos(a), hy + dist * Math.sin(e), Z - dist * Math.cos(e) * Math.sin(a));
     controls.update();
   };
   // 개발용 측정 스위치 (성능 검토: 하나씩 꺼서 비교). 화면 기본값은 바꾸지 않음
@@ -1176,7 +1294,7 @@ export function mount(el, opts0) {
     });
     return [...g.entries()].sort((a, b) => b[1].tris - a[1].tris).slice(0, 18).map(([k, v]) => `${Math.round(v.tris / 1000)}k  ${k}  (메시 ${v.meshes}, 개수 ${v.inst})`);
   };
-  el.__toScreen = (x, y, h = 0) => { const [X, Z] = P(x, y); const v = new THREE.Vector3(X, h, Z).project(camera); return { fx: (v.x + 1) / 2, fy: (1 - v.y) / 2 }; };
+  el.__toScreen = (x, y, h = 0) => { const [X, Z] = P(x, y); const v = new THREE.Vector3(X, h + TY(X, Z), Z).project(camera); return { fx: (v.x + 1) / 2, fy: (1 - v.y) / 2 }; };
 
   // ---------- 관목 군식: 둥글게 다듬은 관목(영산홍·회양목 등)을 군식 구역 안에 촘촘히. 수종으로 간격·색을 정함
   // 바닥은 바크 멀칭. 수종 표기가 없으면 영산홍 기준
@@ -1208,7 +1326,8 @@ export function mount(el, opts0) {
       const per = a.pts.reduce((t, p, i) => { const q = a.pts[(i + 1) % a.pts.length]; return t + Math.hypot(q[0] - p[0], q[1] - p[1]); }, 0), avgW = per ? 2 * (a.area || 0) / per : 9;
       if (avgW < 1.6) {
         const hm = GLB.groundMat('ground:hedge', { tint: sp.tint, repeat: 1.4 }); shrubMats.push(hm);
-        const hs = hedgeSlabs[ai]; hs.material = hm; hs.scale.y = Math.max(0.45, Math.min(1.1, sp.h * 0.95)) / 0.9; hs.castShadow = true; hs.receiveShadow = true; hs.visible = true; hs.userData.keepMat = true;
+        const hs = hedgeSlabs[ai], ng = slabGeo(a.pts, 0, Math.max(0.45, Math.min(1.1, sp.h * 0.95))); hs.geometry.dispose(); hs.geometry = ng; shrubGeoms.push(ng);   // 높이를 늘리지 않고 새로 (땅에 맞춘 높이가 같이 늘지 않게)
+        hs.material = hm; hs.castShadow = true; hs.receiveShadow = true; hs.visible = true; hs.userData.keepMat = true;
         return;
       }
       const key = JSON.stringify(sp); if (!groups.has(key)) groups.set(key, { sp, items: [] }); const list = groups.get(key).items;
@@ -1222,15 +1341,16 @@ export function mount(el, opts0) {
         }
       }
       hedgeSlabs[ai].visible = false;
-      const base = new THREE.Mesh(hedgeSlabs[ai].geometry, GLB.groundMat('ground:mulch')); shrubMats.push(base.material);   // 같은 모양 판을 멀칭 바닥으로
-      base.scale.y = 0.05 / 0.9; base.position.y = 0.025; base.receiveShadow = true; shrubGroup.add(base);
+      const mg = slabGeo(a.pts, 0, 0.05); shrubGeoms.push(mg);
+      const base = new THREE.Mesh(mg, GLB.groundMat('ground:mulch')); shrubMats.push(base.material);   // 같은 모양 판을 멀칭 바닥으로
+      base.position.y = 0.025; base.receiveShadow = true; shrubGroup.add(base);
     });
     for (const { sp, items } of groups.values()) {
       if (!items.length) continue;
       const geo = domeGeometry(sp.loose); shrubGeoms.push(geo);
       const mat = GLB.groundMat('ground:hedge', { tint: sp.tint, repeat: 2.2 }); shrubMats.push(mat);
       const im = new THREE.InstancedMesh(geo, mat, items.length);
-      items.forEach((it, i) => { im.setMatrixAt(i, mx.compose(new THREE.Vector3(it.X, 0.04, it.Z), q.setFromAxisAngle(up, it.yaw), new THREE.Vector3(it.s, it.h, it.s))); im.setColorAt(i, col.setScalar(it.c)); });
+      items.forEach((it, i) => { im.setMatrixAt(i, mx.compose(new THREE.Vector3(it.X, 0.04 + TY(it.X, it.Z), it.Z), q.setFromAxisAngle(up, it.yaw), new THREE.Vector3(it.s, it.h, it.s))); im.setColorAt(i, col.setScalar(it.c)); });
       im.castShadow = true; im.receiveShadow = true; im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); shrubGroup.add(im);
     }
   }
@@ -1243,13 +1363,15 @@ export function mount(el, opts0) {
     const segs = [];
     for (const a of pavingAreas) for (let i = 0, j = a.pts.length - 1; i < a.pts.length; j = i++) {
       const [A, B] = [P(...a.pts[j]), P(...a.pts[i])], L = Math.hypot(B[0] - A[0], B[1] - A[1]);
-      if (L > 0.15) segs.push({ x: (A[0] + B[0]) / 2, z: (A[1] + B[1]) / 2, L: L + 0.12, ang: Math.atan2(B[1] - A[1], B[0] - A[0]) });
+      if (L <= 0.15) continue;
+      const nS = TER ? Math.max(1, Math.ceil(L / 2.5)) : 1, ang = Math.atan2(B[1] - A[1], B[0] - A[0]);   // 지형: 2.5m 토막으로 땅을 따라감
+      for (let k = 0; k < nS; k++) { const u = (k + 0.5) / nS, x = A[0] + (B[0] - A[0]) * u, z = A[1] + (B[1] - A[1]) * u; segs.push({ x, z, y: TY(x, z), L: L / nS + (k === nS - 1 ? 0.12 : 0.02), ang }); }
     }
     if (!segs.length) return;
     const geo = new THREE.BoxGeometry(1, 0.08, 0.12); shrubGeoms.push(geo);
     const mat = GLB.groundMat('ground:curb', { repeat: 1 }); shrubMats.push(mat);
     const im = new THREE.InstancedMesh(geo, mat, segs.length), mx = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
-    segs.forEach((s, i) => im.setMatrixAt(i, mx.compose(new THREE.Vector3(s.x, 0.03, s.z), q.setFromAxisAngle(up, -s.ang), new THREE.Vector3(s.L, 1, 1))));
+    segs.forEach((s, i) => im.setMatrixAt(i, mx.compose(new THREE.Vector3(s.x, 0.03 + s.y, s.z), q.setFromAxisAngle(up, -s.ang), new THREE.Vector3(s.L, 1, 1))));
     im.receiveShadow = true; im.castShadow = false; im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); shrubGroup.add(im);
   }
 
@@ -1288,7 +1410,7 @@ export function mount(el, opts0) {
     setStakes(on) { stakesOn = !!on; draw(curModel, lastConf, lastSel); },
     setPresent(on) { present = !!on; controls.autoRotate = present; controls.autoRotateSpeed = 0.45; draw(curModel, lastConf, lastSel); },
     presenting: () => present,
-    setKind(k) { if (!KIND[k] || k === kind) return; kind = k; buildContext(); ctx.scale.y = last === 'top' && kind === 'apt' ? 0.08 : 1; if (last === 'floor') setView('floor', lastArg); },
+    setKind(k) { if (!KIND[k] || k === kind) return; kind = k; buildContext(); ctxFlatten(last === 'top' && kind === 'apt' ? 0.08 : 1); if (last === 'floor') setView('floor', lastArg); },
     view: () => last,
     snapshot: () => renderer.domElement.toDataURL('image/png'),
     dispose() {

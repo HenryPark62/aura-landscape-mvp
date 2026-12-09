@@ -149,7 +149,7 @@
         <div class="f-recog">
           <dl class="f-facts">
             <div><dt>대지</dt><dd>${CK.site_m2}㎡</dd></div>
-            <div><dt>현장 앵커</dt><dd>${ANCHORS ? `시설 ${(ANCHORS.objects || []).length}·통로 ${(ANCHORS.passages || []).length}·옹벽 ${(ANCHORS.retaining || []).length}` : '없음 (도면 더하기로 .json)'}</dd></div>
+            <div><dt>현장 앵커</dt><dd>${ANCHORS ? `시설 ${(ANCHORS.objects || []).length}·통로 ${(ANCHORS.passages || []).length}·옹벽 ${(ANCHORS.retaining || []).length}${ANCHORS.terrain ? '·지형 격자' : ''}` : '없음 (도면 더하기로 .json)'}</dd></div>
             <div><dt>식재지</dt><dd>${CK.planting_m2}㎡</dd></div>
             <div><dt>교목</dt><dd>${CK.trees}주 <small>상록 ${CK.evergreen}</small></dd></div>
             <div><dt>관목</dt><dd>${CK.shrubs}주 <small>관목군 ${CK.shrubmass_m2}㎡</small></dd></div>
