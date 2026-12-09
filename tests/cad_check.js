@@ -274,4 +274,36 @@ t('해치 경계를 포장 면으로 · 식재 해치는 면적 중복 없음', 
   const w = C.checks(C.applyChanges(m, [])).items.find((i) => i.key === 'walkWidth');
   assert.equal(w.ok, false); assert.match(w.value, /^최소 1m/); assert.match(w.detail, /해치 포함/);
 });
+t('충돌 판정: 경계 걸침·식재 섬·생울타리 맞닿음·표기 추정 시설', () => {
+  const sq = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  const obj = (o) => ({ rot: 0, origin: 'design', deleted: false, moved: false, ...o });
+  const m = {
+    boundary: sq(0, 0, 40, 30),
+    areas: [
+      { cls: 'paving', pts: sq(0, 10, 40, 13) },          // 폭 3m 통로
+      { cls: 'planting', pts: sq(18, 10, 22, 13) },       // 통로 안 식재 섬
+      { cls: 'shrubmass', pts: sq(5, 20, 9, 24) },        // 생울타리
+    ],
+    lines: [], objects: [
+      obj({ id: 'T01', type: 'tree', cat: 'tree', label: '느티나무', r: 1.5, x: 39.5 + 1, y: 5 }),   // 경계 밖 0.5m → 주의
+      obj({ id: 'T02', type: 'tree', cat: 'tree', label: '느티나무', r: 1.5, x: 20, y: -3 }),        // 경계 밖 3m → 충돌
+      obj({ id: 'T03', type: 'tree', cat: 'tree', label: '느티나무', r: 1.5, x: 20, y: 11.5 }),      // 식재 섬 → 포장 위 아님
+      obj({ id: 'T04', type: 'tree', cat: 'tree', label: '느티나무', r: 1.5, x: 30, y: 11.5 }),      // 통로 위 → 충돌
+      obj({ id: 'F01', type: 'recycle', cat: 'facility', label: '분리수거장', w: 4, d: 2, x: 11.2, y: 22 }),   // 생울타리에 0.2m 맞닿음
+      obj({ id: 'F02', type: 'recycle', cat: 'facility', label: '분리수거장', w: 4, d: 2, x: 10, y: 22 }),     // 1m 겹침
+      obj({ id: 'F03', type: 'bench', cat: 'facility', label: '벤치', w: 1.8, d: 0.6, x: 30, y: 25, byLabel: true }),
+      obj({ id: 'T05', type: 'tree', cat: 'tree', label: '느티나무', r: 1.5, x: 30, y: 25.1 }),
+    ],
+  };
+  const cf = C.conflicts(m);
+  const of = (id, kind) => cf.filter((c) => (c.a === id || c.b === id) && c.kind === kind);
+  assert.equal(of('T01', '대지 경계 걸침')[0].sev, '주의');
+  assert.equal(of('T02', '대지 밖')[0].sev, '충돌');
+  assert.equal(of('T03', '포장 위 식재').length + of('T03', '포장 안 식재').length, 0, '식재 섬');
+  assert.equal(of('T04', '포장 위 식재')[0].sev, '충돌');
+  assert.equal(of('F01', '관목군 겹침').length, 0, '0.3m 안 맞닿음은 겹침 아님');
+  assert.equal(of('F02', '관목군 겹침')[0].sev, '충돌');
+  const lab = of('F03', '시설·식재 겹침')[0];
+  assert.equal(lab.sev, '주의'); assert.match(lab.msg, /표기로 위치·크기를 추정/);
+});
 console.log(`cad ok ${n}`);
