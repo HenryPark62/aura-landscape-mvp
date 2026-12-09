@@ -24,7 +24,8 @@ function shp(type, shapes) {   // shapes: 점이면 [[x,y]], 선·면이면 [[[x
   return new Uint8Array(Buffer.concat([head, body]));
 }
 // 필드 이름은 실제 수치지도처럼 cp949 바이트 (노드는 cp949로 못 바꿔서 미리 적어 둠)
-const CP = { 등고수치: [181, 238, 176, 237, 188, 246, 196, 161], 층수: [195, 254, 188, 246], 수치: [188, 246, 196, 161], 구분: [177, 184, 186, 208] };
+const CP = { 등고수치: [181, 238, 176, 237, 188, 246, 196, 161], 층수: [195, 254, 188, 246], 수치: [188, 246, 196, 161], 구분: [177, 184, 186, 208],
+  차로수: [194, 247, 183, 206, 188, 246], 도로폭: [181, 181, 183, 206, 198, 248], 일방통행: [192, 207, 185, 230, 197, 235, 199, 224], 분리대유무: [186, 208, 184, 174, 180, 235, 192, 175, 185, 171], 폭: [198, 248] };
 function dbf(fields, rows) {   // fields: [[이름, 'C'|'N', 길이]]
   const hl = 32 + 32 * fields.length + 1, rl = 1 + fields.reduce((s, f) => s + f[2], 0), b = Buffer.alloc(hl + rl * rows.length + 1, 0x20);
   b[0] = 3; b.writeUInt32LE(rows.length, 4); b.writeUInt16LE(hl, 8); b.writeUInt16LE(rl, 10); b.fill(0, 12, 32);
@@ -125,6 +126,25 @@ await t('지적만 있고 지도와 못 맞췄으면 쓰지 않음', () => {
 });
 await t('옛 측지계 변환 (Bessel 중부원점 → GRS80 중부원점): 파이썬 구현과 같은 값', () => {
   const [x, y] = M.bessel2grs([200000, 450000]); near(x, 200062.00018882097, 0.01); near(y, 550319.6372149907, 0.01);
+});
+await t('도로: 지도 도로중심선을 도면 좌표로 옮기고 경계·보도 폭을 잼 (좁은 길·대지 안 선은 뺌)', async () => {
+  // 대지 남쪽 y=-20을 지나는 왕복 4차로 폭 20m (도로면 y -30~-10, 보도 양쪽 3m). 대지 안 선·폭 3m 골목은 빠져야 함
+  const ring = (x0, y0, x1, y1) => { const r = rect(x0, y0, x1, y1).map(toMap); return [...r, r[0]]; };
+  const lines = [[[-60, -20], [100, -20]], [[100, -20], [260, -20]], [[50, 50], [150, 50]], [[-60, -60], [260, -60]]].map((l) => l.map(toMap));
+  const files = [...shpFiles,
+    { name: 'N3L_A0020000.shp', data: shp(3, lines) },
+    { name: 'N3L_A0020000.dbf', data: dbf([['차로수', 'N', 4], ['도로폭', 'N', 8], ['일방통행', 'C', 8], ['분리대유무', 'C', 2]], [[4, 20, 'x', 'x'], [4, 20, 'x', 'x'], [2, 8, 'x', 'x'], [1, 3, 'x', 'x']]) },
+    { name: 'N3A_A0010000.shp', data: shp(5, [ring(-80, -30, 280, -10)]) }, { name: 'N3A_A0010000.dbf', data: dbf([['구분', 'C', 2]], [['x']]) },
+    { name: 'N3A_A0033320.shp', data: shp(5, [ring(-80, -30, 280, -27), ring(-80, -13, 280, -10)]) },
+    { name: 'N3A_A0033320.dbf', data: dbf([['폭', 'N', 8]], [[3], [3]]) }];
+  const { maps } = await M.ingest(files);
+  assert.equal(maps[0].roads.length, 4); assert.equal(maps[0].roads[0].lanes, 4); assert.equal(maps[0].roads[0].width, 20); assert.equal(maps[0].walks.length, 2);
+  const T = M.buildTerrain(model, maps), rr = M.buildRoads(model, maps, T.xforms);
+  assert.ok(rr.roads); assert.equal(rr.roads.length, 1);                            // 두 조각이 한 선으로, 대지 안 선·골목은 빠짐
+  const r = rr.roads[0]; near(r.pts[0][0], -60, 0.01); near(r.pts[0][1], -20, 0.01); near(r.pts[r.pts.length - 1][0], 260, 0.01);
+  near(r.edge[0], 10, 0.06); near(r.edge[1], 10, 0.06); near(r.walk[0], 3, 0.06); near(r.walk[1], 3, 0.06);
+  assert.match(M.summary(T.report, null, rr.report).text, /도로: 중심선 1개/);
+  assert.equal(M.buildRoads(model, maps, [null]).roads, null);                     // 도면과 못 맞춘 지도는 쓰지 않음
 });
 await t('요약 한 줄', () => {
   const s = M.summary(tr.report, { used: [{ n: 3 }], skipped: [{ name: 'a', reason: 'b' }] });

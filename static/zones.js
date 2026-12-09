@@ -9,6 +9,8 @@
 //   5. 보행로가 차도와 만나는 좁은 길목(2~9m)에는 볼라드, 보행로 가장자리 녹지에는 보안등
 //   7. 길목에서 차도를 건너 맞은편도 보도면 횡단보도, 지하주차장 입구 앞·단지 출입구 안쪽에는 과속방지턱
 //   8. 앵커로 정한 도로변 선(streets)에는 가로수, 울타리 선(fences)에는 강관 울타리 (문주·출입구 앞은 비움)
+//   9. 대지 경계 처리. 자료 우선순위: 현장 앵커(barriers·fences) → 도면 울타리·방음벽 선 → 수치지도 도로(경계 조각마다 닿는 도로: 넓은 도로는 방음벽, 나머지는 울타리)
+//      → 도면 경계를 따라 울타리. 차량 출입구도 앵커 → 도면(문주·글자) → 수치지도 도로(국지도로 쪽, 교차로에서 떨어진 곳) → 통로에서 가장 가까운 가장자리
 // AI는 쓰지 않음. 출입구 위치처럼 도면에서 알 수 없는 것만 opts(현장 앵커)로 받음.
 
 export const K = { OUT: 0, HARD: 1, BUILDING: 2, PLANTING: 3, STALL: 4, ROAD: 5, VERGE: 6, BED: 7 };
@@ -31,6 +33,9 @@ export const LAW = {
   speedHump: { label: '지하주차장 출입구 등 과속방지턱 (높이 7.5~10cm, 너비 1m 이상)', basis: '주택건설기준 등에 관한 규칙 제6조제3항제2호', ok: true },
   crosswalk: { v: { stripe: 0.45, gap: 0.45, minWidth: 4 }, label: '횡단보도 노면표시: 줄 폭 45cm·간격 45cm 안팎, 횡단보도 폭 4m 이상', basis: '도로교통법 시행규칙 별표 6 (532 횡단보도표시)', ok: false },
   streetTreeGap: { v: 8, unit: 'm', label: '가로수 심는 간격 (도로변 보도 바깥 녹지 띠)', basis: '가로수 조성 및 관리규정 (산림청 고시)', ok: false },
+  noiseBarrier: { v: { lanes: 4, width: 15 }, label: '방음벽: 차로 4개 이상이거나 경계에서 경계까지 15m 이상인 도로에 닿은 대지 경계 (소음 예측 없이 정한 설계 기본값. 나머지 경계는 울타리)', basis: '주택건설기준 등에 관한 규정 제9조 (소음방지대책: 실외소음도 65dB 미만) · 설계 기본값', ok: false },
+  edgeRoad: { v: 12, unit: 'm', label: '대지 경계가 바깥 도로에 닿았다고 보는 거리 (도로 보도 바깥 끝에서, 거의 나란한 도로만)', basis: '설계 기본값', ok: false },
+  gateRoad: { v: 35, unit: 'm', label: '차량 출입구 자리: 간선도로보다 국지·집산도로 쪽, 교차로 중심에서 35m 넘게 (교차로 모퉁이·대기 차로를 피함. 설계 기본값)', basis: '설계 기본값 (확인 필요: 주차장법 시행규칙 제5조 노외주차장 출입구 설치 제한 참고)', ok: false },
 };
 
 const ENTRY_TEXT = /필로티|차량\s*출입|주\s*출입|정문|진입로/;
@@ -118,6 +123,19 @@ export function build(model, opts = {}) {
     const pts = isl.c ? Array.from({ length: 24 }, (_, i) => [isl.c[0] + Math.cos(i / 24 * 2 * Math.PI) * isl.r, isl.c[1] + Math.sin(i / 24 * 2 * Math.PI) * isl.r]) : (isl.pts || isl);
     fill(pts, K.BED, (c) => c === K.HARD || c === K.ROAD);
   }
+  // 도로망 (opts.roadNet = roads.js build 결과: 앵커 roads·도로변 선의 road). 대지 안 차도·교차로는 차도 칸, 보도·연석·분리대는 포장면
+  // 대지 밖은 대지 밖 띠로만 둠 (단지 규칙이 바깥 도로를 단지 차도·주차 통로로 쓰지 않게). net: 도로망이 덮은 칸 (1 차도, 2 보도)
+  // 3D는 net 칸을 격자 판으로 그리지 않고 roads.js 면·노면표시로 그림
+  // 공공도로(단지 안 도로가 아닌 것)가 도면 대지 경계 안으로 들어와 있으면(경계가 도로까지 감싼 도면) 그 칸은 대지 밖으로 봄 → 규칙 9는 남은 단지 외곽선을 따름
+  const net = new Uint8Array(N), RN = opts.roadNet || {};
+  const complexRoad = new Set((RN.roads || []).filter((r) => r.spec && r.spec.cls === 'complex').map((r) => r.id));
+  const complexNode = new Set((RN.junctions || []).filter((jn) => jn.roads.every((q) => complexRoad.has(q.road))).map((jn) => jn.node));
+  let cutArea = 0;
+  for (const p of RN.polys || []) {
+    const road = p.kind === 'carriage' || p.kind === 'junction', pub = p.kind === 'junction' ? !complexNode.has(p.node) : !complexRoad.has(p.road);
+    fill(p.pts, K.VERGE, (c, id) => { if (c !== K.OUT && c !== K.VERGE) return false; net[id] = road ? 1 : 2; return true; });
+    fill(p.pts, pub ? K.VERGE : road ? K.ROAD : K.HARD, (c, id) => { if (c === K.OUT || c === K.VERGE || c === K.BUILDING) return false; net[id] = road ? 1 : 2; if (pub) cutArea += cell * cell; else if (c === K.PLANTING) forced[id] = 1; return true; });
+  }
   const stalls = model.stalls || [];
   for (const s of stalls) fill(s.pts, K.STALL, (c) => c === K.HARD);
   const planted = model.areas.some((a) => a.cls === 'planting');   // 녹지 면이 없는 도면은 포장면을 추정하지 않음
@@ -139,6 +157,65 @@ export function build(model, opts = {}) {
     if (j < ny - 1) { d = Math.min(d, clear[id + nx] + D1); if (i < nx - 1) d = Math.min(d, clear[id + nx + 1] + D2); if (i > 0) d = Math.min(d, clear[id + nx - 1] + D2); }
     clear[id] = d;
   }
+
+  // 규칙 9 준비: 대지 경계를 2.5m 안팎 조각으로. 조각마다 바깥쪽으로 닿는 단지 밖 도로(opts.roadNet: 수치지도·앵커 도로)를 찾아 둠
+  const B0 = model.boundary || [];
+  const outward = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, n = [(b[1] - a[1]) / L, -(b[0] - a[0]) / L], m = [(a[0] + b[0]) / 2 + n[0] * 0.5, (a[1] + b[1]) / 2 + n[1] * 0.5]; return B0.length >= 3 && ptIn2(m, B0) ? [-n[0], -n[1]] : n; };
+  const extRoads = ((opts.roadNet && opts.roadNet.roads) || []).filter((r) => r.spec && r.spec.cls !== 'complex' && r.section && r.section.outer && r.centerline);
+  const juncs = ((opts.roadNet && opts.roadNet.junctions) || []).filter((jn) => !jn.minor && jn.deg >= 3 && jn.x != null);
+  const nearOn = (pts, p) => {   // 꺾은선에서 가장 가까운 점·그 선분 방향
+    let best = null;
+    for (let k = 1; k < pts.length; k++) {
+      const a = pts[k - 1], b = pts[k], vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy; if (L2 < 1e-9) continue;
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / L2)), q = [a[0] + vx * t, a[1] + vy * t], d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+      if (!best || d < best.d) { const L = Math.sqrt(L2); best = { q, d, t: [vx / L, vy / L], end: (k === 1 && t === 0) || (k === pts.length - 1 && t === 1) }; }   // end: 선 끝에 걸림 (옆으로 비껴 있음)
+    }
+    return best;
+  };
+  const faceRoad = (m, n, u) => {   // 조각 가운데 m(바깥 법선 n, 방향 u)이 닿는 도로: 바깥쪽에 있고 거의 나란하며 보도 바깥 끝까지 edgeRoad m 안
+    let best = null;
+    for (const r of extRoads) {
+      const f = nearOn(r.centerline, m); if (!f || f.end) continue;
+      if ((f.q[0] - m[0]) * n[0] + (f.q[1] - m[1]) * n[1] <= 0 || Math.abs(f.t[0] * u[0] + f.t[1] * u[1]) < 0.8) continue;
+      const o = (m[0] - f.q[0]) * f.t[1] - (m[1] - f.q[1]) * f.t[0], edge = o > 0 ? r.section.outer[1] : -r.section.outer[0], gap = Math.abs(o) - edge;   // o: 도로 오른쪽(+) 거리
+      if (gap < -2 || gap > LAW.edgeRoad.v) continue;
+      if (!best || gap < best.gap) best = { road: r.id, gap, lanes: (r.spec.fwd || 0) + (r.spec.bwd || 0), width: r.section.width, cls: r.spec.cls, q: f.q };
+    }
+    if (best) best.junc = juncs.reduce((d, jn) => Math.min(d, Math.hypot(jn.x - best.q[0], jn.y - best.q[1])), Infinity);
+    return best;
+  };
+  // 단지 외곽선: 도면 경계. 공공도로가 50㎡ 넘게 경계 안으로 들어와 있으면 대지 칸(도로 뺀 것)의 바깥 둘레를 따라 그린 선
+  let BE = B0;
+  if (cutArea > 50 && B0.length >= 3 && !model.boundaryGuessed) {
+    const ins = (i, j) => i >= 0 && j >= 0 && i < nx && j < ny && cls[j * nx + i] !== K.OUT && cls[j * nx + i] !== K.VERGE;
+    const nxt = new Map(), key = (i, j) => j * (nx + 1) + i, add = (a, b) => { if (!nxt.has(a)) nxt.set(a, []); nxt.get(a).push(b); };
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {   // 대지 칸의 바깥 변 (안쪽이 왼쪽: 반시계)
+      if (!ins(i, j)) continue;
+      if (!ins(i, j - 1)) add(key(i, j), key(i + 1, j)); if (!ins(i + 1, j)) add(key(i + 1, j), key(i + 1, j + 1));
+      if (!ins(i, j + 1)) add(key(i + 1, j + 1), key(i, j + 1)); if (!ins(i - 1, j)) add(key(i, j + 1), key(i, j));
+    }
+    let best = [];
+    for (const s0 of nxt.keys()) while ((nxt.get(s0) || []).length) { const loop = [s0]; let c = nxt.get(s0).pop(); while (c !== s0) { loop.push(c); const l = nxt.get(c); if (!l || !l.length) break; c = l.pop(); } if (loop.length > best.length) best = loop; }
+    const pts = best.map((q) => [x0 + (q % (nx + 1)) * cell, y0 + Math.floor(q / (nx + 1)) * cell]);
+    const dp = (P, tol) => {   // 더글러스-포이커 (열린 선)
+      if (P.length < 3) return P; const a = P[0], b = P[P.length - 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; let k = 0, dm = 0;
+      for (let q = 1; q < P.length - 1; q++) { const d = Math.abs((P[q][0] - a[0]) * (b[1] - a[1]) - (P[q][1] - a[1]) * (b[0] - a[0])) / L; if (d > dm) { dm = d; k = q; } }
+      return dm <= tol ? [a, b] : [...dp(P.slice(0, k + 1), tol).slice(0, -1), ...dp(P.slice(k), tol)];
+    };
+    if (pts.length >= 8) { let far = 0; pts.forEach((p, q) => { if (Math.hypot(p[0] - pts[0][0], p[1] - pts[0][1]) > Math.hypot(pts[far][0] - pts[0][0], pts[far][1] - pts[0][1])) far = q; });
+      BE = [...dp(pts.slice(0, far + 1), cell * 1.5).slice(0, -1), ...dp([...pts.slice(far), pts[0]], cell * 1.5).slice(0, -1)]; }
+  }
+  const outwardE = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, n = [(b[1] - a[1]) / L, -(b[0] - a[0]) / L], m = [(a[0] + b[0]) / 2 + n[0] * 0.5, (a[1] + b[1]) / 2 + n[1] * 0.5]; return BE.length >= 3 && ptIn2(m, BE) ? [-n[0], -n[1]] : n; };
+  const rim = [];   // { k(외곽선 변 번호), p0, p1, mid, n, face, kind: 'barrier'|'fence' }
+  if (BE.length >= 3 && !model.boundaryGuessed) for (let k = 0; k < BE.length; k++) {
+    const a = BE[k], b = BE[(k + 1) % BE.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.05) continue;
+    const u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], n = outwardE(a, b), m = Math.max(1, Math.round(L / 2.5)), at = (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    for (let q = 0; q < m; q++) { const p0 = at(q / m), p1 = at((q + 1) / m), mid = at((q + 0.5) / m), face = faceRoad(mid, n, u); rim.push({ k, p0, p1, mid, n, face }); }
+  }
+  const NB = LAW.noiseBarrier.v;
+  for (const r of rim) r.kind = r.face && (r.face.lanes >= NB.lanes || r.face.width >= NB.width - 1e-9 || r.face.cls === 'expressway') ? 'barrier' : 'fence';
+  const rimRoad = rim.some((r) => r.face);
+  const rimAt = (x, y, R = 4) => { let b = null, bd = R * R; for (const r of rim) { const d = (r.mid[0] - x) ** 2 + (r.mid[1] - y) ** 2; if (d < bd) { bd = d; b = r; } } return b; };
 
   const issues = [], routes = [], props = [], entrances = [], checks = [], humpLines = [];
   let fireReach = null, routeCells = null, lane = null;   // lane: 차로 중심선에서 거리 (전용구역이 차가 다니는 길을 막지 않게)
@@ -205,13 +282,21 @@ export function build(model, opts = {}) {
     };
     // 규칙 3: 출입구. 현장 앵커(opts.entrances) → 도면 글자(필로티·정문 등) → 없으면 통로에서 가장 가까운 대지 가장자리
     let srcs = (opts.entrances || anchors.entrances || []).map((e) => snap(e.x, e.y)).filter((v) => v >= 0), how = 'anchor';
+    if (!srcs.length) { srcs = (model.objects || []).filter((o) => o.type === 'gate' && !o.deleted).map((o) => snap(o.x, o.y)).filter((v) => v >= 0); how = 'drawing'; }   // 도면 문주
     if (!srcs.length) { srcs = (model.texts || []).filter((t) => !t.leader && ENTRY_TEXT.test(String(t.s || ''))).map((t) => snap(t.x, t.y)).filter((v) => v >= 0); how = 'text'; }
     const fromAisle = dijkstra(comps.flat());
-    const toEdge = (from) => {   // 대지 가장자리까지 가장 싼 칸
+    const toEdge = (from, cost) => {   // 대지 가장자리까지 가장 싼 칸 (cost: 가장자리 칸마다 곱하는 값)
       let best = -1, bd = Infinity;
-      for (let id = 0; id < N; id++) if (walk(cls[id]) && clear[id] >= 2.5 && edgeCell(id) && from.dist[id] < bd) { bd = from.dist[id]; best = id; }
+      for (let id = 0; id < N; id++) {
+        if (!walk(cls[id]) || clear[id] < 2.5 || from.dist[id] >= bd || !edgeCell(id)) continue;
+        const v = from.dist[id] * (cost ? cost(id) : 1); if (v < bd) { bd = v; best = id; }
+      }
       return best;
     };
+    // 수치지도 도로가 닿은 경계가 있으면: 도로가 닿은 가장자리만, 국지도로 쪽·교차로에서 떨어진 곳을 싸게
+    const RANK = { local: 1, collector: 1.3, arterial: 2, expressway: Infinity };
+    const gateCost = (id) => { const r = rimAt(cx(id % nx), cy((id - (id % nx)) / nx)); if (!r || !r.face) return Infinity; return (RANK[r.face.cls] ?? 1.5) * (r.face.junc < LAW.gateRoad.v ? 3 : 1); };
+    if (!srcs.length && rimRoad) { const e = toEdge(fromAisle, gateCost); if (e >= 0) { srcs = [e]; how = 'map'; } }
     if (!srcs.length) { const e = toEdge(fromAisle); if (e >= 0) srcs = [e]; how = 'auto'; }
     if (!srcs.length) issues.push({ rule: 'no-entrance', msg: '차량 출입구를 찾지 못함: 주차 통로가 대지 가장자리와 이어지지 않음' });
     else {
@@ -232,9 +317,15 @@ export function build(model, opts = {}) {
       }
       if (lost) issues.push({ rule: 'stall-unreachable', n: lost, msg: `출입구와 차도로 이어지지 않는 주차면 ${Math.round(lost * cell * cell / 11.5)}칸` });
       // 글자·앵커로 잡은 출입구가 대지 안쪽이면 가장자리까지 잇기
-      if (how !== 'auto') { const out = dijkstra(srcs), e = toEdge(out); if (e >= 0 && out.dist[e] > 0) routes.push(trace(e, out.par)); }
+      let exit = -1;   // 출입구가 대지 가장자리와 만나는 칸
+      if (how !== 'auto' && how !== 'map') { const out = dijkstra(srcs), e = toEdge(out, rimRoad ? (id) => { const c = gateCost(id); return Number.isFinite(c) ? c : 6; } : null); if (e >= 0 && out.dist[e] > 0) routes.push(trace(e, out.par)); exit = e; }
       for (const r of routes) if (r.length > 30) humpLines.push({ cells: r.slice().reverse(), d: 10, rule: 'entrance-inside' });   // 출입구(경로 끝) 쪽에서 안으로 10m
-      for (const s of srcs) entrances.push({ x: cx(s % nx), y: cy((s - (s % nx)) / nx), how });
+      for (const s of srcs) {   // edge: 출입구가 나가는 경계 조각 (at 경계 위 점, n 바깥 법선, road 닿은 바깥 도로) → 3D가 진입로를 이음
+        const ex = exit >= 0 ? exit : s, x = cx(ex % nx), y = cy((ex - (ex % nx)) / nx), r = rimAt(x, y);
+        let edge = null;
+        if (r) { const vx = r.p1[0] - r.p0[0], vy = r.p1[1] - r.p0[1], L2 = vx * vx + vy * vy || 1, t = Math.max(0, Math.min(1, ((x - r.p0[0]) * vx + (y - r.p0[1]) * vy) / L2)); edge = { at: [r.p0[0] + vx * t, r.p0[1] + vy * t], n: r.n, road: r.face ? r.face.road : null }; }
+        entrances.push({ x: cx(s % nx), y: cy((s - (s % nx)) / nx), how, edge });
+      }
       routeCells = [...pathCells];
       lane = new Float32Array(N).fill(Infinity); { const q = [...pathCells]; for (const c of q) lane[c] = 0;
         for (let h2 = 0; h2 < q.length; h2++) { const u = q[h2], ui = u % nx, uj = (u - ui) / nx;
@@ -286,7 +377,7 @@ export function build(model, opts = {}) {
       // 규칙 7a: 길목에서 차도를 곧게 건너 4~14m 안에 맞은편 보도가 있으면 횡단보도 (폭 4~6m, 같은 횡단보도는 한 번만)
       const m0 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], L0 = far || 1, nv = [-(b[1] - a[1]) / L0, (b[0] - a[0]) / L0];
       for (const sg of [1, -1]) {
-        const dv = [nv[0] * sg, nv[1] * sg], at = (t) => { const i = ix(m0[0] + dv[0] * t), j = iy(m0[1] + dv[1] * t); return inGrid(i, j) ? cls[j * nx + i] : K.OUT; };
+        const dv = [nv[0] * sg, nv[1] * sg], at = (t) => { const i = ix(m0[0] + dv[0] * t), j = iy(m0[1] + dv[1] * t); return inGrid(i, j) && !net[j * nx + i] ? cls[j * nx + i] : K.OUT; };   // 도로망 차도는 roads.js가 횡단보도를 그림
         if (at(1.0) !== K.ROAD) continue;
         let t = 1.0; while (t < 14 && at(t) === K.ROAD) t += cell / 2;
         if (t < 4 || t >= 14 || at(t + 0.5) !== K.HARD || at(t + 1.5) !== K.HARD) continue;   // 차도 폭 4m 미만은 건널목이 아님
@@ -390,25 +481,50 @@ export function build(model, opts = {}) {
       }
     }
   }
-  // 방음벽: 선을 따라 10m 모듈. 보행 문주(폭 5.4m)·차량 문주·출입구가 선 위(4m 안)에 있으면 그 폭만큼 비우고 남은 구간을 모듈로 채움
-  const openings = [...(anchors.objects || []).filter((o) => /^(pedgate|gate)$/.test(o.type)).map((o) => [o.x, o.y, o.type === 'gate' ? 16 : 2.7]), ...(anchors.entrances || []).map((e) => [e.x, e.y, 4])];
-  for (const line of anchors.barriers || []) {
+  // 규칙 9: 대지 경계 처리 (자료 우선순위: 앵커 → 도면 울타리·방음벽 선 → 수치지도 도로 → 도면 경계)
+  // 문주: 앵커·도면에 없고 수치지도 도로가 닿은 경계로 출입구를 정했으면, 출입구 경계 안쪽 4m에 차량 문주 (정면이 도로 쪽, 폭은 경계를 따라)
+  const hasGate = (anchors.objects || []).some((o) => o.type === 'gate') || (model.objects || []).some((o) => o.type === 'gate' && !o.deleted);
+  const autoGate = !hasGate && rimRoad ? entrances.find((e) => e.edge && e.edge.road) : null;
+  if (autoGate) { const { at, n } = autoGate.edge; props.push({ type: 'gate', x: at[0] - n[0] * 4, y: at[1] - n[1] * 4, rot: (Math.atan2(n[0], -n[1]) * 180) / Math.PI, rule: 'map-gate' }); }
+  // 비울 자리 [x, y, 반폭]: 문주·보행 문주·출입구 (방음벽·울타리·가로수가 막지 않게)
+  const openings = [...(anchors.objects || []).filter((o) => /^(pedgate|gate)$/.test(o.type)).map((o) => [o.x, o.y, o.type === 'gate' ? 16 : 2.7]),
+    ...(anchors.entrances || []).map((e) => [e.x, e.y, 4]), ...entrances.filter((e) => e.edge).map((e) => [e.edge.at[0], e.edge.at[1], e === autoGate ? 15.5 : 4])];
+  const layerName = (l) => String(l.layer || '').replace(/^.*\$0\$/, '');
+  const WALL_LAYER = opts.wallLayer || /방음|NOISE|SOUND.?(WALL|BARR)/i, FENCE_LAYER = opts.fenceLayer || /울타리|담장|휀스|펜스|FENCE/i;
+  const dwgLines = (test) => (model.lines || []).filter((l) => l.pts && l.pts.length > 1 && test(layerName(l))).map((l) => l.pts);
+  let edgeSrc = null, barrierLines = [], fenceLines = []; const edgeRuns = [];
+  if ((anchors.barriers || []).length || (anchors.fences || []).length) { edgeSrc = 'anchor'; barrierLines = anchors.barriers || []; fenceLines = anchors.fences || []; }
+  else if (dwgLines((n) => WALL_LAYER.test(n) || FENCE_LAYER.test(n)).length) { edgeSrc = 'drawing'; barrierLines = dwgLines((n) => WALL_LAYER.test(n)); fenceLines = dwgLines((n) => !WALL_LAYER.test(n) && FENCE_LAYER.test(n)).map((pts) => ({ pts })); }
+  else if (rim.length) {   // 경계 조각을 같은 종류끼리 이음 (고리 처음·끝도). 5m 안 되는 방음벽은 울타리로
+    edgeSrc = rimRoad ? 'map' : 'boundary';
+    const same = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-6;
+    for (const r of rim) { const last = edgeRuns[edgeRuns.length - 1]; if (last && last.kind === r.kind && same(last.items[last.items.length - 1].p1, r.p0)) last.items.push(r); else edgeRuns.push({ kind: r.kind, items: [r] }); }
+    if (edgeRuns.length > 1 && edgeRuns[0].kind === edgeRuns[edgeRuns.length - 1].kind) { const z = edgeRuns.pop(); if (same(z.items[z.items.length - 1].p1, edgeRuns[0].items[0].p0)) edgeRuns[0].items = [...z.items, ...edgeRuns[0].items]; else edgeRuns.push(z); }
+    const lineOf = (items, off) => { const out = []; items.forEach((r, q) => { if (q === 0 || r.k !== items[q - 1].k) out.push([r.p0[0] + r.n[0] * off, r.p0[1] + r.n[1] * off]); }); const z = items[items.length - 1]; out.push([z.p1[0] + z.n[0] * off, z.p1[1] + z.n[1] * off]); return out; };
+    for (const run of edgeRuns) {
+      run.len = run.items.reduce((t, r) => t + Math.hypot(r.p1[0] - r.p0[0], r.p1[1] - r.p0[1]), 0);
+      if (run.kind === 'barrier' && run.len < 5) run.kind = 'fence';
+      run.road = (run.items.find((r) => r.face) || { face: null }).face?.road ?? null;
+      if (run.kind === 'barrier') barrierLines.push(lineOf(run.items, 0.6)); else fenceLines.push({ pts: lineOf(run.items, 0) });
+    }
+  }
+  // 방음벽: 선을 따라 10m 모듈. 비울 자리가 선 위(4m 안)에 있으면 그 폭만큼 비우고 남은 구간을 모듈로 채움
+  for (const line of barrierLines) {
     for (let q = 0; q + 1 < line.length; q++) {
-      const a = line[q], b = line[q + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, rot = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
+      const a = line[q], b = line[q + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.05) continue;
+      const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, rot = Math.atan2(b[1] - a[1], b[0] - a[0]) * 180 / Math.PI;
       const cuts = openings.map(([x, y, hw]) => { const t = (x - a[0]) * ux + (y - a[1]) * uy, d = Math.abs((x - a[0]) * uy - (y - a[1]) * ux); return d < 4 && t > -hw && t < L + hw ? [Math.max(0, t - hw), Math.min(L, t + hw)] : null; }).filter(Boolean).sort((p, r) => p[0] - r[0]);
       let t0 = 0; const spans = [];
       for (const [c0, c1] of cuts) { if (c0 > t0 + 1) spans.push([t0, c0]); t0 = Math.max(t0, c1); }
       if (L > t0 + 1) spans.push([t0, L]);
       for (const [s0, s1] of spans) { const n = Math.max(1, Math.round((s1 - s0) / 10)), ml = (s1 - s0) / n;
-        for (let m = 0; m < n; m++) { const t = s0 + (m + 0.5) * ml; props.push({ type: 'barrier', x: a[0] + ux * t, y: a[1] + uy * t, rot, scale: ml / 10, rule: 'anchor' }); } }
+        for (let m = 0; m < n; m++) { const t = s0 + (m + 0.5) * ml; props.push({ type: 'barrier', x: a[0] + ux * t, y: a[1] + uy * t, rot, scale: ml / 10, rule: edgeSrc }); } }
     }
   }
 
-  // 규칙 8: 도로변 가로수(앵커 streets: 선을 따라 바깥 off m, gap m 간격)와 울타리(앵커 fences). 문주·보행 문주·출입구 앞 5m는 비움
-  const gaps = [...(anchors.objects || []).filter((o) => /gate|pedgate|guard|parking|parkwall/.test(o.type)).map((o) => [o.x, o.y]), ...(anchors.entrances || []).map((e) => [e.x, e.y])];
-  const keepClear = (x, y, r = 5) => gaps.some(([gx, gy]) => Math.hypot(gx - x, gy - y) < r) || props.some((q) => q.type === 'crosswalk' && Math.hypot(q.x - x, q.y - y) < (q.w || 4) / 2 + 2);
-  const B0 = model.boundary || [];
-  const outward = (a, b) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, n = [(b[1] - a[1]) / L, -(b[0] - a[0]) / L], m = [(a[0] + b[0]) / 2 + n[0] * 0.5, (a[1] + b[1]) / 2 + n[1] * 0.5]; return B0.length >= 3 && ptIn2(m, B0) ? [-n[0], -n[1]] : n; };
+  // 규칙 8: 도로변 가로수(앵커 streets: 선을 따라 바깥 off m, gap m 간격)와 울타리. 문주·보행 문주·출입구 앞은 비움
+  const gaps = [...(anchors.objects || []).filter((o) => /gate|pedgate|guard|parking|parkwall/.test(o.type)).map((o) => [o.x, o.y, 0]), ...openings.map(([x, y, hw]) => [x, y, hw])];
+  const keepClear = (x, y, r = 5) => gaps.some(([gx, gy, gr]) => Math.hypot(gx - x, gy - y) < Math.max(r, gr)) || props.some((q) => q.type === 'crosswalk' && Math.hypot(q.x - x, q.y - y) < (q.w || 4) / 2 + 2);
   for (const st of anchors.streets || []) {
     const pts = st.pts || [], gap = st.gap || LAW.streetTreeGap.v, off = st.off ?? 4; let carry = gap / 2;
     for (let q = 0; q + 1 < pts.length; q++) {
@@ -418,14 +534,14 @@ export function build(model, opts = {}) {
       carry = last === null ? carry - L : gap - (L - last);
     }
   }
-  for (const fc of anchors.fences || []) {
+  for (const fc of fenceLines) {
     const pts = fc.pts || [], off = fc.off ?? 0.3;
     for (let q = 0; q + 1 < pts.length; q++) {
-      const a = pts[q], b = pts[q + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.5) continue; const o = outward(a, b), n = Math.max(1, Math.round(L / 2.5));
+      const a = pts[q], b = pts[q + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.5) continue; const o = (edgeSrc === 'map' || edgeSrc === 'boundary' ? outwardE : outward)(a, b), n = Math.max(1, Math.round(L / 2.5));
       for (let k = 0; k < n; k++) {   // 2.5m 안팎 토막: 토막마다 한 기둥 간격 (문주 앞은 비움)
         const t0 = k / n, t1 = (k + 1) / n, p0 = [a[0] + (b[0] - a[0]) * t0 + o[0] * off, a[1] + (b[1] - a[1]) * t0 + o[1] * off], p1 = [a[0] + (b[0] - a[0]) * t1 + o[0] * off, a[1] + (b[1] - a[1]) * t1 + o[1] * off];
         if (keepClear((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, 4)) continue;
-        props.push({ type: 'fence', x: p0[0], y: p0[1], x1: p1[0], y1: p1[1], h: fc.h || 1.2, rule: 'fence' });
+        props.push({ type: 'fence', x: p0[0], y: p0[1], x1: p1[0], y1: p1[1], h: fc.h || 1.2, rule: edgeSrc === 'anchor' ? 'fence' : edgeSrc });
       }
     }
   }
@@ -474,8 +590,13 @@ export function build(model, opts = {}) {
   const line = (cells) => cells.filter((_, q) => q % 4 === 0 || q === cells.length - 1).map((u) => [cx(u % nx), cy((u - (u % nx)) / nx)]);
   return {
     grid: { x0, y0, nx, ny, cell }, cls, planted, stalls, entrances, issues, props, checks,
+    edge: { src: edgeSrc, runs: edgeRuns.map((r) => ({ kind: r.kind, len: Math.round(r.len * 10) / 10, road: r.road })),
+      sides: Object.values(rim.reduce((o, r) => { const s = (o[r.k] ||= { k: r.k, a: r.p0.map((v) => Math.round(v)), len: 0, roads: {} }); s.len += Math.hypot(r.p1[0] - r.p0[0], r.p1[1] - r.p0[1]); if (r.face) s.roads[r.face.road] = Math.min(s.roads[r.face.road] ?? Infinity, Math.round(r.face.gap * 10) / 10); return o; }, {})).map((s) => ({ ...s, len: Math.round(s.len) })) },   // 경계 변마다 닿은 도로와 틈(m)   // 경계 처리: 자료 출처(anchor·drawing·map·boundary)와 구간
     routes: routes.map(line),   // 차도 중심선 (도면 좌표 m)
     area: Object.fromEntries(Object.entries(area).map(([k, v]) => [KIND_LABEL[k] || k, Math.round(v)])),
-    mask: (kind, onlyForced = false) => { const m = new Uint8Array(N); for (let id = 0; id < N; id++) if (cls[id] === kind && (!onlyForced || forced[id])) m[id] = 1; return m; },
+    roadNet: opts.roadNet || null, net,
+    netAt: (x, y) => { const i = ix(x), j = iy(y); return inGrid(i, j) ? net[j * nx + i] : 0; },   // 도로망이 덮은 곳 (1 차도, 2 보도)
+    // 격자 판으로 그릴 칸 (도로망 칸은 빼고: roads.js 면으로 그림)
+    mask: (kind, onlyForced = false) => { const m = new Uint8Array(N); for (let id = 0; id < N; id++) if (cls[id] === kind && !net[id] && (!onlyForced || forced[id])) m[id] = 1; return m; },
   };
 }

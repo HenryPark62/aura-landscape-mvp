@@ -109,6 +109,33 @@ export function offset(pts, d) {
 const band = (line, a, b) => [...offset(line, a), ...offset(line, b).reverse()];   // 중심선에서 a~b 사이 띠
 export function area(poly) { let s = 0; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) s += (poly[j][0] + poly[i][0]) * (poly[j][1] - poly[i][1]); return Math.abs(s) / 2; }
 const dedupe = (pts) => pts.filter((p, i) => i === 0 || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 1e-4);
+// 점 p에서 가장 가까운 꺾은선 위 거리 s
+export function project(pts, cs, p) {
+  let best = Infinity, bs = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], v = sub(b, a), L2 = dot(v, v) || 1, t = Math.max(0, Math.min(1, dot(sub(p, a), v) / L2)), q = [a[0] + v[0] * t, a[1] + v[1] * t], d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+    if (d < best) { best = d; bs = cs[i - 1] + (cs[i] - cs[i - 1]) * t; }
+  }
+  return bs;
+}
+// 구간 목록 [[a, b, ...]]에서 빼는 구간 gaps [[a, b]]를 뺌
+function cutOut(pieces, gaps) {
+  let out = pieces;
+  for (const [g0, g1] of gaps) out = out.flatMap((pc) => { const [a, b, ...rest] = pc; if (b <= g0 || a >= g1) return [pc]; const o = []; if (g0 > a) o.push([a, g0, ...rest]); if (g1 < b) o.push([g1, b, ...rest]); return o; });
+  return out;
+}
+// 더글라스-포이커 단순화 (도로변 선의 들쭉날쭉한 꺾임 정리)
+export function simplify(pts, tol) {
+  if (pts.length < 3) return pts.map((p) => [p[0], p[1]]);
+  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
+  const st = [[0, pts.length - 1]];
+  while (st.length) {
+    const [i0, i1] = st.pop(), a = pts[i0], b = pts[i1], v = sub(b, a), L = Math.hypot(v[0], v[1]) || 1; let md = -1, mi = -1;
+    for (let i = i0 + 1; i < i1; i++) { const d = Math.abs(cross(v, sub(pts[i], a))) / L; if (d > md) { md = d; mi = i; } }
+    if (md > tol) { keep[mi] = 1; st.push([i0, mi], [mi, i1]); }
+  }
+  return pts.filter((_, i) => keep[i]).map((p) => [p[0], p[1]]);
+}
 function dashes(s0, s1, L1, L2) { const out = []; for (let s = s0; s < s1 - 0.05; s += L1 + L2) out.push([s, Math.min(s + L1, s1)]); return out; }
 function arc(C, R, A, B) {   // 중심 C, A→B 짧은 쪽 호 (양 끝 제외)
   const a0 = Math.atan2(A[1] - C[1], A[0] - C[0]); let sw = Math.atan2(B[1] - C[1], B[0] - C[0]) - a0;
@@ -259,7 +286,7 @@ export function build(net, opts = {}) {
   const ptsOf = (e, rev) => { const p = [pos(e.a), ...(e.via || []).map((q) => [q[0], q[1]]), pos(e.b)]; return rev ? p.reverse() : p; };
 
   // 1. 같은 구성으로 이어지는 간선을 한 도로로 (가지 없는 노드에서만)
-  const used = new Set(), roads = [];
+  const used = new Set(), roads = [], byId = new Map(edges.map((e) => [e.id, e]));
   for (const e of edges) {
     if (used.has(e.id)) continue; used.add(e.id);
     let pts = ptsOf(e), sp = e.sp, A = e.a, B = e.b, ids = [e.id], last = e;
@@ -277,7 +304,8 @@ export function build(net, opts = {}) {
       pts = ptsOf(nx.e, rev).slice(0, -1).concat(pts); A = rev ? nx.e.b : nx.e.a; used.add(nx.e.id); ids.unshift(nx.e.id); last = nx.e;
     }
     pts = dedupe(pts); const cs = cum(pts);
-    roads.push({ id: ids[0], edges: ids, a: A, b: B, pts, cs, L: cs[cs.length - 1], sec: section(sp), trim: [0, 0], ends: [null, null] });
+    const crossings = ids.flatMap((id) => byId.get(id).crossings || []);   // 블록 중간 횡단보도 자리 (도면 점)
+    roads.push({ id: ids[0], edges: ids, a: A, b: B, pts, cs, L: cs[cs.length - 1], sec: section(sp), trim: [0, 0], ends: [null, null], crossings });
   }
 
   // 2. 노드마다 도로 끝 모으기 → 교차로 모퉁이
@@ -325,7 +353,7 @@ export function build(net, opts = {}) {
       }
       corners.push(c);
     }
-    for (const e of E) { e.d = Math.max(e.need, 0) + 0.01; e.r.trim[e.end] = e.d; e.r.ends[e.end] = { kind: 'junction', node: nid, deg: k }; }
+    for (const e of E) { e.d = Math.max(e.need, 0) + 0.01; e.r.trim[e.end] = e.d; e.r.ends[e.end] = { kind: 'junction', node: nid, deg: k, minor: !!nodes.get(nid).minor }; }
     // 교차로 차도 면 (반시계): 도로마다 오른쪽 끝점 → 왼쪽 끝점 → 모퉁이 호 → 다음 도로
     const ring = [];
     for (let i = 0; i < k; i++) {
@@ -346,7 +374,7 @@ export function build(net, opts = {}) {
       polys.push({ kind: 'curb', node: nid, pts: [...inner, ...curbOut.slice().reverse()] });
       polys.push({ kind: 'sidewalk', node: nid, pts: [...curbOut, ...outer.slice().reverse()] });
     }
-    junctions.push({ node: nid, deg: k, roads: E.map((e) => ({ road: e.r.id, end: e.end, trim: r3(e.d) })) });
+    junctions.push({ node: nid, x: N[0], y: N[1], deg: k, minor: !!nodes.get(nid).minor, roads: E.map((e) => ({ road: e.r.id, end: e.end, trim: r3(e.d) })) });
   }
 
   // 3. 도로 띠·노면표시
@@ -361,7 +389,7 @@ export function build(net, opts = {}) {
     // 끝마다: 횡단보도·정지선 위치
     const walkBoth = sp.sidewalk[0] > 0 && sp.sidewalk[1] > 0;
     const endInfo = [0, 1].map((end) => {
-      const j = r.ends[end] && r.ends[end].kind === 'junction', cw = j && sp.crosswalk && walkBoth;
+      const j = r.ends[end] && r.ends[end].kind === 'junction' && !r.ends[end].minor, cw = j && sp.crosswalk && walkBoth;   // minor: 단지 진입로가 붙는 곳 (주 도로는 표시 없이 지나감)
       const sgn = end === 0 ? 1 : -1, base = end === 0 ? s0 : s1;   // base에서 도로 안쪽으로 sgn 방향
       const cwRange = cw ? [base + sgn * CW.edge, base + sgn * (CW.edge + CW.width)] : null;
       const markEnd = base + sgn * (cw ? CW.edge + CW.width + 0.5 : 0.5);
@@ -369,7 +397,10 @@ export function build(net, opts = {}) {
       return { j, cw, cwRange, markEnd, stop, sgn };
     });
     const m0 = endInfo[0].markEnd, m1 = endInfo[1].markEnd;
-    if (sec.median && m1 - m0 > 2) polys.push({ kind: 'median', road: r.id, pts: band(slice(r.pts, r.cs, m0, m1), sec.median.raised[0], sec.median.raised[1]) });
+    // 블록 중간 횡단보도 (간선 crossings: 보행 문주 앞 등): 중심선에서 가장 가까운 자리. 교차로 쪽 표시와 8m 넘게 떨어진 것만
+    const mids = r.crossings.map((p) => project(r.pts, r.cs, p)).filter((s) => s > m0 + 8 && s < m1 - 8).sort((x, y) => x - y);
+    const midGaps = mids.map((s) => { const h = CW.width / 2 + (sp.markings ? SL.setback + SL.w : 0.5); return [s - h, s + h]; });
+    if (sec.median && m1 - m0 > 2) for (const [p, q] of cutOut([[m0, m1]], midGaps.map(([a, b]) => [a + SL.setback, b - SL.setback]))) if (q - p > 2) polys.push({ kind: 'median', road: r.id, pts: band(slice(r.pts, r.cs, p, q), sec.median.raised[0], sec.median.raised[1]) });
     // 세로선
     if (m1 - m0 > 1) for (const lm of lineMarks(sec)) {
       let a = m0, b = m1; const pieces = [];
@@ -381,21 +412,28 @@ export function build(net, opts = {}) {
         else { const cut = Math.min(b, a + solidLen); pieces.push(...(cut > a ? [[a, cut, 'solid']] : []), ...dashes(cut + lm.dash[1] * 0, b, lm.dash[0], lm.dash[1])); }
       } else if (lm.dash) pieces.push(...dashes(a, b, lm.dash[0], lm.dash[1]));
       else pieces.push([a, b]);
-      for (const [p, q, how] of pieces) if (q - p > 0.05) lines.push({ kind: how === 'solid' && lm.kind === 'lane' ? 'no-change' : lm.kind, road: r.id, color: lm.color, w: lm.w, pts: offset(slice(r.pts, r.cs, p, q), lm.off) });
+      for (const [p, q, how] of cutOut(pieces, midGaps)) if (q - p > 0.05) lines.push({ kind: how === 'solid' && lm.kind === 'lane' ? 'no-change' : lm.kind, road: r.id, color: lm.color, w: lm.w, pts: offset(slice(r.pts, r.cs, p, q), lm.off) });
     }
-    // 가로 표시: 횡단보도·정지선·화살표
-    for (const [end, ei] of endInfo.entries()) {
-      if (ei.cw) {
-        const [p, q] = ei.cwRange[0] < ei.cwRange[1] ? ei.cwRange : [ei.cwRange[1], ei.cwRange[0]], seg = slice(r.pts, r.cs, p, q);
-        const width = cB - cA, pitch = CW.stripe + CW.gap, n = Math.floor((width - 0.3 + CW.gap) / pitch), x0 = (cA + cB) / 2 - (n * pitch - CW.gap) / 2;
-        for (let i = 0; i < n; i++) marks.push({ kind: 'crosswalk', road: r.id, end, color: 'white', pts: band(seg, x0 + i * pitch, x0 + i * pitch + CW.stripe) });
-      }
-      if (ei.stop == null) continue;
-      const dirIn = end === 1 ? 1 : -1, ls = sec.lanes.filter((l) => l.dir === dirIn); if (!ls.length) continue;
+    // 가로 표시: 횡단보도(줄은 차도 폭에 가운데 맞춤)·정지선(그 방향 차로만, 중앙선에서 10cm 띄움)·화살표
+    const zebra = (p, q, tag) => {
+      const seg = slice(r.pts, r.cs, Math.min(p, q), Math.max(p, q)), width = cB - cA, pitch = CW.stripe + CW.gap, n = Math.floor((width - 0.3 + CW.gap) / pitch), x0 = (cA + cB) / 2 - (n * pitch - CW.gap) / 2;
+      for (let i = 0; i < n; i++) marks.push({ kind: 'crosswalk', road: r.id, ...tag, color: 'white', pts: band(seg, x0 + i * pitch, x0 + i * pitch + CW.stripe) });
+    };
+    const stopBar = (dirIn, p, q, tag) => {
+      const ls = sec.lanes.filter((l) => l.dir === dirIn); if (!ls.length) return false;
       const a = Math.min(...ls.map((l) => l.a)), b = Math.max(...ls.map((l) => l.b));
-      const lo = sec.two && !sec.median ? (dirIn > 0 ? 0 : a) : a, hi = sec.two && !sec.median ? (dirIn > 0 ? b : 0) : b;
-      const sp0 = end === 1 ? ei.stop - SL.w : ei.stop, sp1 = end === 1 ? ei.stop : ei.stop + SL.w;
-      marks.push({ kind: 'stop', road: r.id, end, color: 'white', pts: band(slice(r.pts, r.cs, sp0, sp1), lo + (dirIn > 0 && lo === 0 ? 0.1 : 0), hi - (dirIn < 0 && hi === 0 ? 0.1 : 0)) });
+      const lo = sec.two && !sec.median ? (dirIn > 0 ? 0.1 : a) : a, hi = sec.two && !sec.median ? (dirIn > 0 ? b : -0.1) : b;
+      marks.push({ kind: 'stop', road: r.id, ...tag, color: 'white', pts: band(slice(r.pts, r.cs, p, q), lo, hi) }); return true;
+    };
+    for (const s of mids) {
+      zebra(s - CW.width / 2, s + CW.width / 2, { mid: true });
+      if (sp.markings) { stopBar(1, s - CW.width / 2 - SL.setback - SL.w, s - CW.width / 2 - SL.setback, { mid: true }); stopBar(-1, s + CW.width / 2 + SL.setback, s + CW.width / 2 + SL.setback + SL.w, { mid: true }); }
+    }
+    for (const [end, ei] of endInfo.entries()) {
+      if (ei.cw) zebra(ei.cwRange[0], ei.cwRange[1], { end });
+      if (ei.stop == null) continue;
+      const dirIn = end === 1 ? 1 : -1, ls = sec.lanes.filter((l) => l.dir === dirIn);
+      if (!stopBar(dirIn, end === 1 ? ei.stop - SL.w : ei.stop, end === 1 ? ei.stop : ei.stop + SL.w, { end })) continue;
       // 화살표 (직진): 정지선 뒤 back m부터 len m
       const sTip = end === 1 ? ei.stop - SL.w - AR.back : ei.stop + SL.w + AR.back;
       for (const l of ls) {
@@ -424,6 +462,180 @@ export function build(net, opts = {}) {
   for (const r of roads) if (r.trim[0] + r.trim[1] > r.L) checks.push({ road: r.id, id: 'too-short', label: '교차로 사이 도로 길이', value: `${r3(r.L)}m < 모퉁이 ${r3(r.trim[0] + r.trim[1])}m`, ok: false, basis: '기하 (연석 반지름)', verified: true });
 
   const sum = (k) => r3(polys.filter((p) => k.includes(p.kind)).reduce((s, p) => s + area(p.pts), 0));
-  const roadsOut = roads.map((r) => ({ id: r.id, edges: r.edges, a: r.a, b: r.b, length: r3(r.L), trim: r.trim.map(r3), spec: r.sec.spec, section: { width: r3(r.sec.width), carriage: r.sec.carriage.map(r3), lanes: r.sec.lanes.map((l) => ({ dir: l.dir, idx: l.idx, a: r3(l.a), b: r3(l.b) })) }, centerline: r.pts }));
+  const roadsOut = roads.map((r) => ({ id: r.id, edges: r.edges, a: r.a, b: r.b, length: r3(r.L), trim: r.trim.map(r3), spec: r.sec.spec, section: { width: r3(r.sec.width), carriage: r.sec.carriage.map(r3), outer: r.sec.outer.map(r3), lanes: r.sec.lanes.map((l) => ({ dir: l.dir, idx: l.idx, a: r3(l.a), b: r3(l.b) })) }, centerline: r.pts }));
   return { roads: roadsOut, junctions, polys, lines, marks, lanes: lanesOut, checks, issues, areas: { carriage: sum(['carriage', 'junction']), sidewalk: sum(['sidewalk', 'curb']), median: sum(['median']) } };
+}
+
+// ---------------------------------------------------------------- 현장 앵커 → 도로망
+// ---------------------------------------------------------------- 수치지도 도로 (mapdata.buildRoads가 잰 값) → spec·도로망
+// 차로수·일방통행·분리대는 지도 속성 그대로. 차도 폭 = 경계(edge) − 보도(walk). 차로 폭은 차도를 차로로 나눈 값(3.5m까지), 남는 폭은 양쪽 길어깨
+// 중심선은 지도 선(대개 도로 가운데)이 아니라 차로 구성상 중앙선 자리로 옮김 (shift, 오른쪽 +). 양방향 홀수 차로는 정방향에 한 차로 더
+// 1차로 양방통행(골목)은 양방향이 한 차로를 나눠 쓰는 길이라 노면표시 없음
+export function specFromMap(m) {
+  const n = Math.max(1, m.lanes | 0), cls = m.auto ? 'expressway' : n >= 6 ? 'arterial' : n >= 4 ? 'collector' : 'local';
+  const one = !!m.oneway, fwd = one ? n : Math.max(1, n - (n >> 1)), bwd = one ? 0 : Math.max(1, n >> 1);
+  const curbW = ROAD_LAW.curb.v.w, half = (m.width || 6) / 2, edge = m.edge || [half, half], walk = (m.walk || [0, 0]).map((w) => (w > curbW + 0.3 ? w : 0));
+  const cL = edge[0] - walk[0], cR = edge[1] - walk[1], C = Math.max(2, cL + cR);
+  const med = !one && m.median ? Math.max(1, medianMin(cls, 'urban')) : 0, k = fwd + bwd;
+  const laneW = Math.floor(Math.min(3.5, (C - med) / k) * 20) / 20, slack = Math.max(0, C - med - k * laneW), sh = Math.round((slack / 2) * 100) / 100;
+  const c0 = -cL + sh + (one ? (k * laneW) / 2 : bwd * laneW + med / 2);
+  const spec = { label: '수치지도 도로', cls, area: 'urban', fwd, bwd, laneW, median: med, sidewalk: walk.map((w) => (w > 0 ? Math.round((w - curbW) * 100) / 100 : 0)), shoulder: [sh, sh], markings: n >= 2 };
+  return { spec, shift: Math.round(c0 * 100) / 100 };
+}
+// 수치지도 도로 목록 → { nodes, edges }. 끝점이 둘 이상 닿는 곳(0.1m 안)이 교차로 노드. 교차로 노드는 지도 선 끝 그대로, 나머지 점은 shift만큼 옮김
+export function fromMap(list, { tol = 0.3 } = {}) {
+  if (!list || !list.length) return null;
+  const K = (p) => `${Math.round(p[0] * 10)},${Math.round(p[1] * 10)}`, cnt = new Map();
+  for (const m of list) for (const p of [m.pts[0], m.pts[m.pts.length - 1]]) cnt.set(K(p), (cnt.get(K(p)) || 0) + 1);
+  const nodes = [], shared = new Map();
+  const node = (p, q) => {   // p: 지도 선 끝, q: 옮긴 끝 (막다른 끝에 씀)
+    const k = K(p);
+    if (cnt.get(k) > 1) { if (!shared.has(k)) { shared.set(k, `m${nodes.length}`); nodes.push({ id: `m${nodes.length}`, x: p[0], y: p[1] }); } return shared.get(k); }
+    nodes.push({ id: `m${nodes.length}`, x: q[0], y: q[1] }); return `m${nodes.length - 1}`;
+  };
+  const edges = [], rd = (p) => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100];
+  list.forEach((m, i) => {
+    const pts = simplify(m.pts, tol); if (pts.length < 2 || cum(pts)[pts.length - 1] < 1) return;
+    const { spec, shift } = specFromMap(m), q = Math.abs(shift) > 0.02 ? offset(pts, shift) : pts;
+    const a = node(pts[0], q[0]), b = node(pts[pts.length - 1], q[q.length - 1]);
+    if (a === b) {   // 고리: 가운데 점에서 둘로
+      if (pts.length < 3) return; const h = pts.length >> 1; nodes.push({ id: `m${nodes.length}`, x: q[h][0], y: q[h][1] }); const mid = `m${nodes.length - 1}`;
+      edges.push({ id: `map${i}`, a, b: mid, via: q.slice(1, h).map(rd), spec }, { id: `map${i}~`, a: mid, b, via: q.slice(h + 1, -1).map(rd), spec });
+    } else edges.push({ id: `map${i}`, a, b, via: q.slice(1, -1).map(rd), spec });
+  });
+  if (!edges.length) return null;
+  // 교차로 사이가 모퉁이보다 짧은 도로(지도에서 넓은 교차로 안의 짧은 이음 선): 그 양 끝 교차로에 닿는 도로의 모퉁이 반지름을 줄여 감 (최소 2m)
+  for (let it = 0; it < 5; it++) {
+    const out = build({ nodes, edges }), short = out.issues.filter((s) => s.rule === 'road-too-short').map((s) => out.roads.find((r) => r.id === s.id)).filter(Boolean);
+    const at = new Set(short.flatMap((r) => [r.a, r.b]));
+    const hit = edges.filter((e) => (at.has(e.a) || at.has(e.b)) && (e.spec.cornerR ?? ROAD_LAW.cornerR.v[e.spec.cls]) > 2);
+    if (!hit.length) break;
+    for (const e of hit) e.spec = { ...e.spec, cornerR: Math.max(2, Math.round((e.spec.cornerR ?? ROAD_LAW.cornerR.v[e.spec.cls]) * 0.6 * 10) / 10) };
+  }
+  return { nodes, edges };
+}
+
+// ---------------------------------------------------------------- 단지 진입로
+// 단지 출입구(대지 가장자리 점 from) → 가장 가까운 바깥 도로 중심선 위 점까지 진입로 간선. 도로는 그 점에서 둘로 나누고 노드는 minor(횡단보도·정지선 없음)
+// 도로 끝에서 minEnd m 안(교차로 바로 옆)에는 붙이지 않음. 반환: 새 { nodes, edges } (못 이으면 null)
+export const DRIVEWAY = { label: '단지 진입로', cls: 'complex', fwd: 1, bwd: 1, laneW: 3, sidewalk: [0, 0], markings: false, crosswalk: false, cornerR: 6 };
+export function connect(net, from, { id = 'gate', spec = DRIVEWAY, maxD = 45, minEnd = 12 } = {}) {
+  if (!net || !from) return null;
+  const at = (nid) => { const q = net.nodes.find((n) => n.id === nid); return [q.x, q.y]; };
+  let best = null;
+  for (const e of net.edges) {
+    const P = [at(e.a), ...(e.via || []), at(e.b)], cs = cum(P), L = cs[cs.length - 1], s = project(P, cs, from), q = pointAt(P, cs, s).p, d = Math.hypot(q[0] - from[0], q[1] - from[1]);
+    if (d < maxD && (!best || d < best.d)) best = { e, P, cs, s, q, d, L };
+  }
+  if (!best) return null;
+  // 가장 가까운 곳이 도로 끝(교차로·막다른 끝)에서 minEnd 안이면 도로를 자르지 않고 그 노드에 진입로를 한 갈래로 붙임 (짧은 토막 방지)
+  const endN = best.s <= minEnd ? best.e.a : best.s >= best.L - minEnd ? best.e.b : null;
+  if (endN) {
+    const q = at(endN), d = Math.hypot(from[0] - q[0], from[1] - q[1]);
+    if (d < 1e-6) return null;
+    const so = section(resolve(best.e.spec)), sd = resolve(spec), need = Math.max(-so.outer[0], so.outer[1]) + Math.max(sd.cornerR, so.spec.cornerR) + 4;
+    const u = [(from[0] - q[0]) / d, (from[1] - q[1]) / d], start = d < need ? [q[0] + u[0] * need, q[1] + u[1] * need] : from;
+    const nodes = [...net.nodes, { id: `${id}:in`, x: start[0], y: start[1] }];
+    return stretch({ nodes, edges: [...net.edges, { id, a: `${id}:in`, b: endN, spec }], at: q, road: best.e.id, dist: d, node: endN }, id, q, u);
+  }
+  const { e, P, cs, s, q } = best, J = `${id}:j`, k = cs.findIndex((c) => c > s);
+  // 진입로 길이: 도로 반폭 + 모퉁이 반지름 + 4m는 되게 (모자라면 출입구 쪽으로 늘림: 단지 안 차도와 겹침)
+  const so = section(resolve(e.spec)), sd = resolve(spec), need = Math.max(-so.outer[0], so.outer[1]) + Math.max(sd.cornerR, so.spec.cornerR) + 4;
+  const u = best.d > 1e-6 ? [(from[0] - q[0]) / best.d, (from[1] - q[1]) / best.d] : [0, 0], start = best.d < need ? [q[0] + u[0] * need, q[1] + u[1] * need] : from;
+  const nodes = [...net.nodes, { id: J, x: q[0], y: q[1], minor: true }, { id: `${id}:in`, x: start[0], y: start[1] }];
+  const edges = net.edges.flatMap((x) => (x !== e ? [x] : [{ ...e, b: J, via: P.slice(1, k) }, { ...e, id: `${e.id}~${id}`, a: J, via: P.slice(k, -1) }]));
+  edges.push({ id, a: `${id}:in`, b: J, spec });
+  return stretch({ nodes, edges, at: q, road: e.id, dist: best.d }, id, q, u);
+}
+// 진입로가 교차로 모퉁이를 빼고 DRIVE_MIN m는 곧게 남도록 들어오는 끝을 늘림 (모퉁이 크기는 붙는 갈래 수·각도에 따라 달라서 만들어 보고 잼)
+const DRIVE_MIN = 6;
+function stretch(res, id, q, u) {
+  if (!u[0] && !u[1]) return res;
+  for (let k = 0; k < 4; k++) {
+    const r = build(res).roads.find((x) => x.id === id); if (!r) return res;
+    const free = r.length - r.trim[0] - r.trim[1]; if (free >= DRIVE_MIN) return res;
+    const nd = res.nodes.find((n) => n.id === `${id}:in`), L = Math.hypot(nd.x - q[0], nd.y - q[1]) + DRIVE_MIN - free + 1;
+    res = { ...res, nodes: res.nodes.map((n) => (n === nd ? { ...n, x: q[0] + u[0] * L, y: q[1] + u[1] * L } : n)) };
+  }
+  return res;
+}
+
+// anchors.roads: 직접 그린 도로망 { nodes, edges } (그대로 씀)
+// anchors.mapRoads: 수치지도 도로 (mapdata.buildRoads). 있으면 streets[].road 대신 씀 (같은 도로를 두 번 그리지 않게)
+// anchors.streets[].road: 도로변 선(대지 쪽 보도 안쪽 가장자리에서 setback m 안쪽)에 붙은 단지 밖 도로
+//   { preset 또는 spec 값들, setback: 선에서 대지 쪽 보도 안쪽 가장자리까지(m, 바깥 +), extend: 선 양 끝을 곧게 늘릴 길이(m), tol: 선 단순화(m), crossings: [[x, y]] 블록 중간 횡단보도 }
+//   선을 따라 대지 바깥이 오른쪽이 되게 방향을 맞춘 뒤(대지 경계 안쪽 판정), 대지 쪽 보도 바깥 끝이 선에서 setback만큼 떨어지게 중심선을 밂
+const ptIn = ([x, y], pts) => { let ins = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) ins = !ins; } return ins; };
+export function streetRoad(st, boundary, i = 0) {
+  const R = typeof st.road === 'string' ? { preset: st.road } : st.road; if (!R || !st.pts || st.pts.length < 2) return null;
+  let pts = simplify(st.pts, R.tol ?? 0.6);
+  if (boundary && boundary.length >= 3) {   // 오른쪽이 대지 안쪽인 변이 많으면 뒤집음
+    let inner = 0, outer = 0;
+    for (let k = 1; k < pts.length; k++) { const a = pts[k - 1], b = pts[k], n = rightN(unit(sub(b, a))), m = [(a[0] + b[0]) / 2 + n[0] * 0.5, (a[1] + b[1]) / 2 + n[1] * 0.5]; if (ptIn(m, boundary)) inner += 1; else outer += 1; }
+    if (inner > outer) pts = pts.reverse();
+  }
+  const { setback = 0, extend = 30, tol, crossings, id, ...spec } = R;
+  const sec = section(resolve(spec)), d = setback - sec.outer[0];   // outer[0] < 0: 중심선에서 왼쪽(대지 쪽) 보도 바깥 끝까지
+  const c = offset(pts, d), t0 = unit(sub(c[1], c[0])), t1 = unit(sub(c[c.length - 1], c[c.length - 2]));
+  c[0] = [c[0][0] - t0[0] * extend, c[0][1] - t0[1] * extend]; c[c.length - 1] = [c[c.length - 1][0] + t1[0] * extend, c[c.length - 1][1] + t1[1] * extend];
+  const key = id || `street${i}`;
+  return { nodes: [{ id: `${key}:a`, x: c[0][0], y: c[0][1] }, { id: `${key}:b`, x: c[c.length - 1][0], y: c[c.length - 1][1] }],
+    edges: [{ id: key, a: `${key}:a`, b: `${key}:b`, via: c.slice(1, -1), spec, crossings: crossings || [] }] };
+}
+// 두 꺾은선의 첫 교점: { p, i (a의 선분 번호), j (b의 선분 번호), sa (a 위 거리) }
+function crossPoint(A, B) {
+  let sa = 0;
+  for (let i = 1; i < A.length; i++) {
+    const p = A[i - 1], r = sub(A[i], p), La = Math.hypot(r[0], r[1]);
+    for (let j = 1; j < B.length; j++) {
+      const q = B[j - 1], v = sub(B[j], q), den = cross(r, v); if (Math.abs(den) < 1e-9) continue;
+      const t = cross(sub(q, p), v) / den, u = cross(sub(q, p), r) / den;
+      if (t >= 0 && t <= 1 && u >= 0 && u <= 1) return { p: [p[0] + r[0] * t, p[1] + r[1] * t], i, j, sa: sa + La * t };
+    }
+    sa += La;
+  }
+  return null;
+}
+export function fromAnchors(anchors, boundary) {
+  if (!anchors) return null;
+  const nodes = [...((anchors.roads && anchors.roads.nodes) || [])].map((n) => ({ ...n })), edges = [...((anchors.roads && anchors.roads.edges) || [])].map((e) => ({ ...e }));
+  const mine = new Set(edges.map((e) => e.id));   // 직접 그린 간선 (나뉜 조각 포함): 밖 도로와 교점을 찾는 대상
+  const pos = (id) => { const n = nodes.find((q) => q.id === id); return [n.x, n.y]; };
+  const ptsOf = (e) => [pos(e.a), ...(e.via || []), pos(e.b)];
+  // 꺾은선을 교점에서 둘로: 앞은 a→J, 뒤는 J→b (via는 교점 앞뒤로 나눔)
+  const split = (e, X, J) => { const P = ptsOf(e); return [{ ...e, b: J, via: P.slice(1, X.j) }, { ...e, id: `${e.id}~${J}`, a: J, via: P.slice(X.j, -1) }]; };
+  // 밖 도로 하나를 더함: 직접 그린 도로와 만나면 그 자리에 노드를 두고 둘 다 나눔 (교차로). 늘린 끝(ext m 안)에서 만나면 그 너머는 버림 (T자)
+  const join = (edge, ext) => {
+    let S = [edge];
+    for (const e of edges.filter((q) => mine.has(q.id))) {
+      for (let k = 0; k < S.length; k++) {
+        const s0 = S[k], A = ptsOf(s0), X = crossPoint(A, ptsOf(e)); if (!X) continue;
+        const J = `${s0.id}x${e.id}`; nodes.push({ id: J, x: X.p[0], y: X.p[1] });
+        const Y = crossPoint(ptsOf(e), A), [e1, e2] = split(e, { j: Y.i }, J);
+        edges.splice(edges.indexOf(e), 1, e1, e2); mine.add(e2.id);
+        const L = cum(A), tot = L[L.length - 1], [h1, h2] = split(s0, { j: X.i }, J);
+        const keep = k === 0 && X.sa < ext ? [h2] : k === S.length - 1 && tot - X.sa < ext ? [h1] : [h1, h2];
+        S.splice(k, 1, ...keep); break;
+      }
+    }
+    edges.push(...S);
+  };
+  const mapNet = fromMap(anchors.mapRoads);
+  if (mapNet) {
+    nodes.push(...mapNet.nodes);
+    // 도로변 선에 적어 둔 블록 중간 횡단보도는 가장 가까운 지도 도로(20m 안)로 옮겨 붙임
+    const at = (id) => { const q = mapNet.nodes.find((n) => n.id === id); return [q.x, q.y]; }, mp = (e) => [at(e.a), ...(e.via || []), at(e.b)];
+    for (const st of anchors.streets || []) for (const c of (st && typeof st.road === 'object' && st.road.crossings) || []) {
+      let best = null, bd = 20;
+      for (const e of mapNet.edges) { const P = mp(e), cs = cum(P), q = pointAt(P, cs, project(P, cs, c)).p, d = Math.hypot(q[0] - c[0], q[1] - c[1]); if (d < bd) { bd = d; best = e; } }
+      if (best) best.crossings = [...(best.crossings || []), c];
+    }
+    for (const e of mapNet.edges) join(e, 0);
+  }
+  else (anchors.streets || []).forEach((st, i) => {
+    const n = st && st.road ? streetRoad(st, boundary, i) : null; if (!n) return;
+    nodes.push(...n.nodes); join(n.edges[0], (typeof st.road === 'object' && st.road.extend) ?? 30);
+  });
+  const used = new Set(edges.flatMap((e) => [e.a, e.b]));
+  return edges.length ? { nodes: nodes.filter((q) => used.has(q.id)), edges } : null;
 }
