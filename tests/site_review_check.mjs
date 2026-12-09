@@ -82,6 +82,11 @@ assert.ok(routed.walk.doors.every((d) => d.distance > 0));
 for (const door of routed.walk.doors) {
   assert.equal(door.path.length > 0, door.reach);
   assert.equal(door.bfPath.length > 0, door.bf);
+  if (door.bf) {
+    const accessibleLength = door.bfPath.slice(1).reduce((sum, point, i) =>
+      sum + Math.hypot(point[0] - door.bfPath[i][0], point[1] - door.bfPath[i][1]), 0);
+    assert.ok(Math.abs(accessibleLength - door.bfDistance) < 0.06);
+  }
   const length = door.path.slice(1).reduce((n, [x,y], i) => n + Math.hypot(x-door.path[i][0], y-door.path[i][1]), 0);
   assert.ok(Math.abs(length - door.distance) < 0.06);
   assert.ok(door.path.at(-1)[0] < 0, '경로 끝은 서쪽 대지 밖 보도');

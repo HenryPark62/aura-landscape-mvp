@@ -46,14 +46,41 @@
     const m = w.metrics;
     const access = w.hasTerrain ? `폭·경사·계단 조건으로 연결 ${m.bf}/${m.doors}곳`
       : `지형 미입력 · 평지를 가정하면 폭·계단 조건으로 연결 ${m.bf}/${m.doors}곳`;
-    return `추정 공동현관 ${m.doors}곳 중 외부 보도까지 연결 ${m.reached}곳. ${access}. 보행 출입구 ${m.gates}곳${w.estimatedGate ? ' (위치 추정)' : ''}.`;
+    return `${w.example ? '예시 도면의 가상 보도·출입구. ' : ''}추정 공동현관 ${m.doors}곳 중 외부 보도까지 연결 ${m.reached}곳. ${access}. 보행 출입구 ${m.gates}곳${w.estimatedGate ? ' (위치 추정)' : ''}.`;
+  }
+
+  function doorName(door) {
+    const building = /^\d+$/.test(door.building) ? door.building + '동' : door.building;
+    return [building, `현관 ${door.id + 1}`].filter(Boolean).join(' · ');
+  }
+
+  function walkOverlay(w, accessible, selected) {
+    if (!w.doors?.length) return '';
+    const door = w.doors.find(d => d.id === selected);
+    const connected = accessible ? w.metrics?.bf : w.metrics?.reached;
+    const picker = `<label for="walk-entrance">경로 보기</label><select id="walk-entrance"><option value="">전체 현관</option>
+      ${w.doors.map(d => `<option value="${d.id}" ${d === door ? 'selected' : ''}>${escape(doorName(d))}</option>`).join('')}</select>`;
+    const legend = w.note ? '' : `<ul class="f-walk-key" aria-label="동선 범례">
+      <li><i class="f-walk-arrow ${accessible ? 'accessible' : ''}">›</i>이동 방향</li>
+      <li><i class="f-walk-ring"></i>외부 보도 연결점</li>
+      ${connected < w.doors.length ? '<li><i class="f-walk-dot"></i>미연결 현관</li>' : ''}
+      </ul>`;
+    if (!door) return `<div class="f-walk-controls">${picker}</div>${legend}`;
+    const distance = accessible ? door.bfDistance : door.distance;
+    const detail = w.note ? '위치 추정' : distance == null ? '미연결' : `외부 보도까지 ${distance}m`;
+    const reasons = (w.issues || []).filter(i => i.door === door.id && (accessible || !['door-steps','door-not-bf'].includes(i.rule)));
+    return `<div class="f-walk-controls">${picker}</div>${legend}
+      <div class="f-walk-result" aria-live="polite">
+        <span>${escape(doorName(door))}</span><strong>${detail}</strong>
+        ${!accessible && door.prd != null ? `<span>출입구 우회율 ${door.prd}배</span>` : ''}
+      </div>${reasons.length ? `<ul class="f-walk-issues">${reasons.map(i => `<li>${escape(i.msg)}</li>`).join('')}</ul>` : ''}`;
   }
 
   function walkHtml(w) {
     let html = `<h4>공동현관 보행 경로</h4><p>${escape(walkText(w))}</p>`;
     if (w.note) return html;
     const rows = w.doors.map((d) => {
-      const name = [d.building, `현관 ${d.id + 1}`].filter(Boolean).join(' ');
+      const name = doorName(d);
       const reason = w.issues.filter((i) => i.door === d.id).map((i) => i.msg).join(' · ');
       return `<li><b>${escape(name)}</b> ${d.reach ? `외부 보도까지 ${d.distance}m` : '경로 미연결'}${d.prd != null ? ` · 출입구 우회율 ${d.prd}배` : ''}${reason ? `<br>${escape(reason)}` : ''}</li>`;
     });
@@ -166,5 +193,5 @@
     if (enabled && !result && !failure && !worker) run(model);
     return pending || Promise.resolve(true);
   }
-  window.AuraSiteReview = { sync, draw, ready, markdown, receiverHtml, get result() { return result; }, get failure() { return failure; } };
+  window.AuraSiteReview = { sync, draw, ready, markdown, receiverHtml, walkOverlay, get result() { return result; }, get failure() { return failure; } };
 })();

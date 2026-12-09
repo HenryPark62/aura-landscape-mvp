@@ -7,7 +7,9 @@ import { solarFields } from './solar.js';
 export function reviewWalking(model, anchors, kind, { zones, roadNet }) {
   if (kind !== 'apt') return { note: '공동현관 보행 경로는 아파트 유형에서 계산합니다.' };
   if (model.boundaryGuessed) return { note: '대지 경계를 지정하면 공동현관에서 단지 밖까지의 경로를 계산할 수 있습니다.' };
-  const positions = model.areas.filter((a) => a.cls === 'building').flatMap((a) => Walk.doorsOf(a, a.floors || 15, Zones.aptFrame).map(({ x, y }) => ({ x, y })));
+  const positions = model.areas.filter((a) => a.cls === 'building').flatMap((a) =>
+    Walk.doorsOf(a, a.floors || 15, Zones.aptFrame).map(({ x, y }) => ({ x, y, building: a.name || '' })));
+  positions.forEach((door, id) => { door.id = id; });
   const doors = positions.length;
   if (!doors) return { note: '공동현관을 추정할 건물 평면이 없습니다.' };
   if (!roadNet) return { doors: positions, note: `추정 공동현관 ${doors}곳. 단지 밖 보도 자료가 없습니다. 주변 도로가 있는 수치지도와 현장 출입구 위치를 추가해 주세요.` };
@@ -19,10 +21,11 @@ export function reviewWalking(model, anchors, kind, { zones, roadNet }) {
     || [...(anchors?.objects || []), ...model.objects].some((o) => !o.deleted && /^(pedgate|gate)$/.test(o.type));
   if (!net.gates.length && !hasEntrance) return { doors: positions, note: `추정 공동현관 ${doors}곳. 단지 경계에서 보행 출입구를 식별하지 못했습니다. 출입구 위치를 확인해 주세요.` };
   const detour = net.detour();
-  return { metrics: net.metrics, hasTerrain: !!terrain, estimatedGate: !hasEntrance,
+  return { metrics: net.metrics, hasTerrain: !!terrain, estimatedGate: !hasEntrance, example: anchors?.exampleWalk === true,
     detour: detour?.worst?.delta ?? null, unlinked: detour?.unlinked ?? 0,
     doors: net.doors.map((d) => ({ id: d.id, building: model.areas[d.b]?.name || '', x: d.x, y: d.y,
-      reach: d.reach, bf: d.bf, path: d.path || [], bfPath: d.bfPath || [], distance: d.reach ? d.toStreet : null, prd: d.prd ?? null, step: d.step })),
+      reach: d.reach, bf: d.bf, path: d.path || [], bfPath: d.bfPath || [], distance: d.reach ? d.toStreet : null,
+      bfDistance: d.bfDistance ?? null, prd: d.prd ?? null })),
     issues: net.issues };
 }
 

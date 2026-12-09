@@ -1350,10 +1350,16 @@ export function mount(el, opts0) {
     }
     return P(best.x, my);
   };
+  let walkFrame = null, walkFrameData, walkFrameMode;
   const views = {
     oblique: () => { const tall = kind === 'apt' && (R > 120 || buildings.some((a) => a.floors));   // 큰 단지·층수 표기 도면: 고층 동이 조경을 가리지 않게 더 위에서
       const dir = new THREE.Vector3(-0.3, tall ? 2.6 : 1.15, tall ? 0.7 : 0.85), d = fit(SW + 6, SH + 6) * (camera.aspect < 1 ? 1.15 : 1.12); return { pos: dir.normalize().multiplyScalar(d).add(new THREE.Vector3(0, 0, 3)).toArray(), target: [0, 0, 3] }; },
-    top: () => ({ pos: [0, fit(SW + 2, SH + 2) + 1, 0.01], target: [0, 0, 0] }),
+    top: () => {
+      if (!walkFrame) return { pos: [0, fit(SW + 2, SH + 2) + 1, 0.01], target: [0, 0, 0] };
+      const { minX, maxX, minZ, maxZ } = walkFrame;
+      const x = (minX + maxX) / 2, z = (minZ + maxZ) / 2;
+      return { pos: [x, fit(maxX-minX+12, maxZ-minZ+12) + Math.max(5, (TER?.max - TER?.base) || 0), z+0.01], target: [x, 0, z] };
+    },
     eye: () => { const v = eyeSpot() || { pos: [0, 1.6, SH / 2 + (kind === 'villa' ? -1 : 2)], target: [0, 1.4, 0] }; v.pos[1] += TY(v.pos[0], v.pos[2]); v.target[1] += TY(v.target[0], v.target[2]); return v; },   // 땅 높이 + 눈높이   // 주택은 울타리 안쪽에서
     floor: (n = 3) => {
       const K = KIND[kind], y = Math.max(1.6, Math.min(n, kind === 'apt' ? maxFloors : K.floors) * K.fh - 1.4), front = frontAt();
@@ -1684,11 +1690,23 @@ export function mount(el, opts0) {
   return {
     update(m, opts = {}) { curModel = m; draw(m, opts.conflicts || [], opts.selected || null); ensure(m); },
     setView, focus, setGhost,
-    setAnalysis(data, mode) {
+    setAnalysis(data, mode, door) {
       // 창틀·발코니가 분석면 앞을 덮지 않게 일조 모드에서는 층별 분석 외피와 기존 동 이름표를 그린다.
       const facadeMode = !!data?.solar?.receivers.buildings.length && !!data.solar.periods[mode];
       for (const part of ctx.children) if (!part.isSprite) part.visible = !facadeMode;
-      analysis.show(data, mode);
+      analysis.show(data, mode, door);
+      const walk = mode === 'walk' || mode === 'accessible' ? data?.walk : null;
+      if (walk !== walkFrameData || (walk && mode !== walkFrameMode)) {
+        const hadFrame = walkFrame;
+        walkFrameData = walk; walkFrameMode = mode; walkFrame = null;
+        for (const door of walk?.doors || []) for (const [x,y] of (mode === 'accessible' ? door.bfPath : door.path) || []) {
+          const [X,Z] = P(x,y);
+          walkFrame ||= { minX: -SW/2, maxX: SW/2, minZ: -SH/2, maxZ: SH/2 };
+          walkFrame.minX = Math.min(walkFrame.minX, X); walkFrame.maxX = Math.max(walkFrame.maxX, X);
+          walkFrame.minZ = Math.min(walkFrame.minZ, Z); walkFrame.maxZ = Math.max(walkFrame.maxZ, Z);
+        }
+        if (last === 'top' && (walkFrame || hadFrame)) setView('top');
+      }
     },
     setStakes(on) { stakesOn = !!on; draw(curModel, lastConf, lastSel); },
     setParcels(on) { if (parcelLines) { parcelLines.visible = !!on; invalidate(); } },

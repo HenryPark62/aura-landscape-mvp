@@ -274,22 +274,27 @@
   }
   // 가상 예시 단지: 배경도 + 식재계획도 + 시설물계획도 (외부참조로 묶인 실무 구성)
   const SET = ['BASE', 'L-01 식재계획도', 'L-02 시설물계획도'];
-  async function resetSampleAnchors() {
-    ANCHORS = null;
-    await IDB.put('anchors', null).catch(() => {});
+  const SAMPLE_WALK = {
+    exampleWalk: true,
+    mapRoads: [{ pts: [[-6, -50], [-6, 130]], width: 8, lanes: 2, edge: [4, 4], walk: [3, 3] }],
+    objects: [{ type: 'pedgate', x: 0, y: 40 }],
+  };
+  async function setSampleAnchors(anchors = null) {
+    ANCHORS = anchors;
+    await IDB.put('anchors', anchors).catch(() => {});
   }
   async function openSampleSet() {
     busy('예시 단지 도면 3장 읽는 중'); await tick();
     const files = await Promise.all(SET.map(async (n) => ({ name: n, input: new Uint8Array(await (await fetch(`static/sample/set/${encodeURIComponent(n)}.dxf`)).arrayBuffer()) })));
     S.layerMap = {}; S.changes = []; S.sel = null; msg = null;
-    await resetSampleAnchors();
+    await setSampleAnchors(SAMPLE_WALK);
     openSet(files, '예시 단지 조경 도면 묶음'); await storeFiles();
     busy(null); render();
   }
   async function openSample() {
     const res = await fetch('static/sample/sample_site.dxf');
     S.layerMap = {}; S.changes = []; S.sel = null;
-    await resetSampleAnchors();
+    await setSampleAnchors();
     openDrawing(new Uint8Array(await res.arrayBuffer()), '예시단지 중앙광장 조경 계획도');
     await storeFiles();
     render();
@@ -312,6 +317,7 @@
             <optgroup label="현관 → 외부 보도"><option value="walk">보행 동선</option><option value="accessible">무장애 동선</option></optgroup>
           </select></label></div>
           <p id="analysis-legend" class="small" role="status" hidden></p>
+          <div id="walk-detail" class="f-walk-detail" hidden></div>
           <div id="solar-detail" class="f-solar-detail" hidden></div>
           <p class="f-hint" id="hint"></p>
         </section>
@@ -361,13 +367,16 @@
     if (hint) hint.textContent = S.tool ? `${C.TYPES[S.tool].label}: 놓을 자리를 누름 · 다시 누르면 계속 놓음` : S.moving ? `${S.sel}: 옮길 자리를 누름` : (matchMedia('(pointer: fine)').matches ? '객체를 누르면 선택 · 끌어서 돌리기, 휠로 확대 · WASD 이동, Q/E 높이, 화살표 둘러보기(고른 객체는 옮기기), Shift 빠르게' : '객체를 누르면 선택 · 끌어서 돌리기, 두 손가락으로 확대');
   }
   let overlayRequest = 0, viewerFailed = false;
+  let walkTarget = null, walkBase;
   let solarTarget = 0, solarFloor = 1, solarSelection, solarBase, pickedSurface, pickedData;
   async function renderOverlay() {
     const control = document.getElementById('analysis-mode'), legend = document.getElementById('analysis-legend');
     if (!control) return;
     const mode = control.value, request = ++overlayRequest;
     const detail = document.getElementById('solar-detail');
+    const walkDetail = document.getElementById('walk-detail');
     detail.hidden = true;
+    walkDetail.hidden = true;
     legend.hidden = !mode;
     const review = window.AuraSiteReview;
     if (!mode || !review.result) viewer?.setAnalysis(null, '');
@@ -376,15 +385,19 @@
     if (!await review.ready(CUR, true) || request !== overlayRequest || !control.isConnected) return;
     const data = review.result;
     if (data !== pickedData) { pickedData = null; pickedSurface = null; }
-    viewer?.setAnalysis(data, mode);
+    if (walkBase !== MODEL) { walkBase = MODEL; walkTarget = null; }
+    if (walkTarget != null && !data?.walk.doors?.some(d => d.id === walkTarget)) walkTarget = null;
+    viewer?.setAnalysis(data, mode, walkTarget);
     let text;
     if (!data) text = review.failure || '분석 결과를 불러오지 못했습니다.';
     else if (mode === 'walk' || mode === 'accessible') {
       const w = data.walk;
       const reached = mode === 'walk' ? w.metrics?.reached : w.metrics?.bf;
       text = w.note ? (w.doors?.length ? '회색 표식은 추정 현관입니다. ' : '') + w.note :
-        `녹색 선은 외부 보도까지의 경로 · 녹색 현관은 연결, 빨간 현관은 미연결 (${reached}/${w.doors.length}곳 연결)`;
+        `${w.example ? '가상 보도·출입구 · ' : ''}${reached}/${w.doors.length}곳 연결 · 번호 표식을 누르면 현관별 경로를 강조합니다.`;
       if (!w.note && mode === 'accessible' && !w.hasTerrain) text += ' · 지형 미입력, 평지 가정';
+      walkDetail.innerHTML = review.walkOverlay(w, mode === 'accessible', walkTarget);
+      walkDetail.hidden = !walkDetail.innerHTML;
     } else {
       const p = data.solar?.periods[mode];
       text = !p ? data.solarError :
@@ -629,6 +642,10 @@
   // 3D 누르기
   function onPick({ id, pt, receiver }) {
     if (receiver && !S.tool && !S.moving) {
+      if (receiver.door != null) {
+        walkTarget = walkTarget === receiver.door ? null : receiver.door;
+        renderOverlay(); return;
+      }
       solarSelection=S.sel; solarTarget=receiver.target; solarFloor=receiver.floor || 1;
       pickedSurface=receiver; pickedData=window.AuraSiteReview.result;
       renderOverlay(); return;
@@ -892,6 +909,10 @@
   document.addEventListener('change', (e) => {
     const t = e.target;
     if (t.id === 'analysis-mode') { syncReview(); renderOverlay(); return; }
+    if (t.id === 'walk-entrance') {
+      walkTarget = t.value === '' ? null : +t.value;
+      renderOverlay().then(() => document.getElementById(t.id)?.focus()); return;
+    }
     if (t.id === 'solar-target' || t.id === 'solar-floor') {
       pickedSurface=null;
       if (t.id === 'solar-target') { solarTarget=+t.value; solarFloor=1; }

@@ -276,6 +276,7 @@ export function build(zones, model, opts = {}) {
     if (opts.paths) {
       d.path = streetPath(d.cell, out);
       d.bfPath = streetPath(d.cell, outBf);
+      d.bfDistance = d.bf ? Math.round(outBf.len[d.cell] * 10) / 10 : null;
     }
     const best = bestGate.get(d);
     if (best) {

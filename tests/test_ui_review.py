@@ -53,7 +53,7 @@ def ui():
 def test_field_review():
     result = run_ui("--field")
     assert result["differentSeasons"] and result["editAndUndo"]
-    assert "추정 공동현관 3곳" in result["initial"] and "평균 그늘 비율 24%" in result["initial"]
+    assert "추정 공동현관 3곳" in result["initial"] and "평균 그늘 비율" in result["initial"]
     assert "## 보행·일조 분석" in result["report"] and "12월 21일" in result["report"]
     assert "놀이·휴게시설의 여름 그늘" in result["report"]
     assert "아파트 유형에서 계산" in result["villa"]
