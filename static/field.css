@@ -40,7 +40,7 @@
 body.field main{max-width:1400px}
 .f-work{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start}
 .f-stage{position:relative}
-.f-canvas{position:relative;height:min(72vh,720px);min-height:380px;border:1px solid var(--hair);border-radius:10px;overflow:hidden;background:#f3f8f1;touch-action:none}
+.f-canvas{position:relative;height:min(calc(72vh + 64px),790px);min-height:420px;border:1px solid var(--hair);border-radius:10px;overflow:hidden;background:#f3f8f1;touch-action:none}
 .f-canvas canvas{display:block}
 .viewer-msg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;margin:0;color:var(--muted)}
 .f-views{position:absolute;left:10px;bottom:46px;display:flex;flex-wrap:wrap;gap:4px;z-index:2}
@@ -416,3 +416,51 @@ button.f-stat:hover{border-color:var(--hair-strong)}
 .f-cgrp .f-conf li.rec{border-left-color:var(--hair-strong)}
 .f-cdong>summary{cursor:pointer;font-size:13px;padding:4px 0;color:var(--ink)}
 .f-lawall{margin-top:8px}
+
+/* 동선 말풍선·카드: 일조 말풍선과 같은 틀, 청록 머리 띠. dock: 현관을 안 골랐을 때 캔버스 왼쪽 아래 카드 (꼬리 없음) */
+.f-bubble.walk{margin:0;padding:0;background:#fbfefd;border-color:#c8dedc;font-size:13px}
+.f-bubble.walk::after{background:#fbfefd;border-color:#c8dedc}
+.f-bubble.walk.below::after{background:#d8efeb}
+.f-bubble.walk.dock{left:10px;bottom:10px;top:auto;width:min(300px,70%)}
+.f-bubble.walk.dock::after{display:none}
+.f-sb-head.wk{background:linear-gradient(90deg,#cfece6,#e6f5f2);border-bottom-color:#c8dedc;color:#1f5a52}
+.f-sb-head.wk b{color:#10463e}
+.f-bubble.walk .f-sb-title{padding:8px 12px 2px;margin:0;border:0}
+.f-bubble.walk .f-sb-title .nm{font-size:12px;color:var(--muted)}
+.f-bubble.walk .f-sb-title strong{font-size:16px;color:#10463e}
+.f-bubble.walk .f-walk-result{display:flex;flex-direction:column;align-items:flex-start;gap:0}
+.f-bubble.walk .f-sb-chips{border-top:0;margin-top:0;padding:4px 12px 6px}
+.f-sb-chips span.good{background:#dcefe9;color:#10463e;font-weight:600}
+.f-sb-chips span.bad{background:#fbe1dc;color:#852f20;font-weight:600}
+.f-bubble.walk .f-walk-issues{margin:0 12px 6px;padding:6px 8px;background:#fff4f1;border-radius:6px;font-size:12px}
+.f-bubble.walk .f-sb-ctl{display:flex;align-items:center;gap:6px;padding:6px 12px;border-top:1px dashed #d6e6e3}
+.f-bubble.walk .f-sb-ctl label{font-size:11px;color:var(--muted);font-weight:600}
+.f-bubble.walk .f-sb-ctl select{max-width:180px;min-height:26px;font-size:12px;border:1px solid #c8dedc;border-radius:6px;background:#fff}
+.f-bubble.walk .f-walk-key{margin:0;padding:4px 12px 10px;gap:4px 12px}
+.f-bubble.walk .f-sb-foot{padding:0 12px 10px}
+
+.f-canvas-wrap .f-bubble{display:block}   /* 말풍선 안은 위에서 아래로 쌓음 */
+.f-canvas-wrap .f-bubble[hidden]{display:none}
+.f-bubble.walk .f-walk-issues li.info{color:#5d6b70}
+.f-bubble.walk .f-walk-issues li+li{margin-top:4px}
+
+/* 3D 위 숫자 카드 (충돌·확인·기준 미달·현장 변경): 오른쪽 위 한 줄 알약 */
+.f-stats.f-stats-over{position:absolute;top:10px;right:10px;z-index:3;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px;margin:0;max-width:62%}
+.f-stats.f-stats-over[hidden]{display:none}
+.f-stats-over .f-stat{flex-direction:row;align-items:baseline;gap:5px;padding:4px 10px;border-radius:16px;background:rgba(255,255,255,.94);box-shadow:0 2px 8px rgba(0,0,0,.12)}
+.f-stats-over .f-stat b{font-size:16px;line-height:1.2}
+.f-stats-over .f-stat span{font-size:12px}
+.f-stats-over .f-stat.bad{background:rgba(253,236,231,.96)}
+.f-stats-over .f-stat.mid{background:rgba(255,246,222,.96)}
+/* 모바일: 예전 구성 그대로 (3D 위쪽에 4칸 카드 줄, 3D 높이 그대로). 카드 줄 높이만큼 캔버스 틀을 내리고 3D 위 메뉴도 같이 내림 */
+@media (max-width:720px){
+  .f-canvas-wrap{padding-top:64px}
+  .f-stats.f-stats-over{top:0;left:0;right:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;max-width:none;margin:0}
+  .f-stats-over .f-stat{flex-direction:column;align-items:flex-start;gap:0;padding:6px 8px;border-radius:8px;background:#fff;box-shadow:none}
+  .f-stats-over .f-stat b{font-size:18px}
+  .f-stats-over .f-stat.bad{background:var(--tint-warn)}
+  .f-stats-over .f-stat.mid{background:var(--tint-sun)}
+  .f-stage .f-views{top:74px}
+  .f-canvas-wrap:has(.f-stats-over[hidden]){padding-top:0}   /* 발표 보기: 숫자 줄을 숨기면 여백도 */
+  .f-canvas-wrap:has(.f-stats-over[hidden]) .f-views{top:10px}
+}

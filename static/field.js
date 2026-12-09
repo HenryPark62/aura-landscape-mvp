@@ -337,17 +337,17 @@
     if (!document.getElementById('stage')) {
       $app.innerHTML = `<div class="f-work">
         <section class="f-stage">
-          <div class="f-stats" id="status"></div>
           <div class="f-canvas-wrap"><div class="f-canvas" id="stage"><p class="viewer-msg">3D 불러오는 중…</p></div>
+          <div class="f-stats f-stats-over" id="status"></div>
           <div class="f-views" id="views"></div>
           <label class="f-analysis-mode" hidden>분석 보기 <select id="analysis-mode">
             <option value="">기본 3D</option>
             <optgroup label="환산 일조시간"><option value="spring">봄 일조 · 3월 21일</option><option value="summer">여름 일조 · 6월 21일</option><option value="winter">겨울 일조 · 12월 21일</option></optgroup>
             <optgroup label="현관 → 외부 보도"><option value="walk">보행 동선</option><option value="accessible">무장애 동선</option></optgroup>
           </select></label>
-          <div id="solar-detail" class="f-solar-detail f-bubble" role="dialog" aria-label="일조 결과" hidden></div></div>
+          <div id="solar-detail" class="f-solar-detail f-bubble" role="dialog" aria-label="일조 결과" hidden></div>
+          <div id="walk-detail" class="f-walk-detail f-bubble walk" role="dialog" aria-label="동선 안내" hidden></div></div>
           <p id="analysis-legend" class="small" role="status" hidden></p>
-          <div id="walk-detail" class="f-walk-detail" hidden></div>
           <p class="f-hint" id="hint"></p>
         </section>
         <aside class="f-side" id="side"></aside>
@@ -394,6 +394,7 @@
   }
   function renderStatus() {
     const el = document.getElementById('status'); if (!el) return;
+    el.hidden = !!S.present;   // 발표 보기에서는 3D 위 숫자 카드를 숨김
     const A = ACTION(), hard = A.filter((c) => c.sev === '충돌').length, soft = A.filter((c) => c.sev === '주의').length, bad = badCount();   // 현장 변경·도면 현장 차이만 (원 설계·숨김 항목은 검토 탭 '원 설계 참고')
     const cell = (n, label, cls, tab, jump) => `<button class="f-stat ${cls}" data-tab="${tab}"${jump ? ` data-jumpto="${jump}"` : ''}><b>${n}</b><span>${label}</span></button>`;
     el.innerHTML = cell(hard, '충돌', hard ? 'bad' : 'ok', 'review', 'rev-fix') + cell(soft, '확인', soft ? 'mid' : 'ok', 'review', 'rev-fix') + cell(bad, '기준 미달', bad ? 'bad' : 'ok', 'review', 'rev-law') + cell(S.changes.length, '현장 변경', S.changes.length ? 'info' : '', 'edit');
@@ -403,9 +404,12 @@
   let overlayRequest = 0, viewerFailed = false;
   let walkTarget = null, walkBase;
   // 일조 말풍선: 3D를 누른 화면 자리(캔버스 기준). 화면을 끌거나 확대하면 닫음
-  let solarAt = null, lastTap = null;
-  document.addEventListener('pointerup', (e) => { const w = e.target.closest && e.target.closest('#stage'); if (w) { const r = w.getBoundingClientRect(); lastTap = { x: e.clientX - r.left, y: e.clientY - r.top }; } }, true);
-  const closeBubble = () => { if (!solarAt) return; solarAt = null; const d = document.getElementById('solar-detail'); if (d) d.hidden = true; };
+  let solarAt = null, lastTap = null, walkAt = null;
+  document.addEventListener('pointerup', (e) => { const w = e.target.closest && e.target.closest('#stage'); if (w) { const r = (w.closest('.f-canvas-wrap') || w).getBoundingClientRect(); lastTap = { x: e.clientX - r.left, y: e.clientY - r.top }; } }, true);   // 말풍선 틀(캔버스 틀) 기준 좌표
+  const closeBubble = () => {
+    if (solarAt) { solarAt = null; const d = document.getElementById('solar-detail'); if (d) d.hidden = true; }
+    if (walkAt) { walkAt = null; renderOverlay(); }   // 동선 말풍선은 왼쪽 아래 카드로 돌아감
+  };
   let dragFrom = null;
   document.addEventListener('pointerdown', (e) => { dragFrom = e.target.closest && e.target.closest('#stage') ? [e.clientX, e.clientY] : null; }, true);
   document.addEventListener('pointermove', (e) => { if (dragFrom && e.buttons && Math.hypot(e.clientX - dragFrom[0], e.clientY - dragFrom[1]) > 8) { dragFrom = null; closeBubble(); } }, true);
@@ -440,6 +444,23 @@
       <div class="f-sb-ctl">${pick}<label>층 <select id="solar-floor">${sum.floors.map((_, i) => `<option value="${i + 1}"${level === i + 1 ? ' selected' : ''}>${i + 1}층</option>`).join('')}</select></label></div>
       <div class="f-sb-body">${sunRose(vals, day)}<div class="f-sb-bars">${rows}</div></div>
       <div class="f-sb-chips"><span>외벽 전체 평균 <b>${hrs(sum.mean)}</b></span><span>옥상 평균 <b>${hrs(sum.roof)}</b></span><span class="muted">하루 일조 가능 ${day}시간</span></div>`;
+  }
+  // 동선 안내: 머리 띠(보행·무장애) · 현관 이름과 거리 · 우회율·연결 칩 · 사유 · 현관 고르기 · 범례
+  function walkBubble(w, accessible, selected, lean = false) {   // lean: 3D에서 누른 자리 말풍선 (고르기·범례 없이)
+    if (!w.doors || !w.doors.length) return '';
+    const doorName = (d) => [/^\d+$/.test(String(d.building)) ? `${d.building}동` : d.building, `현관 ${d.id + 1}`].filter(Boolean).join(' · ');
+    const door = w.doors.find((d) => d.id === selected), m = w.metrics || {}, connected = accessible ? m.bf : m.reached;
+    const head = `<div class="f-sb-head wk"><span>🚶 <b>${accessible ? '무장애 동선' : '보행 동선'}</b> · 현관 → 단지 밖 보도</span>${door ? '<button class="f-bubble-x" data-act="walk-close" aria-label="닫기">×</button>' : ''}</div>`;
+    const picker = `<div class="f-sb-ctl"><label for="walk-entrance">경로 보기</label><select id="walk-entrance"><option value="">전체 현관</option>${w.doors.map((d) => `<option value="${d.id}"${d === door ? ' selected' : ''}>${esc(doorName(d))}</option>`).join('')}</select></div>`;
+    const key = w.note ? '' : `<ul class="f-walk-key" aria-label="동선 범례"><li><i class="f-walk-arrow ${accessible ? 'accessible' : ''}">›</i>이동 방향</li><li><i class="f-walk-ring"></i>외부 보도 연결점</li>${connected < w.doors.length ? '<li><i class="f-walk-dot"></i>미연결 현관</li>' : ''}</ul>`;
+    if (!door) return `${head}<div class="f-sb-title"><strong>${w.note ? '현관 위치 추정' : `${connected}/${w.doors.length}곳 연결`}</strong><span>${accessible ? '폭·계단 조건' : '외부 보도까지'}</span></div>${picker}${key}<p class="f-sb-foot">3D의 현관 번호 표식을 누르면 그 현관 경로와 거리를 보여 줍니다.</p>`;
+    // 현관 말풍선: 꼭 필요한 것만 (거리·연결·우회율, 손볼 사유). 지형 추정 단차 설명·우회율 문장·고르기·범례는 빼고 왼쪽 아래 카드에만
+    const dist = accessible ? door.bfDistance : door.distance, ok = dist != null, far = door.prd != null && door.prd > 1.6;
+    const ACT = accessible ? ['door-closed', 'door-steps', 'door-not-bf', 'door-no-path'] : ['door-closed', 'door-no-path'];
+    const reasons = (w.issues || []).filter((i) => i.door === door.id && ACT.includes(i.rule));
+    return `${head}<div class="f-walk-result f-sb-title" aria-live="polite"><span class="nm">${esc(doorName(door))}</span><strong>${w.note ? '위치 추정' : ok ? `외부 보도까지 ${dist}m` : '미연결'}</strong></div>
+      <div class="f-sb-chips">${ok ? '<span class="good">연결</span>' : '<span class="bad">미연결</span>'}${!accessible && door.prd != null ? `<span class="${far ? 'bad' : ''}" title="공동현관 → 보행 출입구 실제 거리 ÷ 직선 거리 (1.6 넘으면 우회적, 권장 1.2~1.5)">우회율 <b>${door.prd}배</b></span>` : ''}${accessible && door.distance != null && door.bfDistance != null && door.bfDistance > door.distance ? `<span>일반 경로보다 +${Math.round((door.bfDistance - door.distance) * 10) / 10}m</span>` : ''}</div>
+      ${reasons.length ? `<ul class="f-walk-issues">${reasons.map((i) => `<li>${esc(i.msg)}</li>`).join('')}</ul>` : ''}${lean ? '' : picker + key}`;
   }
   function placeBubble(el, at) {   // 누른 자리 위(자리가 모자라면 아래)에 꼬리를 달고, 캔버스 밖으로 나가지 않게
     const wrap = el.parentElement, W = wrap.clientWidth, H = wrap.clientHeight;
@@ -478,8 +499,12 @@
       text = w.note ? (w.doors?.length ? '회색 표식은 추정 현관입니다. ' : '') + w.note :
         `${w.example ? '가상 보도·출입구 · ' : ''}${reached}/${w.doors.length}곳 연결 · 번호 표식을 누르면 현관별 경로를 강조합니다.`;
       if (!w.note && mode === 'accessible' && !w.hasTerrain) text += ' · 지형 미입력, 평지 가정';
-      walkDetail.innerHTML = review.walkOverlay(w, mode === 'accessible', walkTarget);
+      walkDetail.innerHTML = walkBubble(w, mode === 'accessible', walkTarget, !!(walkAt && walkTarget != null));
       walkDetail.hidden = !walkDetail.innerHTML;
+      // 3D에서 현관 표식을 누르면 그 자리 말풍선, 아니면(전체 보기·목록에서 고름) 캔버스 왼쪽 아래 카드
+      const docked = !(walkAt && walkTarget != null);
+      walkDetail.classList.toggle('dock', docked);
+      if (!walkDetail.hidden) { if (docked) { walkDetail.style.left = ''; walkDetail.style.top = ''; walkDetail.classList.remove('below'); } else placeBubble(walkDetail, walkAt); }
     } else {
       const p = data.solar?.periods[mode];
       text = !p ? data.solarError :
@@ -817,7 +842,7 @@
   function onPick({ id, pt, receiver }) {
     if (receiver && !S.tool && !S.moving) {
       if (receiver.door != null) {
-        walkTarget = walkTarget === receiver.door ? null : receiver.door;
+        walkTarget = walkTarget === receiver.door ? null : receiver.door; walkAt = walkTarget == null ? null : (lastTap || null);
         renderOverlay(); return;
       }
       solarSelection=S.sel; solarTarget=receiver.target; solarFloor=receiver.floor || 1; solarAt = lastTap || { x: 120, y: 120 };
@@ -1031,7 +1056,8 @@
     if (d.act === 'print') { window.print(); return; }
     if (d.act === 'parcels') { S.parcelsOn = S.parcelsOn === false; if (viewer) viewer.setParcels(S.parcelsOn); renderSide(); save(); return; }   // 지적선 켜기·끄기 (앵커 parcels)
     if (d.act === 'solar-close') { closeBubble(); return; }
-    if (d.act === 'present') { S.present = !S.present; if (viewer) viewer.setPresent(S.present); renderViews(); save(); return; }
+    if (d.act === 'walk-close') { walkAt = null; walkTarget = null; renderOverlay(); return; }
+    if (d.act === 'present') { S.present = !S.present; if (viewer) viewer.setPresent(S.present); renderViews(); renderStatus(); save(); return; }
     if (d.analysis !== undefined) { const M = ANALYSIS_MENUS.find((q) => q.key === d.menu); if (d.analysis === '' && M && !M.items.some(([k]) => k === analysisMode())) { renderViews(); return; } setAnalysis(d.analysis); return; }   // '끄기'는 그 메뉴가 켜져 있을 때만
     if (d.view) { if (!viewer) return; d.view === 'floor' ? viewer.setView('floor', floorOf()) : viewer.setView(d.view); setTimeout(renderViews, 0); return; }
     if (d.tab) { S.tab = d.tab; renderSide(); save(); return; }
@@ -1082,9 +1108,9 @@
   });
   document.addEventListener('change', (e) => {
     const t = e.target;
-    if (t.id === 'analysis-mode') { solarAt = null; syncReview(); renderOverlay(); renderViews(); return; }
+    if (t.id === 'analysis-mode') { solarAt = null; walkAt = null; syncReview(); renderOverlay(); renderViews(); return; }
     if (t.id === 'walk-entrance') {
-      walkTarget = t.value === '' ? null : +t.value;
+      walkTarget = t.value === '' ? null : +t.value; walkAt = null;
       renderOverlay().then(() => document.getElementById(t.id)?.focus()); return;
     }
     if (t.id === 'solar-target' || t.id === 'solar-floor') {
