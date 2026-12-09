@@ -34,6 +34,14 @@ export const PLAN = {
   cpa: { v: [0.5, 1.0], label: '수관투영면적 비율 (식재지 대비)', basis: '오충현 외 2012', ok: false },
 };
 
+// 계획 방향 (주민 비교용 대안). 법령 제약·골격은 같고 프로그램 구성만 다름
+//   play: 놀이터 개수, playBig: 먼저 시도할 큰 놀이마당 크기, canopy: 보호자 쉼터 수, gardens: 휴게정원·텃밭 순서, grp: 군식 격자 간격(칸, 작을수록 나무 무리가 촘촘)
+export const FOCUS = {
+  balance: { label: '균형안', note: '놀이·휴게·텃밭을 고르게', play: 2, playBig: [], canopy: 1, gardens: ['rest', 'kitchen'], grp: 16 },
+  play: { label: '놀이 중심안', note: '놀이터 3곳, 놀이터마다 보호자 쉼터', play: 3, playBig: [], canopy: 2, gardens: ['kitchen'], grp: 16 },
+  green: { label: '녹지·휴게 중심안', note: '휴게정원 2곳, 나무 무리를 더 촘촘히', play: 2, playBig: [], canopy: 1, gardens: ['rest', 'rest', 'kitchen'], grp: 12 },
+};
+
 // 수종 (도면 표기 이름은 static/models/trees/species.json의 이름과 맞춤). [이름, 규격, 수관 반지름, 수고, 상록, 대형목]
 const SP = {
   zelkova: ['느티나무', 'H4.5xR20', 2.5, 4.5, false], hack: ['팽나무', 'H7.0xR35', 3.5, 7, false, true], cherry: ['왕벚나무', 'H4.0xB12', 2.2, 4, false],
@@ -74,6 +82,8 @@ export function generate(model, opts = {}) {
   if (!dongs0.length) return null;
   const households = opts.households || Math.round(dongs0.reduce((s, a) => s + (a.floors || 15) * Math.max(2, Math.round(polyArea(a.pts) / 130)), 0));
   const seed = opts.name || 'plan';
+  // 계획 방향 (주민 비교용 대안): 같은 법령 제약 안에서 프로그램 구성만 바꿈. 기본 balance는 예전 결과와 같음
+  const FOC = FOCUS[opts.focus] || FOCUS.balance;
 
   // ---- 작업 좌표: 동의 긴 변에 맞춘 축 (동이 비스듬한 대지도 같은 규칙으로). toL: 도면 → 작업, toW: 작업 → 도면
   let th = opts.theta;
@@ -317,15 +327,16 @@ export function generate(model, opts = {}) {
       say('프로그램', `주민공동시설 건물 ${Math.round(ar)}㎡ (${fl}층: 경로당·어린이집·작은도서관·다함께돌봄센터)을 ${oldSites.length ? '옛 관리동 자리' : plaza ? '광장 옆' : '단지 가운데'}에. 총량 ${Math.round(need)}㎡ 가운데 실내분`, PLAN.community.basis); refresh(); } }
   const comm = yards.find((y) => y.kind === 'community') || null;
   // 어린이놀이터 2곳: 현관을 두 무리로 나눠 무리마다 가까운 곳. 도로·주차장 3m, 발코니 10m, 동에서 25m 안 (저층 창에서 보임)
-  { const Pl = PLAN.play.v, total = Pl.base + Pl.per * households, n = Pl.n;
+  { const Pl = PLAN.play.v, total = Pl.base + Pl.per * households, n = FOC.play;
     // 무리: 가장 먼 두 현관에서 시작해 가까운 쪽으로 (3회 반복)
     let cen = (() => { let bp = null; for (const a of doors) for (const b of doors) { const d = Math.hypot(a.x - b.x, a.y - b.y); if (!bp || d > bp.d) bp = { d, a, b }; } return [[bp.a.x, bp.a.y], [bp.b.x, bp.b.y]]; })();
+    while (cen.length < n) { const far = doors.reduce((a, d) => { const m = Math.min(...cen.map((c) => Math.hypot(d.x - c[0], d.y - c[1]))); return !a || m > a.m ? { m, d } : a; }, null); cen.push([far.d.x, far.d.y]); }   // 놀이터가 셋 이상이면 무리도 그만큼 (남은 현관 가운데 가장 먼 곳에서 시작)
     let grp = [];
-    for (let it = 0; it < 4; it++) { grp = [[], []]; for (const d of doors) grp[Math.hypot(d.x - cen[0][0], d.y - cen[0][1]) <= Math.hypot(d.x - cen[1][0], d.y - cen[1][1]) ? 0 : 1].push(d); cen = grp.map((g, k) => (g.length ? [g.reduce((s, d) => s + d.x, 0) / g.length, g.reduce((s, d) => s + d.y, 0) / g.length] : cen[k])); }
+    for (let it = 0; it < 4; it++) { grp = cen.map(() => []); for (const d of doors) { let bi = 0; for (let q = 1; q < cen.length; q++) if (Math.hypot(d.x - cen[q][0], d.y - cen[q][1]) < Math.hypot(d.x - cen[bi][0], d.y - cen[bi][1])) bi = q; grp[bi].push(d); } cen = grp.map((g, k) => (g.length ? [g.reduce((s, d) => s + d.x, 0) / g.length, g.reduce((s, d) => s + d.y, 0) / g.length] : cen[k])); }
     const placed = [];
     for (let k = 0; k < n; k++) {
-      const g = grp[k % 2].length ? grp[k % 2] : doors; let got = null;
-      for (const [w, d] of [[20, 14], [14, 20], [18, 12], [12, 18], [14, 10], [10, 14]]) {
+      const g = grp[k % grp.length].length ? grp[k % grp.length] : doors; let got = null;
+      for (const [w, d] of [...FOC.playBig, [20, 14], [14, 20], [18, 12], [12, 18], [14, 10], [10, 14]]) {
         const b = place(w, d, (c, q) => c === G.FREE && dDong[q] >= M2C(Pl.balcony) && dCar[q] >= M2C(Pl.road) && dLane[q] >= M2C(2.5) && dOut[q] >= M2C(Pl.road),
           (r, x, y) => (dDong[cj(y) * nx + ci(x)] <= M2C(Pl.watch + 6) && placed.every((p) => Math.hypot(p[0] - x, p[1] - y) > 50) ? -meanDoor(x, y, g) - (deck[cj(y) * nx + ci(x)] ? 0 : 2) : -Infinity));
         if (b) { got = b; break; }
@@ -356,12 +367,15 @@ export function generate(model, opts = {}) {
       if (cGarden[2] - cGarden[0] < 4 || cGarden[3] - cGarden[1] < 4) cGarden = null;
       say('프로그램', `커뮤니티센터 앞 정원 건너편에 주민 카페 티하우스 2층 ${T.w * T.d * 2}㎡ (건축물, 아치 정면이 정원 쪽)`, '실무 관행: 커뮤니티 정원 · 서울 주거만족도 휴게 .278'); refresh(); } }
   // 보호자 쉼터 마당: 곡선 캐노피 티하우스(HD-FAC-006, 14×5m). 놀이마당 옆에서 아이를 지켜보며 쉬는 자리
-  { const plays = yards.filter((y) => y.kind === 'play'); let got = null;
-    if (plays.length) for (const [w, d] of [[17, 8], [8, 17], [16, 7], [7, 16]]) { const b = place(w, d, (c, q) => c === G.FREE && dDong[q] >= M2C(8) && dOut[q] >= M2C(4), (r) => -Math.min(...plays.map((p) => gapTo(r, p.r)))); if (b && Math.min(...plays.map((p) => gapTo(b.r, p.r))) <= 25) { got = b; break; } }
-    if (got) { pave(got.r, G.YARD, LAY.yard, 'canopy', (c) => c === G.FREE); yards.push({ kind: 'canopy', r: got.r, label: '보호자쉼터' }); refresh(); say('프로그램', '놀이마당 옆 25m 안에 보호자 쉼터(곡선 캐노피)', '실무 관행: 놀이터 보호자 시선 확보 · CPTED 자연감시'); } }
+  //   놀이 중심안은 놀이마당마다 하나씩 (가까운 놀이마당부터)
+  for (let k = 0; k < FOC.canopy; k++) { const plays = yards.filter((y) => y.kind === 'play' && !y.watched); let got = null, by = null;
+    if (plays.length) for (const [w, d] of [[17, 8], [8, 17], [16, 7], [7, 16]]) { const b = place(w, d, (c, q) => c === G.FREE && dDong[q] >= M2C(8) && dOut[q] >= M2C(4), (r) => -Math.min(...plays.map((p) => gapTo(r, p.r)))); if (b && Math.min(...plays.map((p) => gapTo(b.r, p.r))) <= 25) { got = b; by = plays.reduce((a, p) => (gapTo(b.r, p.r) < gapTo(b.r, a.r) ? p : a)); break; } }
+    if (!got) break;
+    by.watched = true; pave(got.r, G.YARD, LAY.yard, 'canopy', (c) => c === G.FREE); yards.push({ kind: 'canopy', r: got.r, label: '보호자쉼터' }); refresh(); say('프로그램', '놀이마당 옆 25m 안에 보호자 쉼터(곡선 캐노피)', '실무 관행: 놀이터 보호자 시선 확보 · CPTED 자연감시'); }
   // 휴게정원·텃밭: 이미 놓은 마당들과 멀리 떨어진 빈 띠에 (프로그램이 한 띠에 몰리지 않게). 발코니에서 8m 넘게
   { const cen = (r) => [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2], spread = (x, y) => Math.min(40, ...yards.map((q) => { const c = cen(q.r); return Math.hypot(c[0] - x, c[1] - y); }));
-    for (const [kind, label, sizes, basis] of [['rest', '휴게정원', [[16, 10], [10, 16], [12, 8], [8, 12]], '서울 주거만족도 경로계수: 녹지 .358 · 휴게 .278'], ['kitchen', '텃밭', [[14, 8], [8, 14], [10, 6]], '서울특별시 건축 조례 (공동 텃밭 면적의 1/2을 조경시설 면적에 산입)']]) {
+    const GARDEN = { rest: ['rest', '휴게정원', [[16, 10], [10, 16], [12, 8], [8, 12]], '서울 주거만족도 경로계수: 녹지 .358 · 휴게 .278'], kitchen: ['kitchen', '텃밭', [[14, 8], [8, 14], [10, 6]], '서울특별시 건축 조례 (공동 텃밭 면적의 1/2을 조경시설 면적에 산입)'] };
+    for (const [kind, label, sizes, basis] of FOC.gardens.map((k) => GARDEN[k])) {
       let got = null;
       for (const [w, d] of sizes) { const b = place(w, d, (c, q) => c === G.FREE && dDong[q] >= M2C(8) && dOut[q] >= M2C(6), (r, x, y) => spread(x, y) - 0.25 * meanDoor(x, y)); if (b) { got = b; break; } }
       if (got) { pave(got.r, G.YARD, LAY.yard, kind, (c) => c === G.FREE); yards.push({ kind, r: got.r, label }); say('프로그램', `${label}을 다른 마당과 떨어진 띠에 (프로그램을 한곳에 몰지 않음)`, basis); refresh(); } } }
@@ -508,7 +522,7 @@ export function generate(model, opts = {}) {
   const GROUP = [['cherry', 'cherry', 'cherry', 'maple', 'maple'], ['dogwood', 'dogwood', 'dogwood', 'cornel', 'cornel'], ['pine', 'pine', 'pine'], ['acer', 'acer', 'acer', 'katsura', 'katsura'], ['fringe', 'fringe', 'fringe', 'yew', 'yew'], ['pine', 'pine', 'pine', 'yew', 'yew', 'maple', 'maple']];
   const inGarden = (c) => { if (!cGarden) return false; const x = cx(c % nx), y = cy((c / nx) | 0); return x > cGarden[0] && x < cGarden[2] && y > cGarden[1] && y < cGarden[3]; };
   const LAWN = M2C(7), isLawn = (c) => cls[c] === G.FREE && (dPave[c] > LAWN && dOut[c] > M2C(8) || inGarden(c));
-  for (let j = 8; j < ny; j += 16) for (let i = 8; i < nx; i += 16) { const key = `${seed}:grp:${i}:${j}`, x = cx(i) + (hash(key, 'x') - 0.5) * 6, y = cy(j) + (hash(key, 'y') - 0.5) * 6, c = treeCell(x, y);
+  for (let j = 8; j < ny; j += FOC.grp) for (let i = 8; i < nx; i += FOC.grp) { const key = `${seed}:grp:${i}:${j}`, x = cx(i) + (hash(key, 'x') - 0.5) * 6, y = cy(j) + (hash(key, 'y') - 0.5) * 6, c = treeCell(x, y);
     if (c < 0 || c >= N || cls[c] !== G.FREE || dPave[c] < M2C(2) || isLawn(c) || hash(key, 'p') < 0.12) continue;
     const g = GROUP[Math.floor(hash(key, 'g') * GROUP.length)], a0 = hash(key, 'a') * Math.PI * 2;
     g.forEach((sp, k) => { const a = a0 + k * 2.4, rr = k === 0 ? 0 : 1.6 + SP[sp][2] * (0.9 + 0.5 * hash(key + k, 'r')), tx = x + Math.cos(a) * rr, ty = y + Math.sin(a) * rr, tc = treeCell(tx, ty); if (tc >= 0 && tc < N && !isLawn(tc)) addTree(sp, tx, ty, 'group'); }); }

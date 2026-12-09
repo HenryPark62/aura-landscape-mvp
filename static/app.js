@@ -10,6 +10,11 @@
     });
     return;
   }
+  // 계획안 비교: 같은 단지에서 계획 생성기가 만든 안 3개 (resident-plans.js)
+  if (new URLSearchParams(location.search).get('view') === 'plans' || location.hash === '#plans') {
+    import('./resident-plans.js').then(({ open }) => open()).catch(() => { $app.textContent = '계획안 비교 화면을 열지 못했습니다.'; });
+    return;
+  }
   const KEY = 'aura-mvp-v1';
   // 의사결정 참여: 입주자대표회의·관리주체 / 핵심 사용자: 조경 설계·시공 담당
   const ROLES = { resident: '입주자대표·관리주체', pro: '조경 설계·시공 담당' };
@@ -461,6 +466,10 @@
     <section class="card build-entry">
       <div><h2>직접 배치해 보기</h2><p class="small muted">3D 부지에 쉼터와 식재 구역을 놓으면 수치가 바로 바뀜. 정한 배치는 C안으로 비교에 추가</p></div>
       <button class="btn" data-action="build-open">${icon.cube}직접 배치</button>
+    </section>
+    <section class="card pp-link">
+      <div><h2>단지 전체 계획안 비교</h2><p class="small muted">이 공터 비교는 단지의 한 곳만 다룸. 단지 전체를 신축 기준으로 다시 짠 안 3개(균형·놀이 중심·녹지·휴게 중심)를 나란히 비교</p></div>
+      <a class="btn" href="resident.html?view=plans">계획안 비교 →</a>
     </section>
     ${R.plans.length > 1 ? renderVotes(R) : ''}
     <details class="more">
