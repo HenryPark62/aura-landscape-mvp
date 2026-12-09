@@ -41,7 +41,7 @@ def test_terrain():
     out = subprocess.run([NODE, str(ROOT / "tests" / "terrain_check.mjs")], capture_output=True, text=True,
                          encoding="utf-8", timeout=120, stdin=subprocess.DEVNULL)
     assert out.returncode == 0, out.stderr[-3000:]
-    assert "terrain ok 11" in out.stdout
+    assert "terrain ok 12" in out.stdout
 
 
 @pytest.mark.skipif(NODE is None, reason="node 없음")
