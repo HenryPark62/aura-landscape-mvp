@@ -11,8 +11,8 @@ NODE = shutil.which("node")
 
 @pytest.mark.skipif(NODE is None, reason="node 없음")
 def test_plan():
-    """동 배치 유지, 법령 판정·충돌 없음, 보행(무장애·우회율), 지하주차장 전제, 소방차 진입로, 광장·놀이터·운동시설, 식재 수량, 결정론."""
+    """동 배치 유지, 법령 판정·충돌 없음, 보행(무장애·우회율), 지하주차장 전제, 소방차 진입로, 광장·놀이터·운동시설, 식재 수량, 결정론, 계획 방향(놀이·녹지) 대안."""
     out = subprocess.run([NODE, str(ROOT / "tests" / "plan_check.mjs")], capture_output=True, text=True,
                          encoding="utf-8", timeout=180, stdin=subprocess.DEVNULL)
     assert out.returncode == 0, out.stderr[-3000:]
-    assert "plan ok 11" in out.stdout
+    assert "plan ok 12" in out.stdout

@@ -122,4 +122,21 @@ t('다른 대지: 비스듬한(20°) 한 동짜리 대지도 계획이 나오고
   assert.equal(Plan.generate({ ...one, areas: [one.areas[0]] }, { Zones: Z }), null);
 });
 
+t('계획 방향(주민 비교 대안): 놀이 중심안은 놀이터 3곳·쉼터 2곳·현관에서 더 가깝게, 녹지·휴게 중심안은 휴게정원 2곳·교목 더 많이, 모두 법령 미달·충돌 없음', () => {
+  const cen = (y) => [(y.r[0] + y.r[2]) / 2, (y.r[1] + y.r[3]) / 2], doorsW = g.plan.doors;
+  const toPlay = (q) => { const ps = q.plan.yards.filter((y) => y.kind === 'play').map((y) => { const xs = y.pts.map((p) => p[0]), ys = y.pts.map((p) => p[1]); return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]; });
+    return doorsW.reduce((s, d) => s + Math.min(...ps.map((c) => Math.hypot(c[0] - d[0], c[1] - d[1]))), 0) / doorsW.length; };
+  const kinds = (q, k) => q.plan.yards.filter((y) => y.kind === k).length;
+  const out = {};
+  for (const focus of ['play', 'green']) {
+    const q = Plan.generate(before, { Zones: Z, entrances: ents, households: 504, name: 'plan', focus }), mq = C.applyChanges(q.model, []);
+    assert.deepEqual(L.evaluate(mq, { households: 504 }).items.filter((i) => i.ok === false).map((i) => i.id), [], focus);
+    assert.deepEqual(C.conflicts(mq).map((c) => c.kind), [], focus);
+    out[focus] = q;
+  }
+  assert.equal(kinds(out.play, 'play'), 3); assert.equal(kinds(out.play, 'canopy'), 2);
+  assert.ok(toPlay(out.play) < toPlay(g), `놀이 중심안 ${toPlay(out.play)}m, 균형안 ${toPlay(g)}m`);
+  assert.equal(kinds(out.green, 'rest'), 2); assert.ok(out.green.plan.metrics.trees > M.trees + 50, `${out.green.plan.metrics.trees} vs ${M.trees}`);
+  assert.equal(JSON.stringify(Plan.generate(before, { Zones: Z, entrances: ents, households: 504, name: 'plan', focus: 'balance' }).plan.metrics), JSON.stringify(M));   // balance = 기본
+});
 console.log(`plan ok ${n}`);

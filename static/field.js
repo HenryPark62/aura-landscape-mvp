@@ -52,7 +52,7 @@
     else mirror();
   }
   const newProjectId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
-  const residentUrl = () => 'static/resident.html' + (MODEL && S.project ? `?project=${S.project}` : '');
+  const residentUrl = () => (S.planGen ? 'static/resident.html?view=plans' : 'static/resident.html' + (MODEL && S.project ? `?project=${S.project}` : ''));   // 계획 자동 생성 단지는 계획안 비교로
 
   function writeProject(state, drawing) {
     const context = projectContext;
@@ -116,7 +116,7 @@
   function applyPlan() {
     const { P, SL, Z } = PLANLIB, base = C.applyChanges(BASEMODEL, []);
     const { zones } = SL.buildLayout(base, BASEANCH, { kind: 'apt', autoGate: false, fireZones: false });
-    const g = P.generate(base, { Zones: Z, entrances: zones.entrances.filter((e) => e.edge).map((e) => ({ at: e.edge.at, n: e.edge.n })), households: S.site.households, name: 'plan' });
+    const g = P.generate(base, { Zones: Z, entrances: zones.entrances.filter((e) => e.edge).map((e) => ({ at: e.edge.at, n: e.edge.n })), households: S.site.households, name: 'plan', focus: typeof S.planGen === 'string' ? S.planGen : undefined });
     if (!g) return false;
     MODEL = g.model; PLANINFO = g.plan; ANCHORS = { ...(BASEANCH || {}), ...g.plan.anchors }; window.__plan = g.plan;
     return true;
@@ -137,7 +137,7 @@
     ANCHORS = anchors;
     DOCS = r.docs; MODEL = r.model; DOC = DOCS[0].doc;
     FILES = nextFiles;
-    if (fresh) S.planGen = !!plan;
+    if (fresh) S.planGen = plan ? (typeof plan === 'string' ? plan : true) : false;   // 문자열이면 계획 방향 (plan.js FOCUS)
     BASEMODEL = r.model; BASEANCH = anchors; PLANINFO = null;
     if (S.planGen) { if (PLANLIB) applyPlan(); else loadPlanLib().then(() => { if (S.planGen && MODEL === BASEMODEL && applyPlan()) { invalidateViewer(); recompute(); render(); } }); }
     const main = MODEL.docs.slice().sort((a, b) => b.n - a.n)[0];
@@ -501,6 +501,9 @@
     set: { dir: 'set', names: ['BASE', 'L-01 식재계획도', 'L-02 시설물계획도'], label: '예시 단지 조경 도면 묶음', anchors: SAMPLE_WALK },
     'old-before': { dir: 'old/before', names: ['BASE', 'L-01 식재현황도', 'L-02 시설물현황도'], label: '가상 노후 단지 현황 (1990년 준공 가정)', anchors: OLD_WALK_BEFORE, site: { households: 504, carsPer: 1.25, built: 1990 } },
     'old-plan': { dir: 'old/before', names: ['BASE', 'L-01 식재현황도', 'L-02 시설물현황도'], label: '가상 노후 단지 → 리모델링 계획 자동 생성', anchors: OLD_WALK, plan: true, site: { households: 504, carsPer: 1.25, built: 1990, remodeled: true } },
+    // 주민 계획안 비교(static/resident.html#plans)의 3D 버튼이 여는 대안: 같은 현황에서 계획 방향만 다름
+    'old-plan-play': { dir: 'old/before', names: ['BASE', 'L-01 식재현황도', 'L-02 시설물현황도'], label: '가상 노후 단지 → 계획 자동 생성 (놀이 중심안)', anchors: OLD_WALK, plan: 'play', site: { households: 504, carsPer: 1.25, built: 1990, remodeled: true } },
+    'old-plan-green': { dir: 'old/before', names: ['BASE', 'L-01 식재현황도', 'L-02 시설물현황도'], label: '가상 노후 단지 → 계획 자동 생성 (녹지·휴게 중심안)', anchors: OLD_WALK, plan: 'green', site: { households: 504, carsPer: 1.25, built: 1990, remodeled: true } },
     'old-after': { dir: 'old/after', names: ['BASE', 'L-01 식재계획도', 'L-02 시설물계획도'], label: '가상 노후 단지 리모델링 조경 계획', anchors: OLD_WALK, site: { households: 504, carsPer: 1.25, built: 1990, remodeled: true } },
   };
   async function openExample(loadFiles, title, { anchors = null, site = {}, plan = null } = {}) {
