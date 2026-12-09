@@ -410,6 +410,37 @@
   document.addEventListener('pointerdown', (e) => { dragFrom = e.target.closest && e.target.closest('#stage') ? [e.clientX, e.clientY] : null; }, true);
   document.addEventListener('pointermove', (e) => { if (dragFrom && e.buttons && Math.hypot(e.clientX - dragFrom[0], e.clientY - dragFrom[1]) > 8) { dragFrom = null; closeBubble(); } }, true);
   document.addEventListener('wheel', (e) => { if (e.target.closest && e.target.closest('#stage')) closeBubble(); }, { capture: true, passive: true });
+  // 일조 말풍선 내용: 계절 띠 · 대상 이름과 층 · 8방위 장미(꽃잎 길이·색 = 시간) + 방위별 막대 · 외벽·옥상 평균 칩
+  const SUN_SEASON = { spring: ['봄', '3월 21일', '일출~일몰'], summer: ['여름', '6월 21일', '10~16시'], winter: ['겨울', '12월 21일', '9~15시'] };
+  const DIRS = ['북', '북동', '동', '남동', '남', '남서', '서', '북서'];
+  const sunColor = (f) => `rgb(${Math.round(36 + f * 212)},${Math.round(60 + f * 156)},${Math.round(115 - f * 35)})`;   // 지면 일조 지도와 같은 색 (남색 0 → 노랑 최대)
+  const hrs = (v) => (v == null || !Number.isFinite(v) ? '—' : `${v.toFixed(2)}시간`);
+  function sunRose(vals, day) {   // vals[8] (null이면 그 방위 벽 없음), 북이 위
+    const R = 34, c = 40, wedge = (d, f) => { const a0 = (d * 45 - 22.5 - 90) * Math.PI / 180, a1 = (d * 45 + 22.5 - 90) * Math.PI / 180, r = 6 + (R - 6) * f;
+      return `<path d="M${c},${c} L${(c + r * Math.cos(a0)).toFixed(1)},${(c + r * Math.sin(a0)).toFixed(1)} A${r.toFixed(1)},${r.toFixed(1)} 0 0 1 ${(c + r * Math.cos(a1)).toFixed(1)},${(c + r * Math.sin(a1)).toFixed(1)} Z" fill="${sunColor(f)}" stroke="#fff" stroke-width="1"/>`; };
+    return `<svg class="f-rose" viewBox="0 0 80 80" width="80" height="80" aria-hidden="true"><circle cx="${c}" cy="${c}" r="${R}" fill="#f4f1e6"/><circle cx="${c}" cy="${c}" r="${R / 2}" fill="none" stroke="#e2dccb"/>${vals.map((v, d) => (v == null ? '' : wedge(d, day ? Math.min(1, v / day) : 0))).join('')}<text x="${c}" y="9" text-anchor="middle">N</text></svg>`;
+  }
+  function sunBubble(sol, season, target, floor) {
+    const r = sol.receivers, nb = r.buildings.length; if (!nb && !r.tops.length) return '';
+    const day = sol.periods[season].daylight, [sn, date, span] = SUN_SEASON[season];
+    const opts = (items, off) => items.map((o, i) => `<option value="${i + off}"${i + off === target ? ' selected' : ''}>${esc(o.name || [o.id, o.label].filter(Boolean).join(' ') || '상단 표본 ' + (i + 1))}</option>`).join('');
+    const head = `<div class="f-sb-head"><span>☀️ <b>${sn}</b> · ${date} · ${span}</span><button class="f-bubble-x" data-act="solar-close" aria-label="닫기">×</button></div>`;
+    const pick = `<label>대상 <select id="solar-target"><optgroup label="건물">${opts(r.buildings, 0)}</optgroup><optgroup label="수목·시설 상단">${opts(r.tops, nb)}</optgroup></select></label>`;
+    const bar = (label, v) => `<div class="f-sb-bar"><span>${label}</span><i><em style="width:${day ? Math.round(Math.min(1, (v || 0) / day) * 100) : 0}%;background:${sunColor(day ? Math.min(1, (v || 0) / day) : 0)}"></em></i><b>${hrs(v)}</b></div>`;
+    const b = r.buildings[target];
+    if (!b) {
+      const o = r.tops[target - nb]; if (!o) return head;
+      const v = r.periods[season][o.probe];
+      return `${head}<div class="f-sb-title"><strong>${esc(o.label || o.id || '수목·시설')} 상단</strong><span>높이 ${o.h.toFixed(1)}m</span></div><div class="f-sb-ctl">${pick}</div>${bar('상단', v)}<p class="f-sb-foot">하루 일조 가능 ${day}시간 기준</p>`;
+    }
+    const sum = b.summary[season], level = Math.min(b.floors, Math.max(1, floor)), vals = sum.floors[level - 1];
+    const name = /^\d+$/.test(String(b.name)) ? `${b.name}동` : b.name;   // 도면 동 이름이 숫자뿐이면 '동'을 붙임
+    const rows = vals.map((v, d) => (v == null ? '' : bar(`${DIRS[d]}향`, v))).join('');
+    return `${head}<div class="f-sb-title"><strong>${esc(name)} ${level}층</strong><span>${b.assumed ? '층수 추정 · ' : ''}${b.floors}층 건물</span></div>
+      <div class="f-sb-ctl">${pick}<label>층 <select id="solar-floor">${sum.floors.map((_, i) => `<option value="${i + 1}"${level === i + 1 ? ' selected' : ''}>${i + 1}층</option>`).join('')}</select></label></div>
+      <div class="f-sb-body">${sunRose(vals, day)}<div class="f-sb-bars">${rows}</div></div>
+      <div class="f-sb-chips"><span>외벽 전체 평균 <b>${hrs(sum.mean)}</b></span><span>옥상 평균 <b>${hrs(sum.roof)}</b></span><span class="muted">하루 일조 가능 ${day}시간</span></div>`;
+  }
   function placeBubble(el, at) {   // 누른 자리 위(자리가 모자라면 아래)에 꼬리를 달고, 캔버스 밖으로 나가지 않게
     const wrap = el.parentElement, W = wrap.clientWidth, H = wrap.clientHeight;
     el.style.left = '0px'; el.style.top = '0px'; el.classList.remove('below');
@@ -462,9 +493,9 @@
           if (i>=0) { solarTarget=r.buildings.length+i; solarAt = lastTap || solarAt; }   // 나무·시설을 고르면 그 상단 일조를 말풍선으로
         }
         solarTarget=Math.min(solarTarget,Math.max(0,r.buildings.length+r.tops.length-1));
-        const html = review.receiverHtml(data.solar,mode,solarTarget,solarFloor), note = (/<small>([\s\S]*?)<\/small>/.exec(html) || [])[1] || '';
-        detail.innerHTML = `<button class="f-bubble-x" data-act="solar-close" aria-label="닫기">×</button>${html.replace(/<small>[\s\S]*?<\/small>/, '')}`;
-        detail.title = note.replace(/<[^>]+>/g, '');   // 계산 방법 설명은 말풍선 대신 마우스를 올렸을 때
+        const html = sunBubble(data.solar, mode, solarTarget, solarFloor);
+        detail.innerHTML = html;
+        detail.title = '외벽 각 층 중간 높이에서 약 6m 이하 간격으로 햇빛을 계산하고, 같은 방위 표본은 벽 길이로 가중합니다. 창 위치와 실내 채광은 별도입니다.';   // 계산 방법은 마우스를 올렸을 때
         if (pickedData === data && pickedSurface?.target === solarTarget && (pickedSurface.probe != null || pickedSurface.roof)) {
           const value = pickedSurface.roof ? r.buildings[solarTarget].summary[mode].roof : r.periods[mode][pickedSurface.probe];
           if (Number.isFinite(value)) text += ` · 선택한 ${pickedSurface.roof?'옥상':'외벽 구간'} ${value.toFixed(2)}시간`;
