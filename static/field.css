@@ -67,6 +67,14 @@ body.field main{max-width:1400px}
 .f-walk-result strong{color:#10463e}
 .f-walk-issues{font-size:13px;color:#852f20}
 .f-solar-detail{margin:8px 10px;padding:8px 0;border-top:1px solid var(--hair);font-size:14px}
+/* 일조 말풍선: 3D에서 누른 자리 위 (캔버스 안). --tail: 꼬리 가로 위치 */
+.f-bubble{position:absolute;z-index:4;margin:0;max-width:min(340px,80%);padding:10px 30px 10px 12px;background:#fff;border:1px solid var(--hair-strong);border-top:1px solid var(--hair-strong);border-radius:10px;box-shadow:0 6px 18px rgba(0,0,0,.18);font-size:13px}
+.f-bubble::after{content:'';position:absolute;left:calc(var(--tail, 50%) - 8px);bottom:-8px;width:14px;height:14px;background:#fff;border-right:1px solid var(--hair-strong);border-bottom:1px solid var(--hair-strong);transform:rotate(45deg)}
+.f-bubble.below::after{bottom:auto;top:-8px;border:0;border-left:1px solid var(--hair-strong);border-top:1px solid var(--hair-strong)}
+.f-bubble.f-solar-detail label{display:inline-flex;align-items:center;gap:4px;margin:2px 6px 2px 0;white-space:nowrap}
+.f-bubble.f-solar-detail select{max-width:170px;min-height:28px}
+.f-bubble.f-solar-detail p{margin:4px 0}
+.f-bubble-x{position:absolute;top:4px;right:6px;border:0;background:none;font-size:18px;line-height:1;color:var(--muted);cursor:pointer}
 .f-solar-detail select{font:inherit;max-width:52vw;min-height:32px}
 .f-solar-detail p{margin:5px 0}
 .f-stage .f-views{bottom:auto;top:10px}

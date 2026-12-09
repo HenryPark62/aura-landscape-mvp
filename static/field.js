@@ -344,10 +344,10 @@
             <option value="">기본 3D</option>
             <optgroup label="환산 일조시간"><option value="spring">봄 일조 · 3월 21일</option><option value="summer">여름 일조 · 6월 21일</option><option value="winter">겨울 일조 · 12월 21일</option></optgroup>
             <optgroup label="현관 → 외부 보도"><option value="walk">보행 동선</option><option value="accessible">무장애 동선</option></optgroup>
-          </select></label></div>
+          </select></label>
+          <div id="solar-detail" class="f-solar-detail f-bubble" role="dialog" aria-label="일조 결과" hidden></div></div>
           <p id="analysis-legend" class="small" role="status" hidden></p>
           <div id="walk-detail" class="f-walk-detail" hidden></div>
-          <div id="solar-detail" class="f-solar-detail" hidden></div>
           <p class="f-hint" id="hint"></p>
         </section>
         <aside class="f-side" id="side"></aside>
@@ -402,6 +402,23 @@
   }
   let overlayRequest = 0, viewerFailed = false;
   let walkTarget = null, walkBase;
+  // 일조 말풍선: 3D를 누른 화면 자리(캔버스 기준). 화면을 끌거나 확대하면 닫음
+  let solarAt = null, lastTap = null;
+  document.addEventListener('pointerup', (e) => { const w = e.target.closest && e.target.closest('#stage'); if (w) { const r = w.getBoundingClientRect(); lastTap = { x: e.clientX - r.left, y: e.clientY - r.top }; } }, true);
+  const closeBubble = () => { if (!solarAt) return; solarAt = null; const d = document.getElementById('solar-detail'); if (d) d.hidden = true; };
+  let dragFrom = null;
+  document.addEventListener('pointerdown', (e) => { dragFrom = e.target.closest && e.target.closest('#stage') ? [e.clientX, e.clientY] : null; }, true);
+  document.addEventListener('pointermove', (e) => { if (dragFrom && e.buttons && Math.hypot(e.clientX - dragFrom[0], e.clientY - dragFrom[1]) > 8) { dragFrom = null; closeBubble(); } }, true);
+  document.addEventListener('wheel', (e) => { if (e.target.closest && e.target.closest('#stage')) closeBubble(); }, { capture: true, passive: true });
+  function placeBubble(el, at) {   // 누른 자리 위(자리가 모자라면 아래)에 꼬리를 달고, 캔버스 밖으로 나가지 않게
+    const wrap = el.parentElement, W = wrap.clientWidth, H = wrap.clientHeight;
+    el.style.left = '0px'; el.style.top = '0px'; el.classList.remove('below');
+    const bw = el.offsetWidth, bh = el.offsetHeight, gap = 14;
+    const below = at.y - bh - gap < 8;
+    const x = Math.max(8, Math.min(W - bw - 8, at.x - bw / 2)), y = below ? Math.min(H - bh - 8, at.y + gap) : at.y - bh - gap;
+    el.style.left = `${x}px`; el.style.top = `${y}px`; el.classList.toggle('below', below);
+    el.style.setProperty('--tail', `${Math.max(14, Math.min(bw - 14, at.x - x))}px`);
+  }
   let solarTarget = 0, solarFloor = 1, solarSelection, solarBase, pickedSurface, pickedData;
   async function renderOverlay() {
     const control = document.getElementById('analysis-mode'), legend = document.getElementById('analysis-legend');
@@ -442,15 +459,18 @@
         if (solarSelection !== S.sel) {
           solarSelection = S.sel;
           const i = S.sel ? r.tops.findIndex(o=>o.id===S.sel) : -1;
-          if (i>=0) solarTarget=r.buildings.length+i;
+          if (i>=0) { solarTarget=r.buildings.length+i; solarAt = lastTap || solarAt; }   // 나무·시설을 고르면 그 상단 일조를 말풍선으로
         }
         solarTarget=Math.min(solarTarget,Math.max(0,r.buildings.length+r.tops.length-1));
-        detail.innerHTML = review.receiverHtml(data.solar,mode,solarTarget,solarFloor);
+        const html = review.receiverHtml(data.solar,mode,solarTarget,solarFloor), note = (/<small>([\s\S]*?)<\/small>/.exec(html) || [])[1] || '';
+        detail.innerHTML = `<button class="f-bubble-x" data-act="solar-close" aria-label="닫기">×</button>${html.replace(/<small>[\s\S]*?<\/small>/, '')}`;
+        detail.title = note.replace(/<[^>]+>/g, '');   // 계산 방법 설명은 말풍선 대신 마우스를 올렸을 때
         if (pickedData === data && pickedSurface?.target === solarTarget && (pickedSurface.probe != null || pickedSurface.roof)) {
           const value = pickedSurface.roof ? r.buildings[solarTarget].summary[mode].roof : r.periods[mode][pickedSurface.probe];
           if (Number.isFinite(value)) text += ` · 선택한 ${pickedSurface.roof?'옥상':'외벽 구간'} ${value.toFixed(2)}시간`;
         }
-        detail.hidden = !detail.innerHTML;
+        detail.hidden = !html || !solarAt;   // 3D에서 외벽·상단 표식을 눌렀을 때만 그 자리에 말풍선
+        if (!detail.hidden) placeBubble(detail, solarAt);
       }
     }
     legend.textContent = viewerFailed ? '3D 표시를 열 수 없습니다. 검토 탭에서 분석을 확인하세요. ' + text : text;
@@ -769,7 +789,7 @@
         walkTarget = walkTarget === receiver.door ? null : receiver.door;
         renderOverlay(); return;
       }
-      solarSelection=S.sel; solarTarget=receiver.target; solarFloor=receiver.floor || 1;
+      solarSelection=S.sel; solarTarget=receiver.target; solarFloor=receiver.floor || 1; solarAt = lastTap || { x: 120, y: 120 };
       pickedSurface=receiver; pickedData=window.AuraSiteReview.result;
       renderOverlay(); return;
     }
@@ -979,6 +999,7 @@
     if (d.act === 'reopen') { MODEL = null; DOC = null; DOCS = []; FILES = []; S.text = null; S.files = null; S.name = null; S.changes = []; S.sel = null; msg = null; IDB.put('files', []).catch(() => {}); render(); return; }
     if (d.act === 'print') { window.print(); return; }
     if (d.act === 'parcels') { S.parcelsOn = S.parcelsOn === false; if (viewer) viewer.setParcels(S.parcelsOn); renderSide(); save(); return; }   // 지적선 켜기·끄기 (앵커 parcels)
+    if (d.act === 'solar-close') { closeBubble(); return; }
     if (d.act === 'present') { S.present = !S.present; if (viewer) viewer.setPresent(S.present); renderViews(); save(); return; }
     if (d.analysis !== undefined) { const M = ANALYSIS_MENUS.find((q) => q.key === d.menu); if (d.analysis === '' && M && !M.items.some(([k]) => k === analysisMode())) { renderViews(); return; } setAnalysis(d.analysis); return; }   // '끄기'는 그 메뉴가 켜져 있을 때만
     if (d.view) { if (!viewer) return; d.view === 'floor' ? viewer.setView('floor', floorOf()) : viewer.setView(d.view); setTimeout(renderViews, 0); return; }
@@ -1030,7 +1051,7 @@
   });
   document.addEventListener('change', (e) => {
     const t = e.target;
-    if (t.id === 'analysis-mode') { syncReview(); renderOverlay(); renderViews(); return; }
+    if (t.id === 'analysis-mode') { solarAt = null; syncReview(); renderOverlay(); renderViews(); return; }
     if (t.id === 'walk-entrance') {
       walkTarget = t.value === '' ? null : +t.value;
       renderOverlay().then(() => document.getElementById(t.id)?.focus()); return;
