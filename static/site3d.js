@@ -1825,6 +1825,8 @@ export function mount(el, opts0) {
   // 녹화·캡처용: 캔버스 비율 위치(fx, fy) → 그 아래 땅의 도면 좌표, 도면 좌표(높이 h m) → 캔버스 비율 위치
   el.__pick = (fx, fy) => { const b = renderer.domElement.getBoundingClientRect(); return hitAt({ clientX: b.left + b.width * fx, clientY: b.top + b.height * fy }).pt; };
   el.__proj = (x, y, h = 0) => { const [X, Z] = P(x, y), v = new THREE.Vector3(X, TY(X, Z) + h, Z).project(camera); return [(v.x + 1) / 2, (1 - v.y) / 2, v.z < 1]; };
+  el.__labels = (on) => { scene.traverse((o) => { if (o.isSprite) o.visible = !!on; }); invalidate(); };   // 녹화용: 동 이름표 등 글자 숨기기
+  el.__objs = () => curModel.objects.filter((o) => !o.deleted).map((o) => ({ id: o.id, type: o.type, cat: o.cat, x: o.x, y: o.y }));
   el.__bldg = () => buildings.map((b) => { const xs = b.pts.map((q) => q[0]), ys = b.pts.map((q) => q[1]); return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2, w: Math.max(...xs) - Math.min(...xs), d: Math.max(...ys) - Math.min(...ys), h: (b.floors || 15) * 3 }; });
   // 개발용 측정 스위치 (성능 검토: 하나씩 꺼서 비교). 화면 기본값은 바꾸지 않음
   el.__perf = ({ shadows, ao, trees, shrubs } = {}) => {
@@ -1975,8 +1977,9 @@ export function mount(el, opts0) {
     update(m, opts = {}) { curModel = m; draw(m, opts.conflicts || [], opts.selected || null); ensure(m); },
     // 규칙 배치·현장 앵커와의 충돌: 앵커끼리·앵커와 도면, 겹쳐 놓은 소방구역 (zones.conflicts) + 사용자가 옮기거나 더한 객체가 그 시설과 겹침 (Zones.clash)
     zoneConflicts(m = curModel) {
-      const removed = new Set(m.objects.filter(o => o.deleted).map(o => o.id));
-      return zones.conflicts.filter(c => !c.clearance && !removed.has(c.a)).concat(Zones.clash(zones, m.objects));
+      // 빼거나 옮긴 객체의 처음 충돌은 버리고, 옮긴 객체는 Zones.clash가 지금 자리로 다시 판정
+      const gone = new Set(m.objects.filter(o => o.deleted || o.moved).map(o => o.id));
+      return zones.conflicts.filter(c => !c.clearance && !gone.has(c.a)).concat(Zones.clash(zones, m.objects));
     },
     zoneHits: (o) => Zones.clash(zones, [{ ...o, origin: 'field' }]),
     fire: () => zones.fire || null,   // 규칙 소방구역 배치 결과 (법령 표 판정에 씀)
@@ -2021,7 +2024,8 @@ export function mount(el, opts0) {
       if (padMat) { padMat.map.dispose(); padMat.normalMap.dispose(); padMat.dispose(); }
       shrubGeoms.forEach((g) => g.dispose()); shrubMats.forEach((mm) => { if (mm.map) mm.map.dispose(); if (mm.normalMap) mm.normalMap.dispose(); mm.dispose(); });
       shrubGroup.traverse((o) => { if (o.isInstancedMesh) o.dispose(); });
-      scene.traverse((o) => { if (o.material && o.material.map && !o.userData.glb) o.material.map.dispose(); });   // GLB 원본 텍스처는 다음 화면에서도 씀
+      // GLB 원본 텍스처는 다음 화면에서도 씀. 재질 배열(여러 재질 메시)이면 각각 (배열의 .map은 Array 함수라 그대로 부르면 오류)
+      scene.traverse((o) => { if (!o.material || o.userData.glb) return; for (const mm of [].concat(o.material)) if (mm && mm.map && mm.map.isTexture) mm.map.dispose(); });
       surfMats.forEach((sm) => { for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'aoMap']) if (sm[k]) sm[k].dispose(); sm.dispose(); });
       carTex.forEach((x) => x.dispose());
       if (facM) for (const m of Object.values(facM)) { m.map.dispose(); m.roughnessMap.dispose(); }
