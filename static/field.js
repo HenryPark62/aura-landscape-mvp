@@ -358,7 +358,9 @@
     const adv = advice();
     const picked = ['age', 'floor', 'region'].filter((k) => P[k]).length + (P.near || []).length + (P.life || []).length;
     const tagCls = (t) => (t === '기준' ? 'law' : PR.age.opts.some(([, l]) => l === t) || t === '고령자' ? 'age' : '');
+    const advN = S.changes.filter((c) => c.op === 'add' && c.adv).length;
     return `<div class="f-optbar"><span class="small muted">${picked ? `옵션 ${picked}개 선택` : '입주민 특성을 고르면 이 도면에 맞춘 추천이 바뀜'}</span><button class="f-jump" data-jump="f-recs">추천 ${adv.length}건 ↓</button></div>
+      ${picked || advN ? `<div class="f-resetbar">${picked ? '<button class="btn sm" data-act="profreset">옵션 선택 지우기</button>' : ''}${advN ? `<button class="btn sm" data-act="advreset">반영한 추천 ${advN}개 모두 취소</button>` : ''}</div>` : ''}
       <div class="f-group"><h3>${PR.age.label} <small>입주민 특성</small></h3>${seg('age', PR.age.opts, true)}</div>
       <div class="f-group"><h3>${floorSet().label}</h3>${seg('floor', floorSet().opts, true)}</div>
       <div class="f-group"><h3>${PR.region.label}</h3>${seg('region', PR.region.opts, true)}</div>
@@ -366,7 +368,7 @@
       <div class="f-group"><h3>${PR.life.label} <small>여러 개</small></h3>${seg('life', PR.life.opts)}</div>
       <div class="f-group" id="f-recs"><h3>추천 ${adv.length}건</h3>
         ${adv.length ? `<ul class="f-advice">${adv.map((a, i) => `<li class="${tagCls(a.tag)}"><span class="tag">${esc(a.tag)}</span><b>${esc(a.title)}</b><p class="small muted">${esc(a.why)}</p>
-          <div class="f-adv-btns">${a.act ? `<button class="btn sm primary" data-adv="${i}">도면에 반영 (${a.act.spots.length}곳)</button>` : ''}${a.view ? `<button class="btn sm" data-advview="${a.view}">${a.view}층 시점</button>` : ''}${a.act && !a.act.spots.length ? '<span class="small muted">빈 자리 없음</span>' : ''}</div></li>`).join('')}</ul>`
+          <div class="f-adv-btns">${a.act && advDone(a.key) ? `<span class="f-done">반영됨 ${advDone(a.key)}개</span><button class="btn sm" data-advundo="${esc(a.key)}">반영 취소</button>` : a.act ? `<button class="btn sm primary" data-adv="${i}"${a.act.spots.length ? '' : ' disabled'}>도면에 반영 (${a.act.spots.length}곳)</button>` : ''}${a.view ? `<button class="btn sm" data-advview="${a.view}">${a.view}층 시점</button>` : ''}${a.act && !a.act.spots.length && !advDone(a.key) ? '<span class="small muted">빈 자리 없음</span>' : ''}</div></li>`).join('')}</ul>`
         : '<p class="small muted">위 옵션을 고르면 이 도면에 맞춘 추천이 나옴</p>'}
       </div>`;
   }
@@ -387,7 +389,7 @@
         })()}
         ${S.tool ? `<div class="f-toolbar"><span><b>${esc(C.TYPES[S.tool].label)}</b> 놓는 중 · 3D에서 자리를 누름</span><button class="btn sm" data-tool="">그만</button></div>` : ''}
       </div>
-      <div class="f-group"><h3>현장 변경 ${S.changes.length}건</h3>${changeList(true)}</div>`;
+      <div class="f-group"><h3>현장 변경 ${S.changes.length}건</h3>${undoBar()}${changeList(true)}</div>`;
   }
   // 선택한 객체 카드: 상태 → 문제 → 바로 고치기 → 옮기기·빼기
   function selCard() {
@@ -419,10 +421,14 @@
       ${last ? `<label class="f-reason">변경 사유 · R${last.n}<input id="reason" value="${esc(last.reason || '')}" placeholder="예: 현장 맨홀 확인, 배수 경사"></label>` : ''}
     </section>`;
   }
+  function undoBar() {
+    if (!S.changes.length) return '';
+    return `<div class="f-resetbar"><button class="btn sm" data-act="undo">↶ 마지막 변경 되돌리기</button><button class="btn sm ${resetArm > Date.now() ? 'danger-solid' : 'danger'}" data-act="reset">${resetArm > Date.now() ? `한 번 더 누르면 ${S.changes.length}건 모두 지움` : '처음 상태로'}</button></div>`;
+  }
   function changeList(compact) {
     if (!S.changes.length) return '<p class="f-empty">3D에서 객체를 옮기거나 더하면 R1, R2 … 순서로 여기에 남음</p>';
     const rows = C.changeRows(MODEL, S.changes);
-    return `<ol class="f-log">${rows.map((r) => `<li><button class="link" data-selid="${esc(r.id)}">R${r.n} ${esc(r.id)}</button> ${esc(r.what)}${r.reason ? ` · <span class="muted">${esc(r.reason)}</span>` : ''}${compact ? '' : ` · ${esc(r.by)}`} <span class="status ${r.approved ? 'good' : 'gray'}">${r.approved ? '승인' : '검토중'}</span></li>`).join('')}</ol>`;
+    return `<ol class="f-log">${rows.map((r) => `<li><button class="link" data-selid="${esc(r.id)}">R${r.n} ${esc(r.id)}</button> ${esc(r.what)}${r.reason ? ` · <span class="muted">${esc(r.reason)}</span>` : ''}${compact ? '' : ` · ${esc(r.by)}`} <span class="status ${r.approved ? 'good' : 'gray'}">${r.approved ? '승인' : '검토중'}</span>${compact ? ` <button class="link f-undo1" data-undo="${r.n}" aria-label="R${r.n} 취소">취소</button>` : ''}</li>`).join('')}</ol>`;
   }
   function reviewPane() {
     const byCause = (k) => CONF.filter((c) => c.cause === k);
@@ -488,7 +494,22 @@
   // 변경 기록
   const roleName = () => ROLE_FULL[S.role];
   function pushChange(c) { S.changes.push({ ...c, by: roleName(), at: stamp(), approved: false }); }
-  function addAt(type, x, y, reason) { pushChange({ op: 'add', type, x: r1(x), y: r1(y), reason: reason || '' }); }
+  function addAt(type, x, y, reason, adv) { pushChange({ op: 'add', type, x: r1(x), y: r1(y), reason: reason || '', ...(adv ? { adv } : {}) }); }
+  // 변경 하나 취소: 추가를 취소하면 그 객체에 걸린 이동·삭제도 함께 지움
+  function dropChange(i) {
+    const c = S.changes[i]; if (!c) return null;
+    S.changes = c.op === 'add' ? S.changes.filter((q, j) => j !== i && q.id !== c.id) : S.changes.filter((_, j) => j !== i);
+    if (S.sel === c.id && c.op === 'add') S.sel = null;
+    return c;
+  }
+  function dropAdv(key) {
+    const ids = new Set(S.changes.filter((c) => c.op === 'add' && (key ? c.adv === key : c.adv)).map((c) => c.id));
+    S.changes = S.changes.filter((c) => !ids.has(c.id));
+    if (ids.has(S.sel)) S.sel = null;
+    return ids.size;
+  }
+  const advDone = (key) => S.changes.filter((c) => c.op === 'add' && c.adv === key).length;
+  let resetArm = 0;   // '처음 상태로'는 두 번 눌러야 실행 (3초 안)
   function moveTo(id, x, y) {
     const last = S.changes[S.changes.length - 1];
     if (last && last.op === 'move' && last.id === id) { last.x = r1(x); last.y = r1(y); last.at = stamp(); last.approved = false; }
@@ -741,9 +762,18 @@
       if (k === 'floor' && P.floor && viewer) { viewer.setView('floor', floorOf()); setTimeout(renderViews, 0); }
       return;
     }
+    if (d.advundo) { const n = dropAdv(d.advundo); refresh(); flash(`반영한 추천 ${n}개 취소 · 도면은 반영 전으로`); return; }
+    if (d.undo) { const c = dropChange(+d.undo - 1); refresh(); if (c) flash(`R${d.undo} 취소`); return; }
+    if (d.act === 'undo') { const c = dropChange(S.changes.length - 1); refresh(); if (c) flash(`마지막 변경(R${c.n}) 되돌림`); return; }
+    if (d.act === 'reset') {
+      if (resetArm > Date.now()) { const n = S.changes.length; S.changes = []; S.sel = null; resetArm = 0; refresh(); flash(`변경 ${n}건을 지우고 원 설계 상태로 돌아감`); return; }
+      resetArm = Date.now() + 3000; renderSide(); setTimeout(() => { if (resetArm && resetArm <= Date.now()) { resetArm = 0; renderSide(); } }, 3100); return;
+    }
+    if (d.act === 'profreset') { const k = S.profile.kind; S.profile = { ...blankProfile(), kind: k }; ADV = null; renderSide(); renderViews(); save(); flash('옵션 선택을 지움 · 단지 종류는 그대로'); return; }
+    if (d.act === 'advreset') { const n = dropAdv(null); refresh(); flash(`반영한 추천 ${n}개 모두 취소`); return; }
     if (d.adv != null) {
-      const a = advice()[+d.adv]; if (!a || !a.act) return;
-      a.act.spots.forEach((p) => addAt(a.act.type, p.x, p.y, a.act.reason));
+      const a = advice()[+d.adv]; if (!a || !a.act || advDone(a.key)) return;
+      a.act.spots.forEach((p) => addAt(a.act.type, p.x, p.y, a.act.reason, a.key));
       refresh(); flash(`${a.tag}: ${C.TYPES[a.act.type].label} ${a.act.spots.length}개 반영`); return;
     }
     if (d.advview) { if (viewer) { viewer.setView('floor', +d.advview); setTimeout(renderViews, 0); } return; }

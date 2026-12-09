@@ -326,3 +326,11 @@ button.f-stat:hover{border-color:var(--hair-strong)}
 .f-resolve p{margin:0}
 .f-resolve .btn{flex:none}
 @media (max-width:720px){ .f-resolve{flex-direction:column;align-items:stretch} }
+/* 되돌리기·초기화 */
+.f-resetbar{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 10px}
+.f-resetbar .btn.danger{color:var(--warn);border-color:#F0C7C2;background:#fff}
+.f-resetbar .btn.danger-solid{color:#fff;border-color:var(--warn);background:var(--warn)}
+.f-done{font-size:13px;font-weight:600;color:var(--accent-text);align-self:center}
+.f-log li:has(.f-undo1){position:relative;padding-right:52px}
+.f-log .f-undo1{position:absolute;right:0;top:6px;padding:2px 6px;border:1px solid var(--hair);border-radius:6px;font-size:12px;color:var(--muted);text-decoration:none;background:#fff}
+.f-log .f-undo1:hover{color:var(--warn)}
