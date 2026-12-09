@@ -57,7 +57,7 @@ def test_field_review():
     assert "## 보행·일조 분석" in result["report"] and "12월 21일" in result["report"]
     assert "놀이·휴게시설의 여름 그늘" in result["report"]
     assert "아파트 유형에서 계산" in result["villa"]
-    assert result["handoff"] == {"exported": True, "scoped": True}
+    assert result["handoff"] == {"exported": True, "scoped": True, "oldSets": True}
 
 
 ITEMS = len(BASE_ITEMS)

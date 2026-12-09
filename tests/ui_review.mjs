@@ -180,7 +180,21 @@ async function verifyFieldHandoff(click) {
   const emptySite = await js("document.querySelector('[data-site=siteArea]').value === ''");
   await click('[data-go="3"]');
   const emptyVoice = await js("!!document.querySelector('.f-voice.empty') && !document.querySelector('#app').textContent.includes('독립 예시 의견')");
-  return { exported, scoped: attach && emptySite && emptyVoice };
+  await click('[data-go="1"]');
+  await click('[data-act="reopen"]');
+  await click('[data-set="old-before"]');
+  await until("document.querySelector('#app').textContent.includes('가상 노후 단지 현황')", '노후 단지 현황 세트');
+  const oldId = await js("JSON.parse(localStorage.getItem('aura-field-v1')).project");
+  await click('[data-go="2"]');
+  await click('button[role="tab"][data-tab="review"]');
+  await js("const cars=document.querySelector('[data-site=carsPer]');cars.value='2';cars.dispatchEvent(new Event('change',{bubbles:true}));");
+  await click('[data-go="1"]');
+  await click('[data-act="reopen"]');
+  await click('[data-set="old-after"]');
+  await until("document.querySelector('#app').textContent.includes('가상 노후 단지 리모델링 조경 계획')", '노후 단지 계획 세트');
+  const preset = await js("JSON.parse(localStorage.getItem('aura-field-v1'))");
+  const oldSets = preset.project !== oldId && preset.site.households === 504 && preset.site.built === 1990 && preset.site.carsPer === 1.25;
+  return { exported, scoped: attach && emptySite && emptyVoice, oldSets };
 }
 
 async function fieldReview() {
@@ -252,7 +266,9 @@ async function fieldReview() {
   await click('[data-dl="md"]');
   const report = await js('window.__report');
   await click('[data-go="2"]');
-  await click('[data-prof="kind"][data-v="villa"]');
+  await click('button[role="tab"][data-tab="review"]');   // 단지 종류는 상단 탭 대신 단지 설정의 선택 칸 (기본은 도면 자동 판정)
+  await until("!!document.querySelector('select[data-kindsel]') && document.querySelector('select[data-kindsel]').options[0].text.includes('자동 · 아파트 단지')", '단지 종류 자동 판정');
+  await js("const k=document.querySelector('select[data-kindsel]');k.value='villa';k.dispatchEvent(new Event('change',{bubbles:true}))");
   await until("!!document.querySelector('.f-sun-map') && document.querySelector('#site-analysis').innerText.includes('아파트 유형에서 계산')", '주택 유형으로 변경 뒤 자동 재계산');
   const villa = await js("document.querySelector('#site-analysis').innerText");
   const handoff = await verifyFieldHandoff(click);

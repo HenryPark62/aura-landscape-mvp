@@ -14,7 +14,7 @@ def test_cad_engine():
     out = subprocess.run([NODE, str(ROOT / "tests" / "cad_check.js")], capture_output=True, text=True,
                          encoding="utf-8", timeout=240, stdin=subprocess.DEVNULL)
     assert out.returncode == 0, out.stderr[-3000:]
-    assert "cad ok 17" in out.stdout
+    assert "cad ok 21" in out.stdout
 
 
 @pytest.mark.skipif(NODE is None, reason="node 없음")
