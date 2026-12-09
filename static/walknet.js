@@ -69,6 +69,13 @@ const hull = (pts) => {   // 단조 사슬 볼록 껍질
   return lo.slice(0, -1).concat(hi.slice(0, -1));
 };
 
+// 공동현관을 추정할 아파트 동: 바닥 60㎡ 이상(경비실 같은 작은 건물 제외)이고 상가·관리동·경로당·경비실이 아님 (도면 동 이름이나 외곽선 안 글자로, zones.js annexKind와 같은 단서)
+function isDong(a, texts = isDong.texts || []) {
+  let ar = 0; for (let i = 0, j = a.pts.length - 1; i < a.pts.length; j = i++) ar += a.pts[j][0] * a.pts[i][1] - a.pts[i][0] * a.pts[j][1];
+  if (Math.abs(ar) / 2 < 60) return false;
+  const nm = a.name || texts.filter((q) => !q.leader && q.s && ptIn([q.x, q.y], a.pts)).map((q) => q.s).join(' ');
+  return !/상가|점포|근린|판매|관리|경로|노인|주민|경비/.test(nm);
+}
 // 아파트 동 평면 틀 (zones.js aptFrame과 같은 규칙, 그쪽이 있으면 opts.frame으로 받아 씀): 긴 두 면 중 더 평평한 쪽이 앞면,
 // 계단실은 뒷면으로 튀어나옴. 계단실(뒤로 튀어나온 면 묶음)이 안 보이면 26m마다 하나로 봄
 export function frameOf(pts0) {
@@ -245,7 +252,7 @@ export function build(zones, model, opts = {}) {
   const issues = [];
   let doors = [];
   if (opts.doors) doors = opts.doors.map((d) => ({ x: d.x, y: d.y, households: d.households ?? null, b: d.b ?? null }));
-  else if ((opts.kind || 'apt') === 'apt') model.areas.forEach((a, b) => { if (a.cls === 'building') for (const d of doorsOf(a, a.floors || opts.floors || 15, opts.frame || frameOf)) doors.push({ ...d, b }); });
+  else if ((opts.kind || 'apt') === 'apt') (isDong.texts = model.texts || [], model.areas).forEach((a, b) => { if (a.cls === 'building' && isDong(a)) for (const d of doorsOf(a, a.floors || opts.floors || 15, opts.frame || frameOf)) doors.push({ ...d, b }); });
   doors = doors.map((d, k) => ({ id: k, ...d, cell: snap(d.x, d.y, WALK.doorSnap.v, (c) => inSite[c] && W[c] > 0) }));
   // 문 앞 현관 계단: 같은 동 계단실 가운데(m)·뒷면(backC)이 문과 3m 안
   for (const d of doors) {

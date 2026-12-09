@@ -223,17 +223,42 @@ const ANNEX_DRAW = {
     for (const x of [0.62, 1.84]) { a.g.fillStyle = gr; a.g.fillRect(x * a.sx, (3 - 2.22) * a.sy, 1.14 * a.sx, 2.16 * a.sy); a.o.fillStyle = GLASS; a.o.fillRect(x * a.sx, (3 - 2.22) * a.sy, 1.14 * a.sx, 2.16 * a.sy); a.fill('#c9ccce', x + (x < 1 ? 1.0 : 0.08), 1.0, 0.05, 0.4); }
     a.fill('#f4f2ec', 0.45, 2.42, 2.7, 0.46); a.shade(0.35, 0.45, 2.4, 2.7, 0.03); a.text(label, 0.5, 2.44, 2.6, 0.42, label === '경로당' ? '#7a3b1e' : '#1f3d6b');
   },
+  // 동 경비실 (사진 참고: 적벽돌 + 큰 녹색 섀시 창 + 두꺼운 흰 처마). 높이 2.8m 판 한 장 = 벽 한 면
+  //   gWin: 무릎 높이 벽돌 위 큰 창 (감시 창), gDoor: 녹색 철문 + 옆 작은 창, gWall: 벽돌 벽 + 작은 환기창 (실외기 다는 면)
+  gWin(a) { a.bricks(63); a.fill('#9b968c', 0, 0.82, a.wm, 0.07); a.shade(0.25, 0, 0.8, a.wm, 0.02); guardWin(a, 0.18, 0.95, a.wm - 0.36, 1.45, 3); },
+  gDoor(a) {
+    a.bricks(65);
+    a.fill('#2f5a3f', 0.35, 0.05, 0.95, 2.05); a.shade(0.3, 0.33, 0.03, 0.99, 0.04); a.fill('#3d7050', 0.42, 1.25, 0.81, 0.75);   // 녹색 철문 + 위쪽 유리
+    const gr = a.g.createLinearGradient(0, (3 - 2.0) * a.sy, 0, (3 - 1.25) * a.sy); gr.addColorStop(0, '#46585c'); gr.addColorStop(1, '#7e9396'); a.g.fillStyle = gr; a.g.fillRect(0.48 * a.sx, (3 - 1.95) * a.sy, 0.69 * a.sx, 0.65 * a.sy);
+    a.fill('#c9ccce', 1.15, 0.95, 0.05, 0.18);
+    a.fill('#9b968c', 1.5, 0.82, a.wm - 1.7, 0.07); guardWin(a, 1.6, 0.95, a.wm - 1.85, 1.2, 2);
+    a.fill('#f2efe6', 1.6, 2.28, 1.0, 0.24); a.text('경비실', 1.62, 2.29, 0.96, 0.22, '#1f3d6b');
+  },
+  gWall(a) { a.bricks(67); a.fill('#9b968c', 0, 0.82, a.wm, 0.07); guardWin(a, a.wm * 0.55, 1.55, 0.8, 0.6, 2); a.streak(a.wm * 0.3, 1.9, 1.2, 0.08); },
   guard(a) {   // 경비실 3m: 아래 타일 + 큰 미닫이 창 + 작은 현판
     a.tiles('#d8d1c2', 0.2, 0.2, 61); a.fill('#e9e5da', 0, 0.9, a.wm, 2.1);
     a.winOld(0.3, 0.95, 2.4, 1.3, 2); a.fill('#f4f2ec', 0.95, 2.4, 1.1, 0.3); a.text('경비실', 1.0, 2.42, 1.0, 0.26, '#1f3d6b');
   },
 };
+// 녹색 알루미늄 섀시 큰 창 (경비실): 굵은 틀 + 세로 살 + 녹색 반사 유리
+function guardWin(a, x, y, w, h, n) {
+  a.shade(0.25, x - 0.06, y - 0.06, w + 0.12, h + 0.12);
+  a.fill('#2f5a3f', x - 0.05, y - 0.05, w + 0.1, h + 0.1);
+  const pw = (w - 0.05 * (n - 1)) / n;
+  for (let k = 0; k < n; k++) {
+    const px = x + k * (pw + 0.05), gr = a.g.createLinearGradient(0, (3 - y - h) * a.sy, 0, (3 - y) * a.sy); gr.addColorStop(0, '#3c5753'); gr.addColorStop(1, '#8aa59c');
+    a.g.fillStyle = gr; a.g.fillRect(px * a.sx, (3 - y - h) * a.sy, pw * a.sx, h * a.sy); a.o.fillStyle = GLASS; a.o.fillRect(px * a.sx, (3 - y - h) * a.sy, pw * a.sx, h * a.sy);
+    a.light(0.08, px + pw * 0.15, y + h * 0.1, pw * 0.1, h * 0.8);
+  }
+  a.fill('#d6d2c8', x - 0.1, y - 0.12, w + 0.2, 0.07);   // 창대
+}
 // 부속동 재질: 키 'shopG0'…'shopG7', 'shopU0'…, 'tile', 'brick', 'brickPlain', 'door관리사무소', 'door경로당', 'guard'
 export function annexMaterials(env) {
   const out = {}, mk = (wm, draw) => { const s = sheet(wm, wm >= 3.5 ? 512 : 384, draw); s.map.wrapS = s.orm.wrapS = THREE.ClampToEdgeWrapping; return new THREE.MeshStandardMaterial({ map: s.map, roughnessMap: s.orm, metalnessMap: s.orm, roughness: 1, metalness: 1, envMap: env || null, envMapIntensity: 0.7 }); };
   SHOPS.forEach((v, i) => { out['shopG' + i] = mk(4, (a) => ANNEX_DRAW.shopG(a, v)); });
   UPPER.forEach((v, i) => { out['shopU' + i] = mk(4, (a) => ANNEX_DRAW.shopU(a, v)); });
   out.tile = mk(4, ANNEX_DRAW.tile); out.brick = mk(3.6, ANNEX_DRAW.brick); out.brickPlain = mk(3.6, ANNEX_DRAW.brickPlain); out.guard = mk(3, ANNEX_DRAW.guard);
+  for (const k of ['gWin', 'gDoor', 'gWall']) out[k] = mk(3.2, ANNEX_DRAW[k]);
   for (const l of ['관리사무소', '경로당']) out['door' + l] = mk(3.6, (a) => ANNEX_DRAW.brickDoor(a, l));
   return out;
 }

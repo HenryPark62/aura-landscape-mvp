@@ -338,6 +338,12 @@ t('가로수는 경계 바깥에 정한 간격으로, 문주 앞 5m는 비움', 
     const far = { cls: 'building', pts: rect(10, 40, 25, 48) }, s2 = site({ areas: [...site().areas, far], texts: [{ s: '상가', x: 17, y: 44 }] });
     assert.equal(Z.shopFronts(s2).length, 1); assert.equal(Z.shopFronts(site({ areas: [...site().areas, { cls: 'building', pts: rect(40, 20, 60, 30) }], texts: [{ s: '상가', x: 50, y: 25 }] })).length, 0);   // 경계에서 15m 넘게 떨어진 상가는 그대로
   });
+  t('구축 현황(autoGate·fireZones false): 규칙 문주·소방차 전용구역을 놓지 않고, 전용구역 판정은 미달', () => {
+    const zo = Z.build(s0, { roadNet: rn, autoGate: false, fireZones: false });
+    assert.equal(zo.props.filter((q) => q.type === 'gate' || q.type === 'firezone').length, 0);
+    const fz = zo.checks.find((c) => c.id === 'fire-zone'); assert.ok(fz && fz.ok === false, JSON.stringify(fz));
+    assert.ok(zm.props.some((q) => q.type === 'gate'));   // 기본값은 그대로 문주
+  });
   t('지도 도로: 출입구는 국지도로 쪽·교차로에서 25m 넘게, 경계 안쪽 4m에 차량 문주 (정면이 도로 쪽)', () => {
     const e = zm.entrances[0]; assert.equal(e.how, 'map'); assert.equal(e.edge.road, westId);
     assert.ok(Math.hypot(e.edge.at[0] + 9, e.edge.at[1] + 14) > Z.LAW.gateRoad.v);

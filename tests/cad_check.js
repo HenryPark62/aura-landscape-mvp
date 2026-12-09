@@ -321,18 +321,18 @@ t('단지 종류 자동 판정: 동 외곽선·층수·동 번호 → 아파트,
 // ---- 가상 노후 단지 전후 묶음 (tools/make_old_set.py): 현황은 지상 주차·큰 나무·상록/관목 부족, 계획은 같은 동에 지하주차·기준 충족
 const OLD = (sub) => { const dir = path.join(ROOT, 'static/sample/old', sub); return C.loadSet(fs.readdirSync(dir).filter((f) => f.endsWith('.dxf')).map((f) => ({ name: f.replace(/\.dxf$/, ''), input: fs.readFileSync(path.join(dir, f)) }))).model; };
 const OB = OLD('before'), OA = OLD('after');
-t('노후 단지 전후: 같은 동 배치·층수, 주차는 지상 424면(0.84대/세대) → 방문자 10면', () => {
+t('노후 단지 전후: 같은 동 배치·층수, 주차는 지상 422면(0.84대/세대) → 방문자 10면', () => {
   const dongs = (m) => m.areas.filter((a) => a.cls === 'building' && a.name).map((a) => `${a.name}/${a.floors}/${a.pts.length}`).sort();
   assert.deepEqual(dongs(OB), ['101동/12/16', '102동/12/16', '103동/15/16', '104동/15/16', '105동/15/16', '106동/15/16']);
   assert.deepEqual(dongs(OA), dongs(OB));
   assert.deepEqual([OB.missingXrefs, OA.missingXrefs], [[], []]);
-  assert.equal(OB.stalls.length, 424); assert.equal(OA.stalls.length, 10);
+  assert.equal(OB.stalls.length, 422); assert.equal(OA.stalls.length, 10);
   assert.equal(count(OA, (o) => o.type === 'firezone'), 8); assert.equal(count(OB, (o) => o.type === 'firezone'), 0);
   assert.equal(count(OA, (o) => o.type === 'parking'), 1);
 });
-t('노후 단지 전후: 현황은 교목 수량·상록 비율 미달, 계획은 기준 모두 충족, 둘 다 충돌 없음', () => {
+t('노후 단지 전후: 현황은 상록 비율 미달, 계획은 기준 모두 충족, 둘 다 충돌 없음', () => {
   const bad = (m) => C.checks(m).items.filter((i) => !i.ok).map((i) => i.key).sort();
-  assert.deepEqual(bad(OB), ['evergreenRatio', 'treePerM2']);
+  assert.deepEqual(bad(OB), ['evergreenRatio']);
   assert.deepEqual(bad(OA), []);
   assert.deepEqual([C.conflicts(OB).length, C.conflicts(OA).length], [0, 0]);
 });

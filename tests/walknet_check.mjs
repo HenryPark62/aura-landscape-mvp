@@ -154,6 +154,11 @@ t('동 평면 틀은 바꿔 끼울 수 있고, zones.js에 aptFrame이 있으면
     const a = Wk.frameOf(P), b = Z.aptFrame(P); assert.deepEqual([a.longX, a.backC, a.frontC, a.dF, a.cores], [b.longX, b.backC, b.frontC, b.dF, b.cores]);
   }
 });
+t('공동현관은 아파트 동에서만: 상가·경비실·작은 부속동은 빼고 추정', () => {
+  const m = site({ more: [{ cls: 'building', pts: rect(75, 40, 95, 48) }, { cls: 'building', pts: rect(5, 40, 8.6, 43) }], texts: [{ s: '상가', x: 85, y: 44 }, { s: '101동 경비실', x: 6, y: 41 }] });
+  const v = Wk.build(Z.build(m, { roadNet: rn, anchors: ENT }), m, { roadNet: rn });
+  assert.equal(v.doors.length, 2); assert.ok(v.doors.every((d) => d.b === 0), JSON.stringify(v.doors.map((d) => d.b)));
+});
 t('결정론: 같은 입력이면 같은 결과', () => {
   const s = (v) => JSON.stringify({ d: v.doors, g: v.gates.map(({ cells, ...q }) => q), m: v.metrics, i: v.issues });
   assert.equal(s(make(site())), s(make(site())));
