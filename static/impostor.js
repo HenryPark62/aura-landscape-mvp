@@ -72,7 +72,7 @@ export function mesh(e, items, aSize) {
   const im = new THREE.InstancedMesh(quad, e.mat || (e.mat = material(e)), items.length);   // 재질은 수종마다 하나 (다시 그려도 재사용)
   const span = Math.max(aSize.x, aSize.z);
   im.userData.setIdx = (idx) => {
-    idx.forEach((j, i) => { const it = items[j]; const k = (2 * it.r) / span; im.setMatrixAt(i, _m.compose(_p.set(it.x, 0, it.z), _q.setFromAxisAngle(_up, it.yaw || 0), _s.set(k, it.h / aSize.y, k))); });
+    idx.forEach((j, i) => { const it = items[j]; const k = (2 * it.r) / span; im.setMatrixAt(i, _m.compose(_p.set(it.x, it.y || 0, it.z), _q.setFromAxisAngle(_up, it.yaw || 0), _s.set(k, it.h / aSize.y, k))); });
     im.count = idx.length; im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere();
   };
   im.frustumCulled = false; im.castShadow = false; im.receiveShadow = false; im.userData.glb = true; im.userData.impostor = true;

@@ -156,7 +156,7 @@
             <div><dt>시설물</dt><dd>${n((o) => o.cat === 'facility')}개</dd></div>
             <div><dt>매설물</dt><dd>${n((o) => o.cat === 'obstacle')}곳</dd></div>
           </dl>
-          <p class="small muted f-anchor">현장 앵커 ${ANCHORS ? `시설 ${(ANCHORS.objects || []).length} · 통로 ${(ANCHORS.passages || []).length} · 옹벽 ${(ANCHORS.retaining || []).length}` : '없음 · 출입구·문주 위치 파일(.json)은 도면 더하기로 추가'}</p>
+          <p class="small muted f-anchor">현장 앵커 ${ANCHORS ? `시설 ${(ANCHORS.objects || []).length} · 통로 ${(ANCHORS.passages || []).length} · 옹벽 ${(ANCHORS.retaining || []).length}${ANCHORS.terrain ? ' · 지형 격자' : ''}` : '없음 · 출입구·문주 위치 파일(.json)은 도면 더하기로 추가'}</p>
           ${docs.length > 1 ? `<ul class="f-files">${docs.map((d) => `<li><b>${esc(d.name)}</b><span class="small muted">${[d.xf && '배경도 · 외부참조로 합침', d.n && `객체 ${d.n}`, d.a && `구역 ${d.a}`].filter(Boolean).join(' · ') || '표기만 (3D 객체 없음)'}</span></li>`).join('')}</ul>` : ''}
           ${(MODEL.missingXrefs || []).length ? `<p class="f-msg small">외부참조 ${MODEL.missingXrefs.map(esc).join(', ')} 파일 없음 · 함께 올리면 반영됨 (도곽·열쇠도면이면 없어도 됨)</p>` : ''}
           <p class="small muted">단위 ${MODEL.units} · 레이어 ${MODEL.layers.length}개 · ${DOC.enc === 'euc-kr' ? '한글 cp949' : 'UTF-8'}${MODEL.speciesBlocks ? ` · 수종 표기 연결 ${MODEL.speciesBlocks}종` : ''}</p>
