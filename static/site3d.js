@@ -1035,8 +1035,15 @@ export function mount(el, opts0) {
       const F = { X, Z, w, d };
       const rect = area(a.pts) / Math.max(1e-6, w * d) > 0.85;   // 직사각형이 아니면 외관 부품 없이 덩어리 + 층선
       let top = H;
-      const ax = axI === 'community' ? axI : OLD_SITE ? axI : null;   // 부속동 외관(구축 상가·관리동·경비실 모습)은 구축 단지만, 새 커뮤니티센터는 언제나. 층수는 buildingInfo (일조 계산과 같은 값)
-      if (ax === 'community') { H = NF * 3.6; body(a, 0xf4f2ec, H); annexFacade(a, H, NF, 3.6, ax); top = H + 1.2; }
+      const ax = axI === 'community' || axI === 'teahouse' ? axI : OLD_SITE ? axI : null;   // 부속동 외관(구축 상가·관리동·경비실 모습)은 구축 단지만, 새 커뮤니티센터는 언제나. 층수는 buildingInfo (일조 계산과 같은 값)
+      // 에셋 건물 (주민 카페 티하우스): 모형의 긴 변(x)을 외곽선 긴 변에, 모형 정면(+z)을 a.face 쪽으로
+      const asset = ax === 'teahouse' && a.asset && GLB.FILES[a.asset] ? a.asset : null;
+      if (asset) {   // 모형을 아직 안 받았으면 받은 뒤에 끼움 (건물은 다시 그리지 않음)
+        const fc = a.face || [0, -1], ry = Math.atan2(fc[0], -fc[1]), base = lift, host = ctx;
+        const putM = () => { const tm = GLB.place(asset, { w: Math.max(w, d), d: Math.min(w, d), h: 0, fit: 'footprint' }); /* 높이는 바닥 크기 비율대로 */ if (!tm) return; tm.rotation.y = ry; tm.position.set(X, base, Z); host.add(tm); invalidate(true); };
+        if (GLB.get(asset)) putM(); else GLB.preload([asset]).then(() => { if (!disposed) putM(); });
+        top = (7 * Math.max(w, d)) / 12;
+      } else if (ax === 'community' || ax === 'teahouse') { H = NF * 3.6; body(a, 0xf4f2ec, H); annexFacade(a, H, NF, 3.6, 'community'); top = H + 1.2; }
       else if (ax) { if (ax === 'guard') H = 2.8; body(a, ax === 'office' ? 0x8e4a38 : ax === 'shop' ? 0xcbb998 : 0xe9e5da, H); annexFacade(a, H, NF, K.fh, ax); top = H + (ax === 'shop' ? 3.2 : 2.2); }
       else if (kind === 'apt') { body(a, PAL.wall.c, H); aptFacade(a, H, NF, K.fh, (ab && ab.name) || (OLD_SITE && a.name ? String(a.name).replace(/\s*동$/, '') : null), !!(ab && ab.shops)); top = H + 5.0; }
       else if (!rect) { body(a, kind === 'mall' ? 0xf3ead8 : PAL.wall.c, H); for (let y = K.fh; y < H; y += K.fh) lines(a, y, C.buildingEdge); }
@@ -1950,7 +1957,7 @@ export function mount(el, opts0) {
   function ensure(m) {
     GLB.loadSpecies().then(() => {   // 수종 목록을 읽은 뒤에 필요한 모형을 정함
       if (disposed) return;
-      const keys = [...surfs.map((q) => gKey(q[1])), ...zoneLayers.map((q) => gKey(q.key)), ...new Set(zones.props.map(ruleKey).filter(Boolean)), ...m.objects.filter((o) => !o.deleted).map(glbKey).filter(Boolean), ...zones.props.filter((q) => q.type === 'streettree' || q.type === 'bgtree').map((q) => glbKey({ type: /소나무/.test(q.label) ? 'conifer' : 'tree', label: q.label, x: q.x, y: q.y, h: q.h })).filter(Boolean), ...(m.objects.some((o) => o.type === 'play') ? ['ground:play_teal'] : []),
+      const keys = [...surfs.map((q) => gKey(q[1])), ...zoneLayers.map((q) => gKey(q.key)), ...new Set(zones.props.map(ruleKey).filter(Boolean)), ...m.objects.filter((o) => !o.deleted).map(glbKey).filter(Boolean), ...m.areas.filter((a) => a.cls === 'building' && a.asset && GLB.FILES[a.asset]).map((a) => a.asset), ...zones.props.filter((q) => q.type === 'streettree' || q.type === 'bgtree').map((q) => glbKey({ type: /소나무/.test(q.label) ? 'conifer' : 'tree', label: q.label, x: q.x, y: q.y, h: q.h })).filter(Boolean), ...(m.objects.some((o) => o.type === 'play') ? ['ground:play_teal'] : []),
         ...(hedgeAreas.length ? ['ground:hedge', 'ground:mulch'] : []), ...(pavingAreas.length ? ['ground:curb'] : [])];
       const finish = () => { applySurfaces(); buildShrubs(); buildCurbs(); invalidate(true); };
       if (keys.every((k) => GLB.get(k))) { finish(); if (!el.__glbReady) { el.__glbReady = true; draw(curModel, lastConf, lastSel); } return; }   // 처음 한 번은 수종 형상으로 다시 그림

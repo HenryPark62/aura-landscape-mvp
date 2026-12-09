@@ -572,7 +572,7 @@
     if (!floorSet().opts.some((o) => o[0] === P.floor)) P.floor = null;   // 상가·주택에는 고층이 없음
     if (S.tool && !C.TYPES[S.tool].kinds.includes(v)) S.tool = null;
   }
-  let viewerRequest = 0, viewerGates;
+  let viewerRequest = 0, viewerGates, keepView = null;
   function invalidateViewer() {
     viewerRequest++;
     if (viewer) viewer.dispose();
@@ -592,6 +592,8 @@
       viewer = view3d.mount(box, { model: CUR, conflicts: ACTION(), selected: S.sel, onPick, onHover, kind: S.profile.kind, present: S.present, anchors: ANCHORS, parcels: S.parcelsOn !== false, cars: { perHousehold: S.site.carsPer, households: S.site.households }, built: S.site.built, remodeled: !!S.site.remodeled });
       viewerGates = gateKey(CUR);
       drawDraft();
+      if (keepView && keepView !== 'oblique') { keepView === 'floor' ? viewer.setView('floor', floorOf()) : viewer.setView(keepView); setTimeout(renderViews, 0); }
+      keepView = null;
       if (S.present) viewer.setPresent(true);
       if (viewer.zoneConflicts(CUR).length || viewer.fire()?.placed) refresh();   // 규칙 배치·앵커 충돌을 개수·목록·3D 표시에 더함
       renderOverlay();
@@ -606,7 +608,7 @@
   function refresh(opts = {}) {
     recompute();
     if (viewer && viewerGates !== gateKey(CUR)) {
-      viewer.dispose(); viewer = null; loadViewer();
+      keepView = viewer.view(); viewer.dispose(); viewer = null; loadViewer();   // 도로·문주가 바뀌어 3D를 다시 만들어도 보던 시점은 그대로
     } else if (viewer) viewer.update(CUR, { conflicts: ACTION(), selected: S.sel });   // 3D 링은 고칠 것만 (원 설계 참고는 검토 탭에서)
     renderStatus(); renderSide(opts); save();
   }
@@ -824,7 +826,7 @@
   const ROAD_NOTE = { car: '왕복 2차로 · 단지 안 도로', fire: '편도 1차로 · 소방차 진입', walk: '포장 보행로 · 녹지를 포장으로' };
   function roadPane() {
     const btn = ([k, t]) => `<button data-roadkind="${k}" aria-pressed="${roadDraft?.kind === k}"><i class="f-sw road ${k}"></i><span><b>${t.label}</b><small>폭 ${t.w}m · ${ROAD_NOTE[k]}</small></span></button>`;
-    const bar = roadDraft ? `<div class="f-toolbar"><span><b>${esc(C.ROAD_KINDS[roadDraft.kind].label)}</b> 그리는 중 · 점 ${roadDraft.pts.length}개${roadDraft.pts.length >= 2 ? ` · ${r1(C.roadLen(roadDraft.pts))}m` : ''}<br><small class="muted">3D 바닥을 차례로 누름 · 처음·끝 점은 기존 도로 ${ROAD_SNAP}m 안이면 붙음 · Enter 완료 · Backspace 한 점 빼기 · Esc 그만</small></span>
+    const bar = roadDraft ? `<div class="f-toolbar road"><span><b>${esc(C.ROAD_KINDS[roadDraft.kind].label)}</b> 그리는 중 · 점 ${roadDraft.pts.length}개${roadDraft.pts.length >= 2 ? ` · ${r1(C.roadLen(roadDraft.pts))}m` : ''}<small>3D 바닥을 차례로 누름 · 처음·끝 점은 기존 도로 ${ROAD_SNAP}m 안이면 붙음 · Enter 완료 · Backspace 한 점 빼기 · Esc 그만</small></span>
       <button class="btn sm primary" data-act="road-done"${roadDraft.pts.length < 2 ? ' disabled' : ''}>완료</button><button class="btn sm" data-act="road-back"${roadDraft.pts.length ? '' : ' disabled'}>한 점 빼기</button><button class="btn sm" data-roadkind="">그만</button></div>` : '';
     return `<p class="small muted">그린 도로는 도로망·주차·소방·동선 판정을 다시 계산하고, 겹치는 나무·시설·건물은 충돌로 알림. 덮인 주차면과 식재지는 수량에서 빠짐</p>
       <div class="f-items">${Object.entries(C.ROAD_KINDS).map(btn).join('')}</div>${bar}`;

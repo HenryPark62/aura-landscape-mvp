@@ -110,7 +110,7 @@ export function generate(model, opts = {}) {
   const pave = (r, v, layer, role, only) => { const q = r.map(snap); if (q[2] - q[0] < CELL || q[3] - q[1] < CELL) return; stamp(q, v, only); paving.push({ r: q, layer, role }); };
   const objects = [], texts = [], stalls = [], newBuildings = [], shrubs = [];
   // 포장 위계 (실무 관행: 주동선 판석, 주동 진입 블록, 외곽 마사토, 놀이 고무칩, 정원 디딤·쇄석). 3D가 mat 키로 재질을 고름
-  const MAT = { lounge: 'granite', road: 'ground:asphalt', ramp: 'ground:asphalt', stalls: 'ground:asphalt', trunk: 'granite', plaza: 'granite', access: 'ground:block_beige', link: 'ground:block_gray', ring: 'ground:block_dots', entry: 'ground:block_dots', apron: 'granite',
+  const MAT = { canopy: 'block_beige', road: 'ground:asphalt', ramp: 'ground:asphalt', stalls: 'ground:asphalt', trunk: 'granite', plaza: 'granite', access: 'ground:block_beige', link: 'ground:block_gray', ring: 'ground:block_dots', entry: 'ground:block_dots', apron: 'granite',
     cross: 'ground:clay', 'yard-link': 'ground:clay', 'gate-link': 'ground:clay', trail: 'ground:sand', play: 'ground:play_teal', fitness: 'ground:rubber_green', rest: 'gravel', kitchen: 'ground:sand', deck: 'woodDeck' };
   const LAY = { lane: '계획-포장-화강석판석-소방차진입로', walk: '계획-포장-보도', road: '계획-포장-아스콘-단지도로', plaza: '계획-포장-화강석판석-광장', play: '계획-포장-탄성-놀이터', trail: '계획-포장-마사토-산책로', yard: '계획-포장-보도-마당', fit: '계획-포장-탄성-운동' };
 
@@ -289,7 +289,7 @@ export function generate(model, opts = {}) {
     for (let j = 0; j + dj <= ny; j += 2) for (let i = 0; i + wi <= nx; i += 2) { if (bad[(j + dj) * (nx + 1) + i + wi] - bad[j * (nx + 1) + i + wi] - bad[(j + dj) * (nx + 1) + i] + bad[j * (nx + 1) + i]) continue;
       const r = [gx0 + i * CELL, gy0 + j * CELL, gx0 + (i + wi) * CELL, gy0 + (j + dj) * CELL], s = score(r, (r[0] + r[2]) / 2, (r[1] + r[3]) / 2); if (s > -Infinity && (!best || s > best.s + 1e-9)) best = { r, s }; }
     return best; };
-  const yards = [], laneUnder = new Uint8Array(N), plazaTrees = [];
+  const yards = [], laneUnder = new Uint8Array(N), plazaTrees = []; let cGarden = null;
   // 중앙 광장: 줄기 차로에 걸치고(소방차가 지나가는 광장), 현관들의 가운데에 가깝게
   { const P = PLAN.plaza.v; let got = null;
     for (const [w, d] of [[30, 20], [20, 30], [26, 24], [24, 26], [24, 20], [20, 24], [20, 16]]) {
@@ -300,17 +300,21 @@ export function generate(model, opts = {}) {
       say('프로그램', `중앙 광장 ${Math.round((got.r[2] - got.r[0]) * (got.r[3] - got.r[1]))}㎡ (${got.r[2] - got.r[0]}×${got.r[3] - got.r[1]}m)을 줄기 차로와 현관 가운데에`, PLAN.plaza.basis); } }
   const plaza = yards.find((y) => y.kind === 'plaza') || null;
   const gapTo = (r, q) => Math.max(0, Math.max(q[0] - r[2], r[0] - q[2]), Math.max(q[1] - r[3], r[1] - q[3]));
-  // 주민공동시설 건물: 발코니에서 10m 넘게, 광장에 붙여서 (없으면 현관 가운데에 가깝게)
+  // 주민공동시설 건물: 발코니에서 10m 넘게. 옛 관리동·경로당 자리가 있으면 그 자리에 다시 (진입·설비가 이미 닿아 있고, 동 사이 좁은 띠를 쓰지 않음)
+  //   없으면 광장에 붙여서 현관 가운데에 가깝게
+  const oldSites = removed.filter((a) => kindOf(a) === 'office').map((a) => { const q = a.pts.map(toL), xs = q.map((p) => p[0]), ys = q.map((p) => p[1]); return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]; });
   { const Cm = PLAN.community.v, ap = 1.5; let got = null;
+    const sc = oldSites.length ? (r, x, y) => -2 * Math.min(...oldSites.map((o) => Math.hypot(o[0] - x, o[1] - y))) - 0.05 * meanDoor(x, y)
+      : (r, x, y) => -meanDoor(x, y) - (plaza ? 1.5 * Math.min(40, gapTo(r, plaza.r)) : 0);
     for (const [w, d] of [[Cm.w, Cm.d], [Cm.d, Cm.w], [20, 12], [12, 20]]) {
-      const b = place(w + 2 * ap, d + 2 * ap, (c, k) => c === G.FREE && dDong[k] >= M2C(Cm.balcony), (r, x, y) => -meanDoor(x, y) - (plaza ? 1.5 * Math.min(40, gapTo(r, plaza.r)) : 0));
+      const b = place(w + 2 * ap, d + 2 * ap, (c, k) => c === G.FREE && dDong[k] >= M2C(Cm.balcony) && dOut[k] >= M2C(3), sc);
       if (b) { got = { r: [b.r[0] + ap, b.r[1] + ap, b.r[2] - ap, b.r[3] - ap], ap: b.r }; break; }
     }
     if (got) { pave(got.ap, G.WALK, LAY.yard, 'apron', (c) => c === G.FREE); stamp(got.r, G.NEWB);
       const fl = Cm.floors, ar = (got.r[2] - got.r[0]) * (got.r[3] - got.r[1]) * fl;
       newBuildings.push({ r: got.r, name: '커뮤니티센터', floors: fl }); yards.push({ kind: 'community', r: got.r, label: '커뮤니티센터' });
       const need = households * Cm.per;
-      say('프로그램', `주민공동시설 건물 ${Math.round(ar)}㎡ (${fl}층: 경로당·어린이집·작은도서관·다함께돌봄센터)을 ${plaza ? '광장 옆' : '단지 가운데'}에. 총량 ${Math.round(need)}㎡ 가운데 실내분`, PLAN.community.basis); refresh(); } }
+      say('프로그램', `주민공동시설 건물 ${Math.round(ar)}㎡ (${fl}층: 경로당·어린이집·작은도서관·다함께돌봄센터)을 ${oldSites.length ? '옛 관리동 자리' : plaza ? '광장 옆' : '단지 가운데'}에. 총량 ${Math.round(need)}㎡ 가운데 실내분`, PLAN.community.basis); refresh(); } }
   const comm = yards.find((y) => y.kind === 'community') || null;
   // 어린이놀이터 2곳: 현관을 두 무리로 나눠 무리마다 가까운 곳. 도로·주차장 3m, 발코니 10m, 동에서 25m 안 (저층 창에서 보임)
   { const Pl = PLAN.play.v, total = Pl.base + Pl.per * households, n = Pl.n;
@@ -337,10 +341,24 @@ export function generate(model, opts = {}) {
     const b = place(Ft.w, Ft.d, (c, q) => c === G.FREE && dDong[q] >= M2C(10), (r, x, y) => (anchor ? -gapTo(r, anchor) : 0) - 0.2 * meanDoor(x, y)) || place(Ft.d, Ft.w, (c, q) => c === G.FREE && dDong[q] >= M2C(10), (r, x, y) => (anchor ? -gapTo(r, anchor) : 0) - 0.2 * meanDoor(x, y));
     if (b) { pave(b.r, G.YARD, LAY.fit, 'fitness', (c) => c === G.FREE); yards.push({ kind: 'fitness', r: b.r, label: '주민운동시설' }); say('프로그램', '주민운동시설을 커뮤니티센터 가까이, 발코니에서 10m 넘게', PLAN.fitness.basis); refresh(); } }
 
-  // 커뮤니티 라운지 마당: 아치 회랑 2층 티하우스(HD-FAC-007, 12×6m) + 곡선 리브 벤치. 광장·커뮤니티센터 가까이, 발코니에서 10m
-  { const anchor = comm ? comm.r : plaza ? plaza.r : null; let got = null;
-    for (const [w, d] of [[18, 11], [11, 18], [16, 10], [10, 16]]) { const b = place(w, d, (c, q) => c === G.FREE && dDong[q] >= M2C(10) && dOut[q] >= M2C(5), (r, x, y) => (anchor ? -gapTo(r, anchor) : 0) - 0.1 * meanDoor(x, y)); if (b) { got = b; break; } }
-    if (got) { pave(got.r, G.YARD, LAY.yard, 'lounge', (c) => c === G.FREE); yards.push({ kind: 'lounge', r: got.r, label: '라운지마당' }); refresh(); say('프로그램', '커뮤니티 라운지 마당(아치 회랑 티하우스)을 커뮤니티센터·광장 가까이', '실무 관행: 커뮤니티 정원 · 서울 주거만족도 휴게 .278'); } }
+  // 커뮤니티 정원: 커뮤니티센터 앞 잔디 정원을 사이에 두고 아치 회랑 2층 티하우스(HD-FAC-007, 16×8m, 주민 카페). 건축물이라 건축면적·동 이격 검사를 받음
+  //   센터와 8~16m 떨어져 마주 보게 (가운데가 정원), 발코니에서 12m, 대지 경계 3m
+  if (comm) { const T = { w: 16, d: 8 }, ap = 1.5; /* 사례 추정 12×6m를 4/3배: 24×14m 커뮤니티센터와 정원을 사이에 두고 마주 보는 짝 건물로 읽히게 */ let got = null; const cc = [(comm.r[0] + comm.r[2]) / 2, (comm.r[1] + comm.r[3]) / 2];
+    for (const [w, d] of [[T.w, T.d], [T.d, T.w]]) { const b = place(w + 2 * ap, d + 2 * ap, (c, k) => c === G.FREE && dDong[k] >= M2C(12) && dOut[k] >= M2C(3), (r) => { const g = gapTo(r, comm.r); return g < 8 || g > 18 ? -Infinity : -Math.abs(g - 11); }); if (b) { got = { r: [b.r[0] + ap, b.r[1] + ap, b.r[2] - ap, b.r[3] - ap], ap: b.r }; break; } }
+    if (got) { pave(got.ap, G.WALK, LAY.yard, 'apron', (c) => c === G.FREE); stamp(got.r, G.NEWB);
+      const tc = [(got.r[0] + got.r[2]) / 2, (got.r[1] + got.r[3]) / 2], longX = got.r[2] - got.r[0] >= got.r[3] - got.r[1];
+      const face = longX ? [0, Math.sign(cc[1] - tc[1]) || 1] : [Math.sign(cc[0] - tc[0]) || 1, 0];   // 아치 정면은 커뮤니티센터(정원) 쪽
+      newBuildings.push({ r: got.r, name: '커뮤니티 티하우스', floors: 2, asset: 'archTeahouse', face });
+      // 두 건물 사이 잔디 정원 (나무 무리를 넣지 않고 정자목 한 그루 + 곡선 벤치)
+      const t = got.r, c = comm.r, sepY = Math.max(c[1] - t[3], t[1] - c[3]) >= Math.max(c[0] - t[2], t[0] - c[2]);
+      cGarden = sepY ? [Math.max(c[0], t[0]), (t[3] < c[1] ? t[3] : c[3]) + ap, Math.min(c[2], t[2]), (t[3] < c[1] ? c[1] : t[1]) - ap]
+        : [(t[2] < c[0] ? t[2] : c[2]) + ap, Math.max(c[1], t[1]), (t[2] < c[0] ? c[0] : t[0]) - ap, Math.min(c[3], t[3])];
+      if (cGarden[2] - cGarden[0] < 4 || cGarden[3] - cGarden[1] < 4) cGarden = null;
+      say('프로그램', `커뮤니티센터 앞 정원 건너편에 주민 카페 티하우스 2층 ${T.w * T.d * 2}㎡ (건축물, 아치 정면이 정원 쪽)`, '실무 관행: 커뮤니티 정원 · 서울 주거만족도 휴게 .278'); refresh(); } }
+  // 보호자 쉼터 마당: 곡선 캐노피 티하우스(HD-FAC-006, 14×5m). 놀이마당 옆에서 아이를 지켜보며 쉬는 자리
+  { const plays = yards.filter((y) => y.kind === 'play'); let got = null;
+    if (plays.length) for (const [w, d] of [[17, 8], [8, 17], [16, 7], [7, 16]]) { const b = place(w, d, (c, q) => c === G.FREE && dDong[q] >= M2C(8) && dOut[q] >= M2C(4), (r) => -Math.min(...plays.map((p) => gapTo(r, p.r)))); if (b && Math.min(...plays.map((p) => gapTo(b.r, p.r))) <= 25) { got = b; break; } }
+    if (got) { pave(got.r, G.YARD, LAY.yard, 'canopy', (c) => c === G.FREE); yards.push({ kind: 'canopy', r: got.r, label: '보호자쉼터' }); refresh(); say('프로그램', '놀이마당 옆 25m 안에 보호자 쉼터(곡선 캐노피)', '실무 관행: 놀이터 보호자 시선 확보 · CPTED 자연감시'); } }
   // 휴게정원·텃밭: 이미 놓은 마당들과 멀리 떨어진 빈 띠에 (프로그램이 한 띠에 몰리지 않게). 발코니에서 8m 넘게
   { const cen = (r) => [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2], spread = (x, y) => Math.min(40, ...yards.map((q) => { const c = cen(q.r); return Math.hypot(c[0] - x, c[1] - y); }));
     for (const [kind, label, sizes, basis] of [['rest', '휴게정원', [[16, 10], [10, 16], [12, 8], [8, 12]], '서울 주거만족도 경로계수: 녹지 .358 · 휴게 .278'], ['kitchen', '텃밭', [[14, 8], [8, 14], [10, 6]], '서울특별시 건축 조례 (공동 텃밭 면적의 1/2을 조경시설 면적에 산입)']]) {
@@ -355,7 +373,8 @@ export function generate(model, opts = {}) {
   const connect = (r, role) => { const src = (c0, c) => { const i = c % nx, j = (c - i) / nx, x = cx(i), y = cy(j); return x > r[0] - 1.6 && x < r[2] + 1.6 && y > r[1] - 1.6 && y < r[3] + 1.6 && !(x > r[0] && x < r[2] && y > r[1] && y < r[3]); };
     const rt = route(src, (c, k) => isNet(c) && !(cx(k % nx) > r[0] - 2 && cx(k % nx) < r[2] + 2 && cy((k / nx) | 0) > r[1] - 2 && cy((k / nx) | 0) < r[3] + 2), walkW / 2, 0, { srcAny: true, turn: 8, reuse: 1 });
     if (rt && rt.len < 120) { lay(rt.pts, walkW, G.WALK, LAY.walk, role, walkOver); refresh(); return true; } return false; };
-  for (const y of yards) if (y.kind === 'play' || y.kind === 'fitness' || y.kind === 'rest' || y.kind === 'kitchen' || y.kind === 'lounge') { connect(y.r, 'yard-link'); }
+  for (const y of yards) if (y.kind === 'play' || y.kind === 'fitness' || y.kind === 'rest' || y.kind === 'kitchen' || y.kind === 'canopy') { connect(y.r, 'yard-link'); }
+  for (const nb of newBuildings) if (nb.asset) connect([nb.r[0] - 2, nb.r[1] - 2, nb.r[2] + 2, nb.r[3] + 2], 'yard-link');
   if (comm) { const a = yards.find((y) => y.kind === 'community'); connect([a.r[0] - 2, a.r[1] - 2, a.r[2] + 2, a.r[3] + 2], 'yard-link'); }
   // 동 앞면(발코니 쪽) 보행로에서 맞은편 길까지 샛길: 동 사이 띠를 가로지름
   let cross = 0;
@@ -407,10 +426,8 @@ export function generate(model, opts = {}) {
     } else if (y.kind === 'fitness') {
       ['허리돌리기', '파도타기', '역기올리기', '달리기운동', '어깨유연성운동'].forEach((nm, k) => put('fitness', nm, ...L((k + 0.5) / 5, 0.5), 1.2, 1.9));
       texts.push({ x: mx - 3, y: y0 + 0.8, h: 0.9, s: '주민운동시설' });
-    } else if (y.kind === 'lounge') {
-      put('cafe', '아치회랑티하우스', ...L(0.4, 0.5), along ? 12 : 6, along ? 6 : 12, { asset: 'archTeahouse', h: 7 });
-      put('bench', '곡선벤치', ...L(0.88, 0.5), along ? 0.6 : 3.6, along ? 3.6 : 0.6, { asset: 'ribbedBench', h: 0.45 });
-      texts.push({ x: mx - 2, y: y0 + 0.8, h: 0.9, s: '라운지마당' });
+    } else if (y.kind === 'canopy') {
+      put('canopy', '곡선캐노피쉼터', ...L(0.5, 0.5), along ? 14 : 5, along ? 5 : 14, { asset: 'canopyTeahouse', h: 3.2 });
     } else if (y.kind === 'rest') {   // 휴게정원: 쇄석 마당에 문형 파고라 + 유리 다실 + 자연석 무리 + 등의자
       put('shelter', '문형파고라', ...L(0.14, 0.5), along ? 3.6 : 4.8, along ? 4.8 : 3.6, { asset: 'portalPergola', h: 3.2 });
       put('pavilion', '유리다실', ...L(0.42, 0.5), 4, 4, { asset: 'glassTeahouse', h: 4.4 });
@@ -468,6 +485,10 @@ export function generate(model, opts = {}) {
   for (const p of paving) { if (p.role !== 'trunk' && p.role !== 'access' && p.role !== 'link') continue; const [x0, y0, x1, y1] = p.r, alongX = x1 - x0 >= y1 - y0, L = alongX ? x1 - x0 : y1 - y0, n = Math.floor(L / alleeGap);
     for (let k = 0; k <= n; k++) for (const sg of [-1, 1]) { const s = (alongX ? x0 : y0) + (L - n * alleeGap) / 2 + k * alleeGap, off = sg * 1.5; const x = alongX ? s : (sg < 0 ? x0 : x1) + off, y = alongX ? (sg < 0 ? y0 : y1) + off : s; addTree(p.role === 'trunk' ? 'zelkova' : 'fringe', x, y, 'allee'); } }
   for (const [x, y] of plazaTrees) addTree('zelkova', x, y, 'plaza');   // 광장 식재대
+  // 커뮤니티 정원: 잔디 한가운데 정자목(느티나무) 한 그루, 그 그늘 옆에 곡선 리브 벤치 (소규모 정원 템플릿: 정자목 약 1주)
+  if (cGarden) { const [x0, y0, x1, y1] = cGarden, alongX = x1 - x0 >= y1 - y0, gx = (x0 + x1) / 2, gy = (y0 + y1) / 2, off = Math.min(4, ((alongX ? x1 - x0 : y1 - y0) / 2) - 3);
+    addTree('zelkova', alongX ? gx - off : gx, alongX ? gy : gy - off, 'garden');
+    objects.push({ type: 'bench', label: '곡선벤치', x: alongX ? gx + off * 0.6 : gx, y: alongX ? gy : gy + off * 0.6, w: alongX ? 7 : 2.4, d: alongX ? 2.4 : 7, rot: 0, asset: 'ribbedBench', h: 0.45 }); }
   // 정문 진입부: 진입 도로 양옆에 큰 소나무 (단지의 얼굴, 자연지반)
   for (const sg of [-1, 1]) for (const a of [3, 9, 15]) { const b = box(a, a, sg * (roadW / 2 + sd + 2.5), sg * (roadW / 2 + sd + 2.5)); addTree('pineTall', b[0], b[1], 'gate') || addTree('pine', b[0], b[1], 'gate'); }
   // 산책로 안쪽에 벚나무 줄 (걷는 경험)
@@ -485,7 +506,8 @@ export function generate(model, opts = {}) {
   // 군식: 식재지 가장자리(길·마당에서 2~7m)에 3·5·7주 무리 (꽃나무·단풍 + 상록), 넓은 띠 가운데(7m 넘게 떨어진 곳)는 잔디마당으로 비워 둠
   //   무리 가운데는 8m 격자 + 결정론 난수, 무리 안은 부등변으로 흩음 (자연형 배식)
   const GROUP = [['cherry', 'cherry', 'cherry', 'maple', 'maple'], ['dogwood', 'dogwood', 'dogwood', 'cornel', 'cornel'], ['pine', 'pine', 'pine'], ['acer', 'acer', 'acer', 'katsura', 'katsura'], ['fringe', 'fringe', 'fringe', 'yew', 'yew'], ['pine', 'pine', 'pine', 'yew', 'yew', 'maple', 'maple']];
-  const LAWN = M2C(7), isLawn = (c) => cls[c] === G.FREE && dPave[c] > LAWN && dOut[c] > M2C(8);
+  const inGarden = (c) => { if (!cGarden) return false; const x = cx(c % nx), y = cy((c / nx) | 0); return x > cGarden[0] && x < cGarden[2] && y > cGarden[1] && y < cGarden[3]; };
+  const LAWN = M2C(7), isLawn = (c) => cls[c] === G.FREE && (dPave[c] > LAWN && dOut[c] > M2C(8) || inGarden(c));
   for (let j = 8; j < ny; j += 16) for (let i = 8; i < nx; i += 16) { const key = `${seed}:grp:${i}:${j}`, x = cx(i) + (hash(key, 'x') - 0.5) * 6, y = cy(j) + (hash(key, 'y') - 0.5) * 6, c = treeCell(x, y);
     if (c < 0 || c >= N || cls[c] !== G.FREE || dPave[c] < M2C(2) || isLawn(c) || hash(key, 'p') < 0.12) continue;
     const g = GROUP[Math.floor(hash(key, 'g') * GROUP.length)], a0 = hash(key, 'a') * Math.PI * 2;
@@ -519,7 +541,7 @@ export function generate(model, opts = {}) {
   const mk = (cl, r, layer, extra = {}) => { const pts = poly(r), xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]); return { cls: cl, layer, pts, area: Math.round(areaOf(r) * 100) / 100, bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)], src: 0, plan: true, ...extra }; };
   const areas = [];
   for (const a of model.areas) if (a.cls === 'boundary' || dongs0.includes(a) || shops0.includes(a)) areas.push(a);
-  for (const nb of newBuildings) areas.push(mk('building', nb.r, '계획-주민공동시설', { name: nb.name, floors: nb.floors }));
+  for (const nb of newBuildings) areas.push(mk('building', nb.r, '계획-주민공동시설', { name: nb.name, floors: nb.floors, ...(nb.asset ? { asset: nb.asset, face: toW(nb.face).map((v, k) => v - toW([0, 0])[k]) } : {}) }));
   for (const p of paving) areas.push(mk('paving', p.r, p.layer, { role: p.role, mat: MAT[p.role] || null }));
   for (const r of rectsOf((c) => c === G.PLAZA)) areas.push(mk('paving', r, LAY.plaza, { role: 'plaza', mat: MAT.plaza }));   // 광장: 수목 식재대(구멍)를 뺀 조각들
   const greens = rectsOf((c) => c === G.FREE || c === G.BED).filter((r) => Math.min(r[2] - r[0], r[3] - r[1]) >= 1);
@@ -553,7 +575,7 @@ export function generate(model, opts = {}) {
     site: Math.round(site), households, planting: Math.round(plantA), plantingRatio: Math.round((plantA / site) * 1000) / 10, paving: Math.round(paveA),
     trees: trees.length, treesKept: kept, treesNew: trees.length - kept, treesRemoved: lost, treesRemovedByDeck: lostDeck, treeCredit: credit, treeNeed: Math.ceil(duty * PLAN.tree.v), evergreenRatio: Math.round((ever / Math.max(1, trees.length)) * 1000) / 10,
     shrubs: shrubN, shrubNeed: Math.ceil(duty * PLAN.shrub.v), cpa: Math.round(cpa * 100) / 100,
-    stalls: stalls.length, parkNeed, deckArea: Math.round(deckArea), fireZones: objects.filter((o) => o.type === 'firezone').length, buildings: dongs.length + shops.length + newBuildings.length,
+    stalls: stalls.length, parkNeed, deckArea: Math.round(deckArea), fireZones: objects.filter((o) => o.type === 'firezone').length, buildings: dongs.length + shops.length + newBuildings.filter((nb) => !nb.asset).length,   // 소방차 전용구역이 필요한 건물 (티하우스 같은 2층 소형 부속 건물 제외)
     playPads: yards.filter((y) => y.kind === 'play').length, plaza: plaza ? Math.round(areaOf(plaza.r)) : 0,
   };
   return { model: out, plan: { anchors: { entrances: [{ x: toW(gate.p)[0] + toW([U[0], U[1]])[0] * 0.5, y: toW(gate.p)[1] + toW([U[0], U[1]])[1] * 0.5 }] }, lawns: lawns.map((r) => poly(r)), theta: th, grid: { x0: gx0, y0: gy0, nx, ny, cell: CELL }, cls, deck, deckRects: deckRects.map((r) => poly(r)), yards: yards.map((y) => ({ ...y, pts: poly(y.r) })), doors: doors.map((d) => toW([d.x, d.y])), removed: removed.map((a) => a.name || null), metrics, log } };

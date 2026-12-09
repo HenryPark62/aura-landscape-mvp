@@ -25,12 +25,18 @@ const rectOf = (a) => { const xs = a.pts.map((p) => p[0]), ys = a.pts.map((p) =>
 const gap = (r, q) => Math.max(0, Math.max(q[0] - r[2], r[0] - q[2]), Math.max(q[1] - r[3], r[1] - q[3]));
 const dongs = bld(m).filter((a) => /^\d+동$/.test(a.name || '')), roles = (r) => m.areas.filter((a) => a.cls === 'paving' && a.role === r);
 
-t('동 배치·층수는 그대로, 관리동·동 경비실은 없애고 커뮤니티센터 하나로', () => {
+t('동 배치·층수는 그대로, 관리동·동 경비실은 없애고 옛 관리동 자리에 커뮤니티센터 + 티하우스', () => {
   const key = (a) => `${a.name}/${a.floors}/${JSON.stringify(a.pts)}`;
   assert.deepEqual(dongs.map(key).sort(), bld(before).filter((a) => /^\d+동$/.test(a.name || '')).map(key).sort());
-  assert.equal(dongs.length, 6); assert.equal(bld(m).length, 8);   // 동 6 + 상가 + 커뮤니티센터
+  assert.equal(dongs.length, 6); assert.equal(bld(m).length, 9);   // 동 6 + 상가 + 커뮤니티센터 + 티하우스
   const com = bld(m).find((a) => a.name === '커뮤니티센터'); assert.ok(com && com.floors === 2);
   assert.equal(Z.annexKind(m, com), 'community');
+  // 주민 카페 티하우스: 에셋 건물(건축물로 집계), 아치 정면이 커뮤니티센터 쪽, 둘 사이 8~18m 정원
+  const tea = m.areas.find((a) => a.cls === 'building' && a.asset === 'archTeahouse');
+  assert.ok(tea, '티하우스 건물'); assert.equal(Z.annexKind(m, tea), 'teahouse'); assert.equal(tea.floors, 2);
+  { const g = gap(rectOf(tea), rectOf(com)); assert.ok(g >= 8 && g <= 18, `센터와 ${g}m`);
+    const tc = [(tea.bb[0] + tea.bb[2]) / 2, (tea.bb[1] + tea.bb[3]) / 2], cc = [(com.bb[0] + com.bb[2]) / 2, (com.bb[1] + com.bb[3]) / 2];
+    assert.ok(tea.face[0] * (cc[0] - tc[0]) + tea.face[1] * (cc[1] - tc[1]) > 0, '정면이 센터 쪽'); }
   for (const d of dongs) assert.ok(gap(rectOf(com), rectOf(d)) >= Plan.PLAN.community.v.balcony - 2.6, `${d.name}에서 ${gap(rectOf(com), rectOf(d))}m`);   // 발코니 10m (계단실 2.5m 포함한 외곽 기준)
   assert.equal(g.plan.removed.length, 7);
 });
@@ -76,7 +82,7 @@ t('중앙 광장 600㎡ 이상(짧은 변 14~21m), 어린이놀이터 2곳은 �
   // 휴게정원·텃밭은 다른 마당과 떨어진 띠에 (한 띠에 몰지 않음), 마당마다 에셋 키트
   const cen = (y) => [(y.r[0] + y.r[2]) / 2, (y.r[1] + y.r[3]) / 2], rest = g.plan.yards.find((y) => y.kind === 'rest'), kit = g.plan.yards.find((y) => y.kind === 'kitchen');
   assert.ok(rest && kit); for (const y of plays) assert.ok(Math.hypot(cen(rest)[0] - cen(y)[0], cen(rest)[1] - cen(y)[1]) >= 35);
-  for (const k of ['netTower', 'glassTeahouse', 'mirrorPond', 'mossyRocks', 'archTeahouse', 'portalPergola', 'ribbedBench']) assert.ok(m.objects.some((o) => o.asset === k), k);
+  for (const k of ['netTower', 'glassTeahouse', 'mirrorPond', 'mossyRocks', 'portalPergola', 'ribbedBench', 'canopyTeahouse']) assert.ok(m.objects.some((o) => o.asset === k), k);
   assert.ok(m.objects.filter((o) => o.type === 'garden').length >= 6 && m.objects.filter((o) => o.type === 'fitness').length === 5);
   assert.equal(m.objects.filter((o) => o.type === 'play' && o.w > 5).length, 2); assert.ok(m.objects.filter((o) => o.type === 'bench').length >= 8);   // 놀이터 둘레 보호자 자리
   for (const a of m.areas.filter((q) => q.cls === 'paving')) assert.ok(a.mat, `포장 재질 없음: ${a.role}`);   // 포장 위계
