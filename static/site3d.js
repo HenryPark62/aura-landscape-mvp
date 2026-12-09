@@ -1822,6 +1822,10 @@ export function mount(el, opts0) {
     camera.position.set(X + dist * Math.cos(e) * Math.cos(a), hy + dist * Math.sin(e), Z - dist * Math.cos(e) * Math.sin(a));
     controls.update();
   };
+  // 녹화·캡처용: 캔버스 비율 위치(fx, fy) → 그 아래 땅의 도면 좌표, 도면 좌표(높이 h m) → 캔버스 비율 위치
+  el.__pick = (fx, fy) => { const b = renderer.domElement.getBoundingClientRect(); return hitAt({ clientX: b.left + b.width * fx, clientY: b.top + b.height * fy }).pt; };
+  el.__proj = (x, y, h = 0) => { const [X, Z] = P(x, y), v = new THREE.Vector3(X, TY(X, Z) + h, Z).project(camera); return [(v.x + 1) / 2, (1 - v.y) / 2, v.z < 1]; };
+  el.__bldg = () => buildings.map((b) => { const xs = b.pts.map((q) => q[0]), ys = b.pts.map((q) => q[1]); return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2, w: Math.max(...xs) - Math.min(...xs), d: Math.max(...ys) - Math.min(...ys), h: (b.floors || 15) * 3 }; });
   // 개발용 측정 스위치 (성능 검토: 하나씩 꺼서 비교). 화면 기본값은 바꾸지 않음
   el.__perf = ({ shadows, ao, trees, shrubs } = {}) => {
     if (shadows !== undefined) { sun.castShadow = shadows; }
