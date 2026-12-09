@@ -116,8 +116,8 @@
           <h1>조경 도면을 올리면<br>3D로 세워 보고, 고친 내용은 도면으로 돌아감</h1>
           <ol class="f-flow"><li><b>1</b>DWG·DXF 도면 올리기</li><li><b>2</b>3D에서 보고 고치기</li><li><b>3</b>수정 도면·준공도면 받기</li></ol>
           <div class="f-drop" id="drop">
-            <input type="file" id="file" accept=".dxf,.dwg,.json" multiple hidden>
-            <p><b>DWG·DXF 파일을 여기에 끌어 놓기</b><br><span class="muted small">배경도와 식재·시설 도면을 한 번에 여러 장 · 외부참조로 묶인 도면은 같은 자리에 합침</span></p>
+            <input type="file" id="file" accept=".dxf,.dwg,.json,.zip,.shp,.dbf,.shx,.prj,.cpg" multiple hidden>
+            <p><b>DWG·DXF 파일을 여기에 끌어 놓기</b><br><span class="muted small">배경도와 식재·시설 도면을 한 번에 여러 장 · 외부참조로 묶인 도면은 같은 자리에 합침 · 수치지도(zip·SHP·DXF)를 함께 올리면 땅 높이까지</span></p>
             <div class="f-drop-btns"><button class="btn primary" data-act="pick">파일 고르기</button><button class="btn" data-act="sampleset">예시 단지 묶음 3장</button><button class="btn" data-act="sample">예시 광장 1장</button></div>
           </div>
           ${msg ? `<p class="f-msg warn">${esc(msg)}</p>` : ''}
@@ -142,7 +142,7 @@
     const docs = MODEL.docs || [];
     $app.innerHTML = `<div class="page-title"><div><h1>${esc(S.name || '도면')}</h1><p class="muted">레이어 이름으로 자동 구분한 결과. 맞으면 바로 3D로 넘어가면 됨</p></div>
         <div class="f-title-btns"><button class="btn" data-act="reopen">다른 도면</button><button class="btn" data-act="addfile">도면 더하기</button><button class="btn primary" data-go="2">3D로 보기 →</button></div></div>
-      <input type="file" id="file" accept=".dxf,.dwg,.json" multiple hidden>
+      <input type="file" id="file" accept=".dxf,.dwg,.json,.zip,.shp,.dbf,.shx,.prj,.cpg" multiple hidden>
       ${msg ? `<p class="f-msg warn">${esc(msg)}</p>` : ''}
       <div class="f-load">
         <div class="f-sheet">${PL.planSvg(CUR, { mode: 'design', title: '원 설계 도면' })}</div>
@@ -150,6 +150,7 @@
           <dl class="f-facts">
             <div><dt>대지</dt><dd>${CK.site_m2}㎡</dd></div>
             <div><dt>현장 앵커</dt><dd>${ANCHORS ? `시설 ${(ANCHORS.objects || []).length}·통로 ${(ANCHORS.passages || []).length}·옹벽 ${(ANCHORS.retaining || []).length}${ANCHORS.terrain ? '·지형 격자' : ''}` : '없음 (도면 더하기로 .json)'}</dd></div>
+            <div><dt>지형</dt><dd>${ANCHORS && ANCHORS.terrain ? esc(((ANCHORS._mapReport && ANCHORS._mapReport.text) || '지형 격자 (앵커)').split(' · ')[0].replace(/^지형: /, '')) : '평지 <small>수치지도를 도면 더하기로</small>'}</dd></div>
             <div><dt>식재지</dt><dd>${CK.planting_m2}㎡</dd></div>
             <div><dt>교목</dt><dd>${CK.trees}주 <small>상록 ${CK.evergreen}</small></dd></div>
             <div><dt>관목</dt><dd>${CK.shrubs}주 <small>관목군 ${CK.shrubmass_m2}㎡</small></dd></div>
@@ -160,6 +161,7 @@
           ${(MODEL.missingXrefs || []).length ? `<p class="f-msg small">외부참조 ${MODEL.missingXrefs.map(esc).join(', ')} 파일 없음 · 함께 올리면 반영됨 (도곽·열쇠도면이면 없어도 됨)</p>` : ''}
           <p class="small muted">단위 ${MODEL.units} · 레이어 ${MODEL.layers.length}개 · ${DOC.enc === 'euc-kr' ? '한글 cp949' : 'UTF-8'}${MODEL.speciesBlocks ? ` · 수종 표기 연결 ${MODEL.speciesBlocks}종` : ''}</p>
           ${warn.map((w) => `<p class="f-msg warn small">${esc(w)}</p>`).join('')}
+          ${((ANCHORS && ANCHORS._mapReport && ANCHORS._mapReport.skipped) || []).map((w) => `<p class="f-msg small">수치지도 · ${esc(w)}</p>`).join('')}
           ${CONF.length ? `<p class="f-msg small">원 설계에서 이미 ${[(n => n && `충돌 ${n}건`)(CONF.filter((c) => c.sev === '충돌').length), (n => n && `주의 ${n}건`)(CONF.filter((c) => c.sev !== '충돌').length)].filter(Boolean).join(' · ')} 확인 · 2단계에서 위치 표시</p>` : ''}
           <details class="f-layers" ${unknown.length ? 'open' : ''}><summary>레이어 구분 고치기${unknown.length ? ` · 구분 못 한 레이어 ${unknown.length}개` : ''}</summary>
             <table><thead><tr><th>레이어</th><th>개수</th><th>구분</th></tr></thead><tbody>
@@ -187,13 +189,54 @@
   }
 
   // 여러 장: 같은 이름은 새 파일로 바꿈. append면 지금 묶음에 더함
-  async function readFiles(list, append = false) {
+  // 수치지도·지적 파일: zip·SHP 묶음, 수치지도 DXF(레이어가 지형지물 코드). 도면 DXF와는 내용으로 구분
+  const MAP_EXT = /\.(zip|shp|dbf|shx|prj|cpg)$/i;
+  async function splitMaps(list) {
+    const maps = [], rest = [];
+    for (const f of list) {
+      if (MAP_EXT.test(f.name)) { maps.push({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) }); continue; }
+      if (/\.dxf$/i.test(f.name)) {
+        const data = new Uint8Array(await f.arrayBuffer()), MD = await import('./mapdata.js');
+        if (MD.isMapDxf(new TextDecoder('euc-kr').decode(data.subarray(0, 400000)))) { maps.push({ name: f.name, data }); continue; }
+      }
+      rest.push(f);
+    }
+    return { maps, rest };
+  }
+  // 도면과 맞춰 지형 격자·지적선을 만들어 앵커에 넣음 (이 브라우저 저장소에만)
+  async function applyMaps(mfiles) {
+    busy('수치지도 읽는 중'); await tick();
+    const MD = await import('./mapdata.js');
+    const { maps, parcels } = await MD.ingest(mfiles);
+    busy('도면과 지도 맞추는 중'); await tick();
+    const tr = MD.buildTerrain(MODEL, maps), pr = MD.buildParcels(MODEL, parcels, tr.xform), sum = MD.summary(tr.report, pr.report);
+    ANCHORS = { ...(ANCHORS || {}) };
+    if (tr.terrain) ANCHORS.terrain = tr.terrain;
+    if (pr.parcels) ANCHORS.parcels = pr.parcels;
+    ANCHORS._mapReport = { text: sum.text || (ANCHORS.terrain ? '지형 격자 (이전 자료)' : ''), skipped: sum.skipped };
+    if (!tr.terrain && !pr.parcels && !sum.skipped.length) ANCHORS._mapReport.skipped = ['읽을 수 있는 등고선·건물·지적이 없음 (수치지도 Ver2.0 zip·SHP 또는 v1.0 DXF)'];
+    try { await IDB.put('anchors', ANCHORS); } catch { /* 저장 못 해도 이번 화면에서는 씀 */ }
+  }
+  async function readFiles(list0, append = false) {
     msg = null;
+    let list = [...list0], mapFiles = [];
+    if (list.some((f) => MAP_EXT.test(f.name) || /\.dxf$/i.test(f.name))) { busy('파일 살펴보는 중'); await tick(); ({ maps: mapFiles, rest: list } = await splitMaps(list)); busy(null); }
+    // 수치지도만 더함: 지금 도면과 맞춰 지형을 만들고 3D를 다시 그림
+    if (mapFiles.length && !list.some((f) => /\.(dxf|dwg|json)$/i.test(f.name))) {
+      if (!MODEL) { msg = '수치지도는 도면과 함께 올려 주세요 (도면 건물로 위치를 맞춤)'; render(); return; }
+      try { await applyMaps(mapFiles); } catch (e) { msg = `수치지도를 읽지 못함: ${e.message}`; }
+      busy(null);
+      if (viewer) { viewer.dispose(); viewer = null; }
+      const st = document.getElementById('stage');
+      if (st && S.step === 2) { st.innerHTML = '<p class="viewer-msg">3D 불러오는 중…</p>'; loadViewer(); } else render();
+      return;
+    }
     // 현장 앵커(.json): 도면에서 알 수 없는 출입구·문주·방음벽 위치 (구획 계층 zones.js가 씀). 도면과 함께 올리거나 따로 더함
     const aj = [...list].find((f) => /\.json$/i.test(f.name));
     if (aj) {
       try { ANCHORS = JSON.parse(await aj.text()); await IDB.put('anchors', ANCHORS); } catch (e) { msg = `앵커 파일을 읽지 못함: ${e.message}`; }
-      if ([...list].length === 1) {   // 앵커만 더함: 3D를 새 앵커로 다시 그림
+      if ([...list].length === 1) {   // 앵커만 더함(수치지도와 함께일 수 있음): 3D를 새 앵커로 다시 그림
+        if (mapFiles.length && MODEL) { try { await applyMaps(mapFiles); } catch (e) { msg = `수치지도를 읽지 못함: ${e.message}`; } busy(null); }
         if (viewer) { viewer.dispose(); viewer = null; }
         const st = document.getElementById('stage');
         if (st && S.step === 2) { st.innerHTML = '<p class="viewer-msg">3D 불러오는 중…</p>'; loadViewer(); } else render();
@@ -219,6 +262,7 @@
       busy('도면 합치는 중'); await tick();
       S.layerMap = {}; S.changes = []; S.sel = null;
       openSet(out); await storeFiles();
+      if (mapFiles.length) { try { await applyMaps(mapFiles); } catch (e) { msg = `수치지도를 읽지 못함: ${e.message}`; } }
     } catch (e) {
       msg = `도면을 읽지 못함: ${e.message}`;
       if (!append) MODEL = null;
