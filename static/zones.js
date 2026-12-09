@@ -239,13 +239,7 @@ export function build(model, opts = {}) {
   const onWalk = (poly) => walkPolys.find((w) => overlaps(poly, w.poly));
   const cleared = [];   // { id, label, kind: 'object'|'stall', walk }
   for (const o of model.objects || []) { if (o.deleted) continue; const fp = footprint(o), w = fp && onWalk(fp); if (w) cleared.push({ id: o.id, label: o.label || o.type, kind: 'object', walk: w.wk.label || '보행 동선', x: o.x, y: o.y }); }
-  const clearedIds = new Set(cleared.map((c) => c.id));
-  const occD = (model.objects || []).filter((o) => !clearedIds.has(o.id)).map((o) => { const poly = footprint(o); return poly && { poly, x: o.x, y: o.y, r: Math.max(o.w || 0, o.d || 0, 1), id: o.id, tree: o.cat === 'tree', what: `${o.id} ${o.label || ''}`.trim() }; }).filter(Boolean);
-  const hitOf = (poly, list) => { const xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1]), mx = (Math.min(...xs) + Math.max(...xs)) / 2, my = (Math.min(...ys) + Math.max(...ys)) / 2, R = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-    for (const f of list) if (Math.abs(f.x - mx) < R + f.r && Math.abs(f.y - my) < R + f.r && overlaps(poly, f.poly)) return f; return null; };
-  const hitAny = (poly) => hitOf(poly, occD) || hitOf(poly, foot);
-  const addFoot = (o, poly) => { const xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1]); foot.push({ poly, x: o.x, y: o.y, r: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)), type: o.type, rule: o.rule, what: FOOT_LABEL[o.type] || o.type }); };
-  // 현관 계단 (opts.height: 땅 높이 함수 h(x, y) m, 지형이 있을 때): 자리는 규칙 시설·자동 차도가 피하고, 도면 객체와 겹치면 충돌로 알림
+  // 현관 계단 (opts.height: 땅 높이 함수 h(x, y) m, 지형이 있을 때). 지형 단차로 꼭 있어야 하는 계단이라 계단 자리의 도면 수목은 치움 (cleared '계단 확보')
   const stairs = [];
   if (opts.height) for (const a of model.areas) {
     if (a.cls !== 'building' || !a.pts || a.pts.length < 3) continue;
@@ -253,10 +247,19 @@ export function build(model, opts = {}) {
     if (Math.abs(ar) / 2 < 150) continue;   // 경비실·부속동 제외
     for (const st of entrySteps(a.pts, opts.height)) {
       st.building = a.name || null; stairs.push(st);
-      const so = { type: 'stairs', x: st.x, y: st.y, poly: st.poly, rule: 'entry' }, hd = hitOf(st.poly, occD);
-      if (hd) conflicts.push({ sev: '충돌', kind: '현관 계단·도면 겹침', a: hd.id, b: null, msg: `${hd.what}: 현관 계단(지형 단차 ${st.drop.toFixed(1)}m)과 겹침`, x: hd.x, y: hd.y, r: 1, cause: 'anchor' });
-      addFoot(so, st.poly);
+      for (const o of model.objects || []) { if (o.deleted || o.cat !== 'tree' || cleared.some((c) => c.id === o.id)) continue; const fp = footprint(o); if (fp && overlaps(fp, st.poly)) cleared.push({ id: o.id, label: o.label || o.type, kind: 'object', why: `현관 계단(지형 단차 ${st.drop.toFixed(1)}m) 자리라 치움`, x: o.x, y: o.y }); }
     }
+  }
+  const clearedIds = new Set(cleared.map((c) => c.id));
+  const occD = (model.objects || []).filter((o) => !clearedIds.has(o.id)).map((o) => { const poly = footprint(o); return poly && { poly, x: o.x, y: o.y, r: Math.max(o.w || 0, o.d || 0, 1), id: o.id, tree: o.cat === 'tree', what: `${o.id} ${o.label || ''}`.trim() }; }).filter(Boolean);
+  const hitOf = (poly, list) => { const xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1]), mx = (Math.min(...xs) + Math.max(...xs)) / 2, my = (Math.min(...ys) + Math.max(...ys)) / 2, R = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+    for (const f of list) if (Math.abs(f.x - mx) < R + f.r && Math.abs(f.y - my) < R + f.r && overlaps(poly, f.poly)) return f; return null; };
+  const hitAny = (poly) => hitOf(poly, occD) || hitOf(poly, foot);
+  const addFoot = (o, poly) => { const xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1]); foot.push({ poly, x: o.x, y: o.y, r: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)), type: o.type, rule: o.rule, what: FOOT_LABEL[o.type] || o.type }); };
+  // 현관 계단 자리: 규칙 시설·자동 차도가 피함. 계단에 걸린 도면 시설(분리수거장 등)은 그대로 두고 충돌로 알림 (수목은 위에서 치움)
+  for (const st of stairs) {
+    for (const f of occD) if (!f.tree && overlaps(st.poly, f.poly)) conflicts.push({ sev: '충돌', kind: '현관 계단·도면 겹침', a: f.id, b: null, msg: `${f.what}: 현관 계단(지형 단차 ${st.drop.toFixed(1)}m)과 겹침`, x: f.x, y: f.y, r: 1, cause: 'anchor' });
+    addFoot({ type: 'stairs', x: st.x, y: st.y, poly: st.poly, rule: 'entry' }, st.poly);
   }
   // 현장 앵커 차도(passages road: true)도 시설처럼: 도면 시설·수목 줄기가 그 위에 있으면 충돌로 알림 (차도는 그대로, 객체는 치우지 않음)
   for (const pg of anchors.passages || []) {
@@ -729,7 +732,9 @@ export function build(model, opts = {}) {
   // 비울 자리 [x, y, 반폭]: 문주·보행 문주·출입구 (방음벽·울타리·가로수가 막지 않게)
   // 보행 문주 반폭: 에셋 폭 × 배율 s(앵커) / 2 + 0.33m (배율 1이면 2.7m)
   const sx = (o) => (Array.isArray(o.s) ? o.s[0] : o.s || 1);
-  const openings = [...(anchors.objects || []).filter((o) => /^(pedgate|gate)$/.test(o.type)).map((o) => [o.x, o.y, o.type === 'gate' ? 16 : FOOT.pedgate[0] * sx(o) / 2 + 0.33]),
+  // 문주·쪽문은 현장 앵커와 도면 객체 둘 다 (도면에 그린 보행 쪽문도 방음벽·울타리·가로수가 막지 않게). 도면 객체에 폭(w)이 있으면 그 폭
+  const gateObjects = [...(anchors.objects || []), ...(model.objects || [])].filter((o) => !o.deleted && /^(pedgate|gate)$/.test(o.type));
+  const openings = [...gateObjects.map((o) => [o.x, o.y, o.type === 'gate' ? 16 : (o.w ? o.w * sx(o) : FOOT.pedgate[0] * sx(o)) / 2 + 0.33]),
     ...(anchors.entrances || []).map((e) => [e.x, e.y, 4]), ...entrances.filter((e) => e.edge).map((e) => [e.edge.at[0], e.edge.at[1], e === autoGate ? 15.5 : 4])];
   const layerName = (l) => String(l.layer || '').replace(/^.*\$0\$/, '');
   const WALL_LAYER = opts.wallLayer || /방음|NOISE|SOUND.?(WALL|BARR)/i, FENCE_LAYER = opts.fenceLayer || /울타리|담장|휀스|펜스|FENCE/i;
@@ -830,7 +835,7 @@ export function build(model, opts = {}) {
   if (planted && nbig) checks.push({ id: 'fire-zone', label: LAW.fireZone.label, ok: haveFire ? fz >= nbig : fireCovered >= nbig, value: `동 ${nbig}곳 / 전용구역 ${fz}곳${haveFire ? '' : ` (규칙 배치${fireShared ? `, ${fireShared}개 동은 이웃 동과 공유` : ''})`}`, basis: LAW.fireZone.basis });
 
   // 동선 확보로 치운 것: 허용(현장 동선이 우선)하되 검토 목록에 남김
-  for (const c of cleared) conflicts.push({ sev: '주의', kind: '동선 확보', a: c.id, b: null, msg: `${c.id ? `${c.id} ` : ''}${c.label}: 현장 ${c.walk} 확보로 치움`, x: c.x, y: c.y, r: 1, cause: 'anchor' });
+  for (const c of cleared) conflicts.push({ sev: '주의', kind: c.why ? '계단 확보' : '동선 확보', a: c.id, b: null, msg: `${c.id ? `${c.id} ` : ''}${c.label}: ${c.why || `현장 ${c.walk} 확보로 치움`}`, x: c.x, y: c.y, r: 1, cause: 'anchor' });
 
   const area = {}; for (let id = 0; id < N; id++) if (cls[id]) area[cls[id]] = (area[cls[id]] || 0) + cell * cell;
   const line = (cells) => cells.filter((_, q) => q % 4 === 0 || q === cells.length - 1).map((u) => [cx(u % nx), cy((u - (u % nx)) / nx)]);

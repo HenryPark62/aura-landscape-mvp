@@ -1331,7 +1331,7 @@ export function mount(el, opts0) {
     for (const c of present ? [] : conf) {
       const o = c.a ? m.objects.find((q) => q.id === c.a) : null;
       if (o && o.deleted) continue;
-      if (!o && !(c.cause === 'anchor' && c.x != null && c.kind !== '동선 확보')) continue;   // 도면 객체가 아닌 충돌(앵커끼리 등)은 그 자리에 링 (치운 주차면은 링 없음)
+      if (!o && !(c.cause === 'anchor' && c.x != null && c.kind !== '동선 확보' && c.kind !== '계단 확보')) continue;   // 도면 객체가 아닌 충돌(앵커끼리 등)은 그 자리에 링 (치운 주차면은 링 없음)
       const [X, Z] = o ? P(o.x, o.y) : P(c.x, c.y);
       ring(X, Z, (o ? (o.r || Math.max(o.w, o.d) / 2) : (c.r || 2)) + 0.4, c.sev === '충돌' ? C.conflict : 0xe8b43a, 0.09, 0.18);
     }

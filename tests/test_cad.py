@@ -32,7 +32,7 @@ def test_zone_rules():
     out = subprocess.run([NODE, str(ROOT / "tests" / "zones_check.mjs")], capture_output=True, text=True,
                          encoding="utf-8", timeout=240, stdin=subprocess.DEVNULL)
     assert out.returncode == 0, out.stderr[-3000:]
-    assert "zones ok 35" in out.stdout
+    assert "zones ok 36" in out.stdout
 
 
 @pytest.mark.skipif(NODE is None, reason="node 없음")

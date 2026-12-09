@@ -183,7 +183,9 @@ t('현관 계단: 현관 앞 땅이 낮으면 단·계단·난간, 자리는 규
     const last = st.steps[st.steps.length - 1]; assert.ok(last.top > last.ground && last.top - last.ground < 2 * Z.STEP.rise, `${last.top} ${last.ground}`);   // 마지막 단이 땅 가까이
     for (let k = 1; k < st.steps.length; k++) assert.ok(Math.abs(st.steps[k - 1].top - st.steps[k].top - Z.STEP.rise) < 1e-9);
   }
-  assert.ok(z8.conflicts.some((c) => c.kind === '현관 계단·도면 겹침' && c.a === 'T8'));
+  assert.ok(z8.cleared.some((c) => c.id === 'T8') && z8.conflicts.some((c) => c.kind === '계단 확보' && c.a === 'T8' && c.sev === '주의'));   // 계단 자리 수목은 치움
+  const s9 = site({ objects: [{ id: 'F8', type: 'recycle', cat: 'facility', label: '분리수거장', x: 40, y: 40.5, w: 3, d: 2, rot: 0 }] });
+  assert.ok(Z.build(s9, { height: h }).conflicts.some((c) => c.kind === '현관 계단·도면 겹침' && c.a === 'F8' && c.sev === '충돌'));   // 시설은 그대로 두고 충돌
   for (const p of z8.props) { const A = Z.footprint(p); if (A && p.type !== 'stairs') for (const st of z8.stairs) assert.ok(!Z.overlaps(A, st.poly), `${p.type}가 계단 위`); }
   for (const st of z8.stairs) assert.ok(z8.foot.some((f) => f.type === 'stairs' && Z.overlaps(f.poly, st.poly)));
   assert.equal(Z.build(s8).stairs.length, 0);   // 땅 높이가 없으면(지형 없음) 계단 없음
@@ -268,7 +270,11 @@ t('식재 섬: 닫힌 지피 외곽선은 차도가 피함', () => {
     const e = za.entrances[0].edge.at, cover = bs.reduce((s, q) => s + 10 * q.scale, 0); assert.ok(Math.abs(cover - (100 - 5.4 - 8)) < 0.01);   // 보행 문주 5.4m·차량 출입구 8m 비움
     for (const q of bs) { const half = 5 * q.scale; assert.ok(q.x + half <= e[0] - 4 + 1e-6 || q.x - half >= e[0] + 4 - 1e-6, `출입구를 막음: ${q.x}`); }
   });
-  t('가로수는 경계 바깥에 정한 간격으로, 문주 앞 5m는 비움', () => {
+  t('도면 객체로 그린 보행 쪽문도 방음벽·울타리를 비움 (앵커가 아니어도)', () => {
+  const zd = Z.build(site({ objects: [{ id: 'G1', type: 'pedgate', cat: 'facility', label: '보행 쪽문', x: 50, y: -1, w: 3, d: 1, rot: 0 }] }), { anchors: { barriers: [[[0, -2], [100, -2]]], fences: [{ pts: [[100, 0], [100, 60]] }] } });
+  for (const q of zd.props.filter((p) => p.type === 'barrier')) { const half = 5 * q.scale; assert.ok(q.x + half <= 50 - 1.5 - 0.33 + 1e-6 || q.x - half >= 50 + 1.5 + 0.33 - 1e-6, `쪽문 앞을 막음: ${q.x}`); }
+});
+t('가로수는 경계 바깥에 정한 간격으로, 문주 앞 5m는 비움', () => {
     const ts = of('streettree'); assert.ok(ts.length >= 10 && ts.length <= 13);
     assert.ok(ts.every((q) => Math.abs(q.y + 3) < 1e-6 && Math.hypot(q.x - 50, q.y + 1) >= 5));
   });
