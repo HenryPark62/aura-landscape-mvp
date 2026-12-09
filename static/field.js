@@ -212,7 +212,9 @@
   const spacing = () => CK.items.filter((i) => SPACING.includes(i.key)).map((i) => (i.ok === false && !CONF.some((c) => c.kind === SPACE_KIND[i.key] && c.cause === 'field') ? { ...i, ok: 'ref', value: `${i.value} (원 설계)` } : i));
   const needHouseholds = (i) => /세대수 (미입력|입력 필요)/.test(`${i.value} ${i.need}`);   // 결과가 아니라 입력 안내
   const badCount = () => LAW.counts.bad + spacing().filter((i) => i.ok === false).length;
-  const advice = () => (ADV = ADV || C.advise(CUR, S.profile, GUIDE));
+  // 빈 자리 찾기·충돌 없는 자리: 3D 쪽 규칙 배치 시설(소방차 전용구역·문주·계단 등)과 현장 자료도 피함
+  const zoneAvoid = (o) => !!(viewer && viewer.zoneHits && viewer.zoneHits(o).length);
+  const advice = () => (ADV = ADV || C.advise(CUR, S.profile, GUIDE, { avoid: zoneAvoid }));
   const fileInputs = (files) => files.map(f => ({ name: f.name, input: f.text, enc: f.enc }));
   function restoreStored(record) {
     openSet(fileInputs(record.files), record.state.name, { record, anchors: record.anchors });
@@ -857,7 +859,7 @@
     const badge = o.origin === 'field' ? ['field', '현장 추가'] : moved ? ['moved', `${moved}m 이동`] : ['design', '원 설계'];
     const name = o.label && o.label !== t.label ? o.label : t.label || o.label;
     const meta = [o.label && o.label !== t.label ? esc(t.label) : null, o.spec ? `${esc(C.specText(o.spec) || '')} <small class="f-spec">${esc(o.spec)}</small>` : null, o.cat === 'tree' || o.cat === 'shrub' ? `수관 ø${r1(o.r ? o.r * 2 : o.w)}m` : o.w ? `${r1(o.w)}×${r1(o.d)}m` : o.r ? `ø${r1(o.r * 2)}m` : null].filter(Boolean).join(' · ');
-    const nc = sc.length && o.cat !== 'obstacle' ? C.nearestClear(CUR, o.id) : null;
+    const nc = sc.length && o.cat !== 'obstacle' ? C.nearestClear(CUR, o.id, GUIDE, 5, zoneAvoid) : null;
     return `<section class="f-selcard ${sc.some((c) => c.sev === '충돌') ? 'bad' : sc.length ? 'mid' : ''}" aria-label="선택한 객체">
       <header><i class="f-sw ${swOf(t, o.cat)}"></i><div class="f-selname"><b>${esc(name)}</b><span>${esc(o.id)}${meta ? ` · ${meta}` : ''}</span></div>
         <span class="f-badge ${badge[0]}">${badge[1]}</span><button class="f-x" data-act="unsel" aria-label="선택 해제">×</button></header>
@@ -1057,7 +1059,7 @@
         const o = CUR.objects.find((q) => q.id === c.a && !q.deleted);
         if (!o || o.cat === 'obstacle') continue;
         if (!CONF.some((k) => k.sev === '충돌' && (k.a === o.id || k.b === o.id))) continue;   // 앞에서 옮긴 것으로 이미 풀림
-        const nc = C.nearestClear(CUR, o.id, GUIDE) || C.nearestClear(CUR, o.id, GUIDE, 10); if (!nc) continue;
+        const nc = C.nearestClear(CUR, o.id, GUIDE, 5, zoneAvoid) || C.nearestClear(CUR, o.id, GUIDE, 10, zoneAvoid); if (!nc) continue;
         moveTo(o.id, nc.x, nc.y);
         const ch = S.changes.filter((q) => q.id === o.id).pop(); if (ch && !ch.reason) ch.reason = `충돌 정리: ${c.kind}`;
         moved.push(o.id); recompute();

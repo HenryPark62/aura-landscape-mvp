@@ -1422,13 +1422,15 @@
   // 받침 있으면 '과', 없으면 '와'
   function wa(w) { const c = String(w).charCodeAt(String(w).length - 1); return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? '과' : '와'; }
   // 충돌 없는 가장 가까운 자리 (0.5m 격자, 최대 5m)
-  function nearestClear(m, id, guide = GUIDE, max = 5) {
+  // avoid(o): 화면 쪽 판정(규칙 배치 시설·현장 자료와 겹침)을 함께 피할 때. 옮긴 객체를 받아 겹치면 true
+  function nearestClear(m, id, guide = GUIDE, max = 5, avoid = null) {
     const o = m.objects.find((q) => q.id === id); if (!o) return null;
     let best = null;
     for (let dx = -max; dx <= max; dx += 0.5) for (let dy = -max; dy <= max; dy += 0.5) {
       const d = Math.hypot(dx, dy); if (!d || (best && d >= best.d)) continue;
       if (!inPoly([o.x + dx, o.y + dy], m.boundary)) continue;
       if (moveCheck(m, id, o.x + dx, o.y + dy, guide).length) continue;
+      if (avoid && avoid({ ...o, x: o.x + dx, y: o.y + dy })) continue;
       best = { x: r1(o.x + dx), y: r1(o.y + dy), d: r1(d) };
     }
     return best;
@@ -1496,6 +1498,7 @@
         const score = -Math.abs(Math.min(dmin, 8) - pref) * 10 - Math.hypot(x - ref.x, y - ref.y) * 0.05;
         if (best && score <= best.score) continue;
         if (placeCheck(cur, type, x, y, guide).length) continue;
+        if (opts.avoid && opts.avoid({ ...T, type, x, y, rot: 0 })) continue;   // 규칙 배치 시설(소방구역 등)·현장 자료와 겹치는 자리
         best = { x: r1(x), y: r1(y), score };
       }
       if (!best) break;
@@ -1521,7 +1524,8 @@
     near: { label: '인근 시설', opts: [['school', '초등학교'], ['park', '공원'], ['shops', '상가'], ['station', '지하철역'], ['river', '하천']] },
     life: { label: '생활 방식', opts: [['pet', '반려동물'], ['kids', '어린이'], ['senior', '고령자'], ['walk', '운동·산책'], ['quiet', '조용한 휴식'], ['night', '야간 산책'], ['smoke', '흡연 분리']] },
   };
-  function advise(m, prof = {}, guide = GUIDE) {
+  // extra.avoid: findSpots에 넘겨 규칙 배치 시설·현장 자료와 겹치는 자리를 뺌
+  function advise(m, prof = {}, guide = GUIDE, extra = {}) {
     const ck = checks(m, guide), it = Object.fromEntries(ck.items.map((i) => [i.key, i]));
     const has = (k, v) => (Array.isArray(prof[k]) ? prof[k].includes(v) : prof[k] === v);
     const live = m.objects.filter((o) => !o.deleted);
@@ -1540,11 +1544,11 @@
     const age = prof.age || null, can0 = (t) => TYPES[t].kinds.includes(kind);
     const ageWhy = '연령대별 선호는 주민 투표의 연령대 집계로 확인';
     if (age === 'senior' && can0('shelter')) {
-      const sp = findSpots(m, 'shelter', 1, { zone: 'lawn' }, guide);
+      const sp = findSpots(m, 'shelter', 1, { avoid: extra.avoid, zone: 'lawn' }, guide);
       out.push({ key: 'age-senior', tag: '고령', title: '식재보다 앉아 쉬는 곳 먼저: 보행로 옆 잔디에 그늘 파고라 1곳', why: `고령 입주민은 걷다가 쉬는 그늘·벤치를 식재보다 먼저 찾는 경우가 많음. 보행로와 단차 없이 연결 · ${ageWhy}`, act: addAct('shelter', sp, '옵션: 고령 휴게 그늘') });
     }
     if (age === 'young' && can0('picnic')) {
-      const sp = findSpots(m, 'picnic', 1, { zone: 'lawn' }, guide);
+      const sp = findSpots(m, 'picnic', 1, { avoid: extra.avoid, zone: 'lawn' }, guide);
       out.push({ key: 'age-young', tag: '청년·신혼', title: '잔디에 피크닉 테이블 1곳 · 반려동물 동선 검토', why: `모임·야외 식사와 반려동물 산책 수요 · ${ageWhy}`, act: addAct('picnic', sp, '옵션: 청년·신혼 모임') });
     }
     if (age === 'middle') out.push({ key: 'age-middle', tag: '중장년', title: '단지 순환 산책 동선과 운동 거점 확인', why: `아침·저녁 걷기와 가벼운 운동 수요 · ${ageWhy}` });
@@ -1554,7 +1558,7 @@
     const nearB = (o, d) => bld.some((a) => (inPoly([o.x, o.y], a.pts) ? 0 : edgeDist([o.x, o.y], a.pts)) <= d);
     if (kind === 'apt') {
       if (has('floor', 'low')) {
-        const sp = findSpots(m, 'conifer', 2, { zone: 'planting', nearBuilding: 12 }, guide);
+        const sp = findSpots(m, 'conifer', 2, { avoid: extra.avoid, zone: 'planting', nearBuilding: 12 }, guide);
         out.push({ key: 'low', tag: '저층', title: '1~3층 창 앞 시선 차단: 건물 가까운 식재지에 상록교목 2주', why: '저층 세대는 사생활 보호와 겨울철에도 유지되는 차폐가 중요', act: addAct('conifer', sp, '옵션: 저층 시선 차단'), view: 2 });
       }
       if (has('floor', 'mid')) out.push({ key: 'mid', tag: '중층', title: '7층 높이에서 보이는 모습 확인', why: '중층은 수관 윗면과 포장 패턴이 함께 보임', view: 7 });
@@ -1562,11 +1566,11 @@
     } else if (kind === 'mall') {
       const front = live.filter((o) => o.cat === 'tree' && nearB(o, 3)).length;
       out.push({ key: 'mall', tag: '상가 단지', title: front ? `매장 전면 3m 안 교목 ${front}주: 간판·진열창 가림 검토` : '매장 전면 3m 안 교목 없음: 간판·진열창 시야 확보', why: '매장 앞은 시야와 보행 공간이 우선. 그늘은 차양·파고라로 보완' });
-      const sp = findSpots(m, 'bench', 2, { zone: 'lawn' }, guide);
+      const sp = findSpots(m, 'bench', 2, { avoid: extra.avoid, zone: 'lawn' }, guide);
       out.push({ key: 'mall-rest', tag: '상가 단지', title: '이용객 대기용 벤치 2개', why: '매장 이용객과 보행 동선이 겹치지 않는 잔디 쪽', act: addAct('bench', sp, '옵션: 상가 이용객 휴식') });
       if (fl) out.push({ key: 'mall-view', tag: fl[1], title: `${fl[1]}에서 보이는 모습 확인`, why: '매장 쪽에서 본 조경 시야', view: fl[2] });
     } else {
-      const sp = findSpots(m, 'shrub', 4, { zone: 'planting', nearBuilding: 6 }, guide);
+      const sp = findSpots(m, 'shrub', 4, { avoid: extra.avoid, zone: 'planting', nearBuilding: 6 }, guide);
       out.push({ key: 'villa', tag: '주택 정원', title: '집 앞 식재지에 관목 4주로 낮은 생울타리', why: '대지 경계 울타리 안쪽으로 사생활 보호, 높이 1m 안팎으로 시야는 열어 둠', act: addAct('shrub', sp, '옵션: 주택 정원 생울타리') });
       if (fl) out.push({ key: 'villa-view', tag: fl[1], title: `${fl[1]}에서 정원 보기`, why: '거실·창에서 보이는 정원 구성 확인', view: fl[2] });
     }
@@ -1580,43 +1584,43 @@
     }
     if (has('near', 'park')) out.push({ key: 'park', tag: '공원', title: '공원 쪽 출입구에 그늘 교목으로 연결 동선', why: '단지 밖 녹지와 이어지는 산책 동선' });
     if (has('near', 'shops')) {
-      const sp = findSpots(m, 'conifer', 2, { zone: 'planting' }, guide);
+      const sp = findSpots(m, 'conifer', 2, { avoid: extra.avoid, zone: 'planting' }, guide);
       out.push({ key: 'shops', tag: '상가', title: '상가 쪽 소음·시선 차폐용 상록교목 2주', why: '상가 이용객 시선과 소음 차단', act: addAct('conifer', sp, '옵션: 상가 차폐') });
     }
     const can = (t) => TYPES[t].kinds.includes(prof.kind || 'apt');
     if (has('near', 'station')) {
-      const sp = can('bike') ? findSpots(m, 'bike', 1, { zone: 'lawn' }, guide) : [];
+      const sp = can('bike') ? findSpots(m, 'bike', 1, { avoid: extra.avoid, zone: 'lawn' }, guide) : [];
       out.push({ key: 'station', tag: '지하철역', title: sp.length ? '보행로 옆 자전거 보관대 1곳' : '역 방향 출입구 근처 자전거 보관대 공간 검토', why: '역 이용 동선. 보행폭을 줄이지 않는 위치', act: addAct('bike', sp, '옵션: 역 이용 자전거') });
     }
     if (has('near', 'river')) out.push({ key: 'river', tag: '하천', title: '빗물 침투 녹지(빗물정원) 검토', why: '하천 방향 우수 유출 저감' });
     const play = live.find((o) => o.type === 'play');
     if ((has('life', 'kids') || age === 'family') && play) {
-      const sp = findSpots(m, 'tree', 2, { zone: 'any', near: { x: play.x, y: play.y, min: 3.5, max: 9 } }, guide);
+      const sp = findSpots(m, 'tree', 2, { avoid: extra.avoid, zone: 'any', near: { x: play.x, y: play.y, min: 3.5, max: 9 } }, guide);
       out.push({ key: 'kids', tag: '어린이', title: '놀이터 주변 그늘 교목 2주', why: '여름철 놀이시설 표면 온도 저감, 보호자 대기 그늘', act: addAct('tree', sp, '옵션: 놀이터 그늘') });
     }
     if (has('life', 'senior') || age === 'senior') {
       const benches = live.filter((o) => o.type === 'bench').length;
       const walkLen = m.areas.filter((a) => a.cls === 'paving').reduce((s, a) => s + perimeter(a.pts) / 2, 0);
       const need = Math.max(0, Math.ceil(walkLen / 30) - benches);
-      const sp = need ? findSpots(m, 'bench', Math.min(need, 3), { zone: 'lawn' }, guide) : [];
+      const sp = need ? findSpots(m, 'bench', Math.min(need, 3), { avoid: extra.avoid, zone: 'lawn' }, guide) : [];
       if (!walkLen) out.push({ key: 'senior', tag: '고령자', title: '보행로가 면으로 그려지지 않아 벤치 간격 검토 불가', why: '포장 레이어를 닫힌 선으로 그리거나 레이어 구분에서 포장으로 지정하면 30m 간격 검토' });
       else out.push({ key: 'senior', tag: '고령자', title: need ? `쉬어 갈 벤치 ${Math.min(need, 3)}개 추가 (보행로 약 ${Math.round(walkLen)}m, 30m마다 1개 기준)` : `벤치 ${benches}개 · 보행로 약 ${Math.round(walkLen)}m로 30m마다 1개 충족`, why: '고령자 보행 중 휴식 간격', act: addAct('bench', sp, '옵션: 고령자 휴식') });
     }
     if (has('life', 'pet')) {
       const far = play ? { x: play.x, y: play.y, min: 8, max: 60 } : null;
-      const dp = can('dogpark') ? findSpots(m, 'dogpark', 1, { zone: 'lawn', near: far || undefined }, guide) : [];
-      const dk = !dp.length && can('drink') ? findSpots(m, 'drink', 1, { zone: 'lawn', near: far || undefined }, guide) : [];
+      const dp = can('dogpark') ? findSpots(m, 'dogpark', 1, { avoid: extra.avoid, zone: 'lawn', near: far || undefined }, guide) : [];
+      const dk = !dp.length && can('drink') ? findSpots(m, 'drink', 1, { avoid: extra.avoid, zone: 'lawn', near: far || undefined }, guide) : [];
       out.push({ key: 'pet', tag: '반려동물', title: dp.length ? '놀이터와 떨어진 잔디에 반려견 놀이터 1곳' : '놀이터와 떨어진 잔디 동선에 음수대·배변봉투함', why: '어린이 시설과 동선 분리, 잔디 훼손 관리', act: dp.length ? addAct('dogpark', dp, '옵션: 반려견 놀이터') : addAct('drink', dk, '옵션: 반려동물 음수대') });
     }
     if (has('life', 'walk') || age === 'middle') {
       const walkLen = m.areas.filter((a) => a.cls === 'paving').reduce((s, a) => s + perimeter(a.pts) / 2, 0);
-      const sp = findSpots(m, 'fitness', 1, { zone: 'lawn' }, guide);
+      const sp = findSpots(m, 'fitness', 1, { avoid: extra.avoid, zone: 'lawn' }, guide);
       out.push({ key: 'walk', tag: '운동·산책', title: `산책 동선 약 ${Math.round(walkLen)}m · 운동기구 1곳 추가`, why: '짧은 순환 동선에 운동 거점', act: addAct('fitness', sp, '옵션: 운동 거점') });
     }
     if (has('life', 'night')) {
       const walkLen = m.areas.filter((a) => a.cls === 'paving').reduce((s, a) => s + perimeter(a.pts) / 2, 0);
       const lamps = live.filter((o) => o.type === 'lamp').length, need = Math.max(0, Math.ceil(walkLen / 25) - lamps);
-      const sp = need && can('lamp') ? findSpots(m, 'lamp', Math.min(need, 4), { zone: 'lawn' }, guide) : [];
+      const sp = need && can('lamp') ? findSpots(m, 'lamp', Math.min(need, 4), { avoid: extra.avoid, zone: 'lawn' }, guide) : [];
       out.push({ key: 'night', tag: '야간 산책', title: need ? `보안등 ${Math.min(need, 4)}개 추가 (보행로 약 ${Math.round(walkLen)}m, 지금 ${lamps}개)` : `보안등 ${lamps}개 · 보행로 약 ${Math.round(walkLen)}m 기준 충분`,
         why: '퇴근 뒤 산책·반려견 산책 요구. 25m 간격은 검토용 가정값이라 조명 설계 기준으로 다시 확인', act: addAct('lamp', sp, '옵션: 야간 보행 조명') });
     }
@@ -1626,7 +1630,7 @@
     }
     if (has('life', 'quiet')) {
       const sh = live.find((o) => o.type === 'shelter');
-      const sp = sh ? findSpots(m, 'shrub', 3, { zone: 'any', near: { x: sh.x, y: sh.y, min: 2.2, max: 4.5 } }, guide) : [];
+      const sp = sh ? findSpots(m, 'shrub', 3, { avoid: extra.avoid, zone: 'any', near: { x: sh.x, y: sh.y, min: 2.2, max: 4.5 } }, guide) : [];
       out.push({ key: 'quiet', tag: '조용한 휴식', title: sh ? `${sh.id} 파고라 둘레 관목 3주로 아늑하게` : '휴게 공간 둘레 관목 차폐', why: '통행 동선과 휴게 공간 분리', act: addAct('shrub', sp, '옵션: 휴게 차폐') });
     }
     return out;
