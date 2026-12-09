@@ -84,7 +84,7 @@ t('녹지 면이 없는 도면은 포장면을 추정하지 않음', () => {
   const s = site(); s.areas = s.areas.filter((a) => a.cls !== 'planting');
   const zn = Z.build(s);
   assert.equal(zn.planted, false);
-  assert.equal(zn.props.length, 0);
+  assert.equal(zn.props.filter((p) => p.rule !== 'boundary').length, 0);   // 경계 울타리(규칙 9)만
   assert.equal(zn.area['차도'] || 0, 0);
 });
 t('소방차 전용구역: 동마다 한 곳, 포장면 위, 건물에서 떨어짐', () => {
@@ -122,7 +122,7 @@ t('대지 밖 5m 띠', () => {
   assert.equal(at(z, -6.5, 30), Z.K.OUT);
   assert.equal(at(z, 50, 63), Z.K.VERGE);
   assert.equal(at(Z.build(site(), { verge: 0 }), -3, 30), Z.K.OUT);
-  for (const p of z.props) if (p.type !== 'barrier') assert.notEqual(at(z, p.x, p.y), Z.K.VERGE);   // 규칙 배치는 대지 안에만
+  for (const p of z.props) if (p.type !== 'barrier' && p.type !== 'fence') assert.notEqual(at(z, p.x, p.y), Z.K.VERGE);   // 규칙 배치는 대지 안에만 (경계 방음벽·울타리 빼고)
 });
 t('앵커 시설 입구(entry)까지 차도를 이음 (녹지는 passages로 포장)', () => {
   const anchors = { objects: [{ type: 'parking', x: 60, y: 55, entry: [60, 49] }], passages: [rect(56, 46, 64, 52)] };
@@ -150,7 +150,8 @@ t('식재 섬: 닫힌 지피 외곽선은 차도가 피함', () => {
   t('방음벽은 보행 문주 앞을 비우고 나머지를 10m 안팎 모듈로 채움', () => {
     const bs = of('barrier'); assert.ok(bs.length >= 8);
     for (const q of bs) { const half = 5 * q.scale; assert.ok(q.x + half <= 47.3 + 1e-6 || q.x - half >= 52.7 - 1e-6, `문주 앞을 막음: ${q.x}`); assert.ok(q.scale > 0.6 && q.scale < 1.4); }
-    const cover = bs.reduce((s, q) => s + 10 * q.scale, 0); assert.ok(Math.abs(cover - (100 - 5.4)) < 0.01);
+    const e = za.entrances[0].edge.at, cover = bs.reduce((s, q) => s + 10 * q.scale, 0); assert.ok(Math.abs(cover - (100 - 5.4 - 8)) < 0.01);   // 보행 문주 5.4m·차량 출입구 8m 비움
+    for (const q of bs) { const half = 5 * q.scale; assert.ok(q.x + half <= e[0] - 4 + 1e-6 || q.x - half >= e[0] + 4 - 1e-6, `출입구를 막음: ${q.x}`); }
   });
   t('가로수는 경계 바깥에 정한 간격으로, 문주 앞 5m는 비움', () => {
     const ts = of('streettree'); assert.ok(ts.length >= 10 && ts.length <= 13);
@@ -160,8 +161,76 @@ t('식재 섬: 닫힌 지피 외곽선은 차도가 피함', () => {
     const fs2 = of('fence'); assert.equal(fs2.length, 24);
     assert.ok(fs2.every((q) => Math.abs(q.x - 100.3) < 1e-6 && Math.abs(Math.hypot(q.x1 - q.x, q.y1 - q.y) - 2.5) < 1e-6));
   });
-  t('앵커 선이 없으면 가로수·울타리·방음벽을 만들지 않음', () => {
-    const z0 = Z.build(site()); assert.equal(z0.props.filter((q) => ['streettree', 'fence', 'barrier'].includes(q.type)).length, 0);
+  t('앵커·도면·지도 자료가 없으면 도면 경계를 따라 울타리만 (가로수·방음벽 없음, 출입구 앞은 비움)', () => {
+    const z0 = Z.build(site()); assert.equal(z0.edge.src, 'boundary');
+    assert.equal(z0.props.filter((q) => ['streettree', 'barrier'].includes(q.type)).length, 0);
+    const fc = z0.props.filter((q) => q.type === 'fence'); assert.ok(fc.length > 100 && fc.every((q) => q.rule === 'boundary'));
+    const e = z0.entrances[0]; assert.ok(e.edge); assert.ok(fc.every((q) => Math.hypot((q.x + q.x1) / 2 - e.edge.at[0], (q.y + q.y1) / 2 - e.edge.at[1]) >= 4));
+    assert.equal(Z.build(site({ boundaryGuessed: true })).props.filter((q) => q.type === 'fence').length, 0);   // 경계 레이어가 없으면 만들지 않음
+  });
+  t('도면에 울타리·방음벽 레이어가 있으면 그 선을 따름', () => {
+    const zd = Z.build(site({ lines: [{ layer: 'L-휀스', pts: [[0, 60], [100, 60]] }, { layer: 'L-방음벽', pts: [[0, 0], [100, 0]] }] }));
+    assert.equal(zd.edge.src, 'drawing');
+    const fc = zd.props.filter((q) => q.type === 'fence'), br = zd.props.filter((q) => q.type === 'barrier');
+    assert.ok(fc.length >= 30 && fc.every((q) => Math.abs(q.y - 60.3) < 1e-6)); assert.ok(br.length >= 8 && br.every((q) => Math.abs(q.y) < 1e-6));
+  });
+}
+// 도로망 (roads.js 결과를 opts.roadNet으로): 대지 밖 도로는 대지 밖 띠, 대지 안으로 들어온 도로는 차도 칸. 격자 판에서는 빼고 그림
+{
+  const R = await import('data:text/javascript;base64,' + fs.readFileSync(path.join(ROOT, 'static/roads.js')).toString('base64'));
+  const s0 = site();
+  const net = R.fromAnchors({ streets: [{ pts: [[0, 0], [100, 0]], road: { preset: 'two-1x1', setback: 0, extend: 10 } }],
+    roads: { nodes: [{ id: 'p', x: 10, y: 30 }, { id: 'q', x: 10, y: -40 }], edges: [{ id: 'in', a: 'p', b: 'q', spec: 'complex-2' }] } }, s0.boundary);
+  const rn = R.build(net), z = Z.build(s0, { roadNet: rn });
+  const id = (x, y) => Math.floor((y - z.grid.y0) / z.grid.cell) * z.grid.nx + Math.floor((x - z.grid.x0) / z.grid.cell);
+  t('도로망: 대지 밖은 대지 밖 띠(차도로 쓰지 않음), 대지 안으로 들어온 도로는 차도 칸', () => {
+    assert.equal(at(z, 60, -1), Z.K.VERGE); assert.equal(z.netAt(60, -1), 2); assert.equal(at(z, 60, -4), Z.K.VERGE); assert.equal(z.netAt(60, -4), 1);   // 경계 밖 보도·차도
+    assert.equal(at(z, 10, 20), Z.K.ROAD); assert.equal(z.netAt(10, 20), 1);
+    assert.equal(z.mask(Z.K.ROAD)[id(10, 20)], 0); assert.equal(z.mask(Z.K.VERGE)[id(60, -1)], 0);   // 격자 판에서는 뺌
+    assert.equal(z.netAt(50, 30), 0); assert.equal(z.roadNet, rn);
+  });
+}
+// 수치지도 도로 → 경계 처리·출입구·문주 (규칙 9)
+{
+  const R = await import('data:text/javascript;base64,' + fs.readFileSync(path.join(ROOT, 'static/roads.js')).toString('base64'));
+  // 남쪽 y=-14 왕복 4차로 폭 24m(보도 바깥 끝 y=-2), 서쪽 x=-9 왕복 2차로 폭 12m(바깥 끝 x=-3). 두 도로는 (-9,-14)에서 T자
+  const W = (pts, lanes, width) => ({ pts, lanes, width, edge: [width / 2, width / 2], walk: [3, 3] });
+  const mapRoads = [W([[-150, -14], [-9, -14]], 4, 24), W([[-9, -14], [250, -14]], 4, 24), W([[-9, -14], [-9, 160]], 2, 12)];
+  const net = R.fromMap(mapRoads), rn = R.build(net), s0 = site(), zm = Z.build(s0, { roadNet: rn });
+  const westId = rn.roads.find((r) => r.spec.fwd + r.spec.bwd === 2).id;
+  t('지도 도로: 넓은 도로에 닿은 경계는 방음벽, 좁은 도로·도로 없는 쪽은 울타리', () => {
+    assert.equal(zm.edge.src, 'map');
+    const br = zm.props.filter((q) => q.type === 'barrier'), fc = zm.props.filter((q) => q.type === 'fence');
+    assert.ok(br.length >= 8 && br.every((q) => Math.abs(q.y + 0.6) < 1e-6 && q.rule === 'map'));   // 남쪽 경계 바깥 0.6m
+    assert.ok(fc.some((q) => q.x < 0) && fc.some((q) => q.y > 60) && fc.some((q) => q.x > 100)); assert.ok(!fc.some((q) => q.y < 0 && q.y1 < 0));
+    assert.deepEqual(zm.edge.runs.filter((r) => r.kind === 'barrier').map((r) => r.road), [rn.roads.find((r) => r.spec.fwd + r.spec.bwd === 4 && r.centerline.some((p) => p[0] > 50)).id]);
+  });
+  t('지도 도로: 출입구는 국지도로 쪽·교차로에서 25m 넘게, 경계 안쪽 4m에 차량 문주 (정면이 도로 쪽)', () => {
+    const e = zm.entrances[0]; assert.equal(e.how, 'map'); assert.equal(e.edge.road, westId);
+    assert.ok(Math.hypot(e.edge.at[0] + 9, e.edge.at[1] + 14) > Z.LAW.gateRoad.v);
+    const g = zm.props.filter((q) => q.type === 'gate'); assert.equal(g.length, 1); assert.equal(g[0].rule, 'map-gate');
+    assert.ok(Math.abs(g[0].x - 4) < 1e-6 && Math.abs(((g[0].rot % 360) + 360) % 360 - 270) < 1e-6);   // 서쪽 경계(x=0) 안 4m, 정면 서쪽
+    assert.ok(zm.props.filter((q) => q.type === 'fence').every((q) => Math.hypot((q.x + q.x1) / 2 - e.edge.at[0], (q.y + q.y1) / 2 - e.edge.at[1]) >= 15.5));   // 문주 폭만큼 비움
+    // 앵커 문주가 있으면 규칙 문주를 더하지 않음
+    assert.equal(Z.build(s0, { roadNet: rn, anchors: { objects: [{ type: 'gate', x: 50, y: 58 }] } }).props.filter((q) => q.type === 'gate' && q.rule === 'map-gate').length, 0);
+  });
+  t('도면 경계 안으로 들어온 공공 도로는 대지 밖으로 보고, 실제 대지 가장자리(도로 쪽 보도 끝)에 방음벽', () => {
+    // 동쪽 x=92 왕복 2차로 폭 16m: 보도 바깥 끝 x=84 (도면 경계 x=100 안쪽 16m가 도로)
+    const ml = [W([[-150, -14], [92, -14]], 4, 24), W([[92, -14], [250, -14]], 4, 24), W([[92, -14], [92, 160]], 2, 16)];
+    const r2 = R.build(R.fromMap(ml)), ze = Z.build(site(), { roadNet: r2 }), eastId = r2.roads.find((r) => r.spec.fwd + r.spec.bwd === 2).id;
+    assert.equal(at(ze, 92, 30), Z.K.VERGE); assert.equal(at(ze, 98, 30), Z.K.VERGE); assert.notEqual(at(ze, 80, 30), Z.K.VERGE);   // 도로·보도는 대지 밖 띠
+    const side = ze.edge.sides.find((s) => s.roads[eastId] !== undefined); assert.ok(side && Math.abs(side.roads[eastId]) < 1.5, JSON.stringify(ze.edge.sides));   // 실제 가장자리가 도로에 붙음
+    const br = ze.props.filter((q) => q.type === 'barrier');
+    assert.ok(br.some((q) => Math.abs(q.x - 84.6) < 1 && q.y > 10 && q.y < 50), '동쪽 방음벽이 x≈84.6에');
+    assert.ok(!ze.props.some((q) => (q.type === 'barrier' || q.type === 'fence') && q.x > 90 && q.y > 5 && q.y < 55), '도로 위(도면 경계 쪽)에 경계 시설 없음');
+  });
+  t('진입로: 출입구에서 도로까지 잇고, 붙는 곳은 횡단보도·정지선 없는 교차로', () => {
+    const e = zm.entrances[0], c = R.connect(net, [e.edge.at[0] - e.edge.n[0], e.edge.at[1] - e.edge.n[1]]);
+    assert.ok(c); assert.equal(c.road, net.edges.find((q) => q.spec.fwd + q.spec.bwd === 2).id);
+    const out = R.build(c), j = out.junctions.find((q) => q.minor);
+    assert.ok(j && j.deg === 3); assert.equal(out.issues.length, 0, JSON.stringify(out.issues));
+    const ends = new Set(j.roads.map((q) => `${q.road}:${q.end}`)); assert.ok(!out.marks.some((m) => ends.has(`${m.road}:${m.end}`)));   // 진입로가 붙는 곳: 횡단보도·정지선·화살표 없음
+    assert.equal(R.connect(net, [500, 500]), null);   // 멀면 잇지 않음
   });
 }
 console.log('zones ok', n);

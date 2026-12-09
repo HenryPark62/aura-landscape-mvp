@@ -7,6 +7,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as GLB from './glb.js';
 import * as Zones from './zones.js';
+import * as Roads from './roads.js';
 import * as Imp from './impostor.js';
 import * as Terrain from './terrain.js';
 import * as Cars from './cars.js';
@@ -241,7 +242,22 @@ export function mount(el, opts0) {
   baseGround.material = holeTest(baseGround.material.clone());
   const surfs = [];   // [바닥 메시, 포장 재질 키, 밝기]: 재질 GLB를 불러오면 색 대신 텍스처로 바꿈
   // 구획 계층 (zones.js): 도면에 면으로 그려지지 않은 포장면·차도·주차구획과 규칙 배치(볼라드·보안등)
-  const zones = Zones.build(model, { anchors: opts0.anchors || null }); el.__zones = zones;   // anchors: 현장 앵커 (도면에서 알 수 없는 출입구·문주 등, 도면과 함께 올린 JSON)
+  // 도로망 (roads.js): 앵커 roads(직접 그린 도로망)와 도로변 선 streets[].road(단지 밖 도로) → 차도·보도·교차로 면 + 노면표시. 구획 격자에도 차도·보도로 찍음
+  const net0 = Roads.fromAnchors(opts0.anchors || null, model.boundary);
+  let roadNet = net0 ? Roads.build(net0) : null;
+  const zones = Zones.build(model, { anchors: opts0.anchors || null, roadNet }); el.__zones = zones;   // anchors: 현장 앵커 (도면에서 알 수 없는 출입구·문주 등, 도면과 함께 올린 JSON)
+  // 단지 진입로: 출입구가 바깥 도로(수치지도·앵커 도로)에 닿은 경계로 나가면 그 도로까지 잇고 다시 만듦. 직접 그린 도로(앵커 roads)가 이미 12m 안에 닿아 있으면 그대로
+  if (net0) {
+    let n = net0;
+    zones.entrances.forEach((e, k) => {
+      if (!e.edge || !e.edge.road) return;
+      const at = e.edge.at, drawn = n.edges.some((ed) => !/^(map|street|gate)/.test(String(ed.id)) && [ed.a, ed.b].some((id) => { const q = n.nodes.find((z) => z.id === id); return q && Math.hypot(q.x - at[0], q.y - at[1]) < 12; }));
+      if (drawn) return;
+      const c = Roads.connect(n, [at[0] - e.edge.n[0], at[1] - e.edge.n[1]], { id: `gate${k}` }); if (c) n = c;
+    });
+    if (n !== net0) roadNet = Roads.build(n);
+  }
+  el.__roads = roadNet ? { roads: roadNet.roads.length, junctions: roadNet.junctions.length, lanes: roadNet.lanes.length, checks: roadNet.checks, issues: roadNet.issues, edge: zones.edge } : null;
   const hardBase = zones.planted;   // 녹지 면이 있는 도면: 건물도 녹지도 아닌 곳은 포장면 (실제 단지의 동 사이 보행로: 짙은 회색 블록 + 흩뿌림 무늬)
   surfs.push([slab(model.boundary, hardBase ? C.paving : C.site, 0.0), hardBase ? 'ground:block_dots' : 'lawn', 1]);   // 대지 바탕
   // 구획 면: 격자 마스크를 알파맵으로 쓴 판 한 장 (선형 보간 + alphaTest라 경계가 계단지지 않음). 재질은 불러온 뒤 applySurfaces에서 입힘
@@ -375,7 +391,7 @@ export function mount(el, opts0) {
       let acc = 0;
       for (let i = 0; i + 1 < pts.length; i++) {
         const [ax, az] = pts[i], [bx, bz] = pts[i + 1], L = Math.hypot(bx - ax, bz - az); if (L < 0.01) continue;
-        const on = Math.floor(acc / 3) % 2 === 0; acc += L; if (!on) continue;
+        const on = Math.floor(acc / 3) % 2 === 0; acc += L; if (!on || zones.netAt(r0[i][0], r0[i][1])) continue;   // 도로망 차도는 roads.js 차선으로
         const nx2 = -(bz - az) / L * HWL, nz2 = (bx - ax) / L * HWL, o = lp.length / 3;
         lp.push(ax + nx2, TY(ax, az) + 0.04, az + nz2, bx + nx2, TY(bx, bz) + 0.04, bz + nz2, bx - nx2, TY(bx, bz) + 0.04, bz - nz2, ax - nx2, TY(ax, az) + 0.04, az - nz2);
         li.push(o, o + 2, o + 1, o, o + 3, o + 2, o, o + 1, o + 2, o, o + 2, o + 3);
@@ -385,6 +401,33 @@ export function mount(el, opts0) {
       const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3)); lg.setIndex(li); geoms.push(lg);
       { const nn = new Float32Array(lp.length); for (let i = 1; i < nn.length; i += 3) nn[i] = 1; lg.setAttribute('normal', new THREE.BufferAttribute(nn, 3)); }   // 양면 띠라 법선은 위로 고정
       const lm = new THREE.Mesh(lg, mat(0xe8b82e, { roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); lm.receiveShadow = true; scene.add(lm);
+    }
+  }
+  // ---------- 도로망 (roads.js): 차도·교차로 아스팔트, 보도(블록)·연석(화강석)·중앙분리대(잔디)는 연석 높이만큼 올림, 노면표시는 흰색·노란색 한 덩어리씩. 모두 땅을 따라 휨
+  if (roadNet) {
+    const RY = 0.045, specOf = new Map(roadNet.roads.map((r) => [r.id, r.spec]));   // 도면 녹지 판(0.02)·포장(0.03)·구획 판(~0.036)보다 위
+    for (const p of roadNet.polys) {
+      const h = ((p.road && specOf.get(p.road)) || {}).curbH ?? Roads.ROAD_LAW.curb.v.h;
+      if (p.kind === 'carriage' || p.kind === 'junction') surfs.push([slab(p.pts, 0x4a4b4f, RY), 'ground:asphalt', 1]);
+      else if (p.kind === 'sidewalk') surfs.push([slab(p.pts, 0xd9d2c4, RY, h), 'ground:block_beige', 1]);
+      else if (p.kind === 'curb') surfs.push([slab(p.pts, 0xc9c7c0, RY, h + 0.005), 'ground:curb', 1]);
+      else if (p.kind === 'median') surfs.push([slab(p.pts, 0x6f9a62, RY, h), 'ground:turf', 1]);
+    }
+    // 노면표시: 선은 너비만큼 띠 다각형으로, 횡단보도·정지선·화살표는 다각형 그대로. 색마다 하나로 합쳐 그림
+    const markGeo = (polys) => {
+      const parts = polys.map((pts) => {
+        const v = pts.map(([x, y]) => P(x, y)), tri = THREE.ShapeUtils.triangulateShape(v.map(([X, Z]) => new THREE.Vector2(X, Z)), []);
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v.flatMap(([X, Z]) => [X, RY + 0.006, Z]), 3));
+        g.setAttribute('normal', new THREE.Float32BufferAttribute(v.flatMap(() => [0, 1, 0]), 3)); g.setIndex(tri.flatMap(([a, b, c]) => [a, b, c])); return g;
+      }).filter((g) => g.index.count);
+      if (!parts.length) return null;
+      const g = mergeGeometries(parts); parts.forEach((q) => q.dispose()); return drape(g, 1.5);
+    };
+    const ribbonPoly = (l) => [...Roads.offset(l.pts, -l.w / 2), ...Roads.offset(l.pts, l.w / 2).reverse()];
+    for (const [color, hex] of [['white', 0xf1f0ea], ['yellow', 0xe8b82e]]) {
+      const g = markGeo([...roadNet.lines.filter((l) => l.color === color).map(ribbonPoly), ...roadNet.marks.filter((m) => m.color === color).map((m) => m.pts)]);
+      if (!g) continue; geoms.push(g);
+      const m = new THREE.Mesh(g, mat(hex, { roughness: 0.75, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })); m.receiveShadow = true; scene.add(m);
     }
   }
   // ---------- 주차된 차 (규칙 배치): 주차면의 약 55%에 한국에서 흔한 차종을 세움 (cars.js CATALOG: KR-VEH-00x, 윤곽은 폴리곤·세부는 이미지, 엠블럼·차명 없음)

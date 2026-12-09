@@ -32,7 +32,7 @@ def test_zone_rules():
     out = subprocess.run([NODE, str(ROOT / "tests" / "zones_check.mjs")], capture_output=True, text=True,
                          encoding="utf-8", timeout=240, stdin=subprocess.DEVNULL)
     assert out.returncode == 0, out.stderr[-3000:]
-    assert "zones ok 19" in out.stdout
+    assert "zones ok 25" in out.stdout
 
 
 @pytest.mark.skipif(NODE is None, reason="node 없음")
@@ -50,7 +50,7 @@ def test_map_upload():
     out = subprocess.run([NODE, str(ROOT / "tests" / "mapdata_check.mjs")], capture_output=True, text=True,
                          encoding="utf-8", timeout=120, stdin=subprocess.DEVNULL)
     assert out.returncode == 0, out.stderr[-3000:]
-    assert "mapdata ok 12" in out.stdout
+    assert "mapdata ok 13" in out.stdout
 
 
 def test_tree_species_files():

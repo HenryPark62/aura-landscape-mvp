@@ -149,7 +149,7 @@
         <div class="f-recog">
           <dl class="f-facts">
             <div><dt>대지</dt><dd>${CK.site_m2}㎡</dd></div>
-            <div><dt>현장 앵커</dt><dd>${ANCHORS ? `시설 ${(ANCHORS.objects || []).length}·통로 ${(ANCHORS.passages || []).length}·옹벽 ${(ANCHORS.retaining || []).length}${ANCHORS.terrain ? '·지형 격자' : ''}` : '없음 (도면 더하기로 .json)'}</dd></div>
+            <div><dt>현장 앵커</dt><dd>${ANCHORS ? `시설 ${(ANCHORS.objects || []).length}·통로 ${(ANCHORS.passages || []).length}·옹벽 ${(ANCHORS.retaining || []).length}${ANCHORS.terrain ? '·지형 격자' : ''}${ANCHORS.mapRoads ? `·주변 도로 ${ANCHORS.mapRoads.length}` : ''}` : '없음 (도면 더하기로 .json)'}</dd></div>
             <div><dt>지형</dt><dd>${ANCHORS && ANCHORS.terrain ? esc(((ANCHORS._mapReport && ANCHORS._mapReport.text) || '지형 격자 (앵커)').split(' · ')[0].replace(/^지형: /, '')) : '평지 <small>수치지도를 도면 더하기로</small>'}</dd></div>
             <div><dt>식재지</dt><dd>${CK.planting_m2}㎡</dd></div>
             <div><dt>교목</dt><dd>${CK.trees}주 <small>상록 ${CK.evergreen}</small></dd></div>
@@ -209,12 +209,13 @@
     const MD = await import('./mapdata.js');
     const { maps, parcels } = await MD.ingest(mfiles);
     busy('도면과 지도 맞추는 중'); await tick();
-    const tr = MD.buildTerrain(MODEL, maps), pr = MD.buildParcels(MODEL, parcels, tr.xform), sum = MD.summary(tr.report, pr.report);
+    const tr = MD.buildTerrain(MODEL, maps), pr = MD.buildParcels(MODEL, parcels, tr.xform), rr = MD.buildRoads(MODEL, maps, tr.xforms), sum = MD.summary(tr.report, pr.report, rr.report);
     ANCHORS = { ...(ANCHORS || {}) };
     if (tr.terrain) ANCHORS.terrain = tr.terrain;
     if (pr.parcels) ANCHORS.parcels = pr.parcels;
+    if (rr.roads) ANCHORS.mapRoads = rr.roads;   // 단지 둘레 도로 (roads.js fromMap이 차로·보도·교차로로 만듦. streets[].road보다 먼저)
     ANCHORS._mapReport = { text: sum.text || (ANCHORS.terrain ? '지형 격자 (이전 자료)' : ''), skipped: sum.skipped };
-    if (!tr.terrain && !pr.parcels && !sum.skipped.length) ANCHORS._mapReport.skipped = ['읽을 수 있는 등고선·건물·지적이 없음 (수치지도 Ver2.0 zip·SHP 또는 v1.0 DXF)'];
+    if (!tr.terrain && !pr.parcels && !rr.roads && !sum.skipped.length) ANCHORS._mapReport.skipped = ['읽을 수 있는 등고선·건물·지적이 없음 (수치지도 Ver2.0 zip·SHP 또는 v1.0 DXF)'];
     try { await IDB.put('anchors', ANCHORS); } catch { /* 저장 못 해도 이번 화면에서는 씀 */ }
   }
   async function readFiles(list0, append = false) {
