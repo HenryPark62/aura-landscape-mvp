@@ -118,13 +118,34 @@ async function verifyFieldHandoff(click) {
     document.querySelector('[data-act=addfile]').click();
     const selection = new DataTransfer();
     const tree = __target;
-    selection.items.add(new File([JSON.stringify({ walks: [{ pts: [[tree.x-1,tree.y],[tree.x+1,tree.y]], w: 2 }] })], '현장앵커.json'));
+    const terrain = { x0:-10, y0:-10, nx:31, ny:21, cell:5, h:Array.from({length:31*21}, (_,i) => Math.min(10,Math.max(0,5*(i%31)-20))/15) };
+    const anchors = {
+      terrain, mapRoads: [{ pts: [[-6,-50],[-6,130]], width:8, lanes:2, edge:[4,4], walk:[3,3] }],
+      objects: [{ type:'pedgate', x:0, y:40 }], walks: [{ pts: [[tree.x-1,tree.y],[tree.x+1,tree.y]], w: 2 }],
+    };
+    selection.items.add(new File([JSON.stringify(anchors)], '현장앵커.json'));
     field.files = selection.files;
     field.dispatchEvent(new Event('change'));
     return tree.id;
   })()`);
-  await until("document.querySelector('.f-anchor')?.innerText.includes('현장 앵커 시설 0')", '현장 앵커 불러오기');
+  await until("document.querySelector('.f-anchor')?.innerText.includes('지형 격자')", '현장 앵커 불러오기');
+  const project = await js("JSON.parse(localStorage.getItem('aura-field-v1')).project");
+  await js(`(() => {
+    const { name, doc } = AuraCad.loadSet(__drawings).docs.at(-1);
+    const reference = doc.entities.find(e => e.type === 'INSERT' && doc.blocks[e.str(2)]?.xref);
+    const lines = doc.lines.slice();
+    lines.splice(reference.end * 2, 0, ' 50', '90');
+    const field = document.querySelector('#file');
+    const selection = new DataTransfer();
+    selection.items.add(new File([AuraCad.encode(lines.join('\\r\\n') + '\\r\\n', doc.enc)], name + '.dxf'));
+    field.files = selection.files;
+    field.dispatchEvent(new Event('change'));
+  })()`);
+  await until("document.querySelector('.f-msg.warn')?.innerText.includes('회전 90°') && document.querySelector('.f-msg.warn').innerText.includes('외부참조 BASE')", '회전된 외부참조 업로드 안내');
+  if (project !== await js("JSON.parse(localStorage.getItem('aura-field-v1')).project")) throw new Error('거부된 업로드가 현재 단지를 바꿨습니다.');
   await click('[data-go="2"]');
+  await click('[data-analysis="accessible"]');
+  await until("document.querySelector('#analysis-legend').innerText.includes('1/18 이하 0/3곳') && document.querySelector('#walk-entrance').options[1]?.text.includes('1/12 완화 후보')", '지형이 있을 때 1/18 경로와 1/12 완화 후보 구분');
   await click('button[role="tab"][data-tab="review"]');
   const proposal = `[data-clearance="${loaded}"]`;
   await until(`!!document.querySelector('${proposal}')`, '수목 정리 제안');
@@ -210,8 +231,8 @@ async function fieldReview() {
   await click('[data-go="2"]');
   const overlay = (mode) => js(`(() => { const s = document.querySelector('#analysis-mode'); s.value = ${JSON.stringify(mode)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await overlay('summer');
-  await until("document.querySelector('#analysis-legend').innerText.includes('노랑 6시간')", '검토 탭 밖에서 여름 일조');
-  await until("document.querySelector('#solar-detail')?.innerText.includes('외벽 전체 평균')", '동별 외벽 결과');
+  await until("document.querySelector('#analysis-legend').innerText.includes('노랑 6시간') && document.querySelector('#analysis-legend').innerText.includes('도면 위쪽을 북쪽으로 가정')", '3D 여름 일조 범례의 방위 가정');
+  await until("document.querySelector('#solar-detail')?.innerText.includes('외벽 전체 평균') && document.querySelector('#solar-detail').innerText.includes('실내 채광은 실내 평면과 유리 정보')", '동별 외벽 결과와 해석 범위');
   await js("const fl=document.querySelector('#solar-floor'); fl.selectedIndex=fl.options.length-1; fl.dispatchEvent(new Event('change',{bubbles:true}))");
   await until("document.querySelector('#solar-floor').selectedIndex>0 && document.querySelector('#solar-detail strong').innerText.endsWith(document.querySelector('#solar-floor').value+'층')", '고층 일조 결과');
   await js("const st=document.querySelector('#solar-target'); st.selectedIndex=st.options.length-1; st.dispatchEvent(new Event('change',{bubbles:true}))");
@@ -221,7 +242,7 @@ async function fieldReview() {
   await js("const door=document.querySelector('#walk-entrance');door.value='0';door.dispatchEvent(new Event('change',{bubbles:true}))");
   await until("/외부 보도까지 [0-9.]+m/.test(document.querySelector('.f-walk-result')?.innerText)", '현관별 보행 거리');
   await overlay('accessible');
-  await until("document.querySelector('#analysis-legend').innerText.includes('평지 가정') && document.querySelector('.f-walk-arrow.accessible') && document.querySelector('#walk-entrance').value==='0'", '무장애 경로로 전환');
+  await until("document.querySelector('#analysis-legend').innerText.includes('경사 미확인') && document.querySelector('#walk-detail').innerText.includes('단차가 2cm 이하') && document.querySelector('.f-walk-arrow.accessible') && document.querySelector('#walk-entrance').value==='0'", '지형 미입력 무장애 동선의 계산 범위');
   await overlay('');
   await until("document.querySelector('#analysis-legend').hidden && document.querySelector('#walk-detail').hidden", '기본 3D 복원');
   // 시점 옆 일조·동선 메뉴: 메뉴로 고르면 같은 분석이 켜지고, 한쪽을 켜면 다른 쪽은 꺼짐, '끄기'로 기본 3D

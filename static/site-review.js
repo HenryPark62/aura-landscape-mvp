@@ -41,12 +41,17 @@
     draw(model);
   }
 
+  const walkLimits = '유효폭 1.2m 이상과 모형의 계단을 반영합니다. 주접근로 단차가 2cm 이하인지, 연석·포장 상태는 어떤지 현장에서 확인해야 합니다.';
+  function accessSummary(w) {
+    const m = w.metrics, count = `${m.bf}/${m.doors}곳 연결`;
+    if (!w.hasTerrain) return `지형 미입력, 평지 가정 · 폭·계단으로 ${count} · 경사 미확인`;
+    return `지형 모형에서 기울기 1/18 이하 ${count}${m.bfRelaxed ? ` · 1/12 완화 후보 ${m.bfRelaxed}곳` : ''}`;
+  }
+
   function walkText(w) {
     if (w.note) return w.note;
     const m = w.metrics;
-    const access = w.hasTerrain ? `폭·경사·계단 조건으로 연결 ${m.bf}/${m.doors}곳`
-      : `지형 미입력 · 평지를 가정하면 폭·계단 조건으로 연결 ${m.bf}/${m.doors}곳`;
-    return `${w.example ? '예시 도면의 가상 보도·출입구. ' : ''}추정 공동현관 ${m.doors}곳 중 외부 보도까지 연결 ${m.reached}곳. ${access}. 보행 출입구 ${m.gates}곳${w.estimatedGate ? ' (위치 추정)' : ''}.`;
+    return `${w.example ? '예시 도면의 가상 보도·출입구. ' : ''}추정 공동현관 ${m.doors}곳 중 외부 보도까지 연결 ${m.reached}곳. ${accessSummary(w)}. 보행 출입구 ${m.gates}곳${w.estimatedGate ? ' (위치 추정)' : ''}.`;
   }
 
   function doorName(door) {
@@ -59,21 +64,22 @@
     const door = w.doors.find(d => d.id === selected);
     const connected = accessible ? w.metrics?.bf : w.metrics?.reached;
     const picker = `<label for="walk-entrance">경로 보기</label><select id="walk-entrance"><option value="">전체 현관</option>
-      ${w.doors.map(d => `<option value="${d.id}" ${d === door ? 'selected' : ''}>${escape(doorName(d))}</option>`).join('')}</select>`;
+      ${w.doors.map(d => `<option value="${d.id}" ${d === door ? 'selected' : ''}>${escape(doorName(d))}${accessible && d.bfRelaxed ? ' · 1/12 완화 후보' : ''}</option>`).join('')}</select>`;
     const legend = w.note ? '' : `<ul class="f-walk-key" aria-label="동선 범례">
       <li><i class="f-walk-arrow ${accessible ? 'accessible' : ''}">›</i>이동 방향</li>
       <li><i class="f-walk-ring"></i>외부 보도 연결점</li>
-      ${connected < w.doors.length ? '<li><i class="f-walk-dot"></i>미연결 현관</li>' : ''}
+      ${connected < w.doors.length ? `<li><i class="f-walk-dot"></i>${accessible && w.hasTerrain ? '1/18 경로 미연결 현관' : '미연결 현관'}</li>` : ''}
       </ul>`;
-    if (!door) return `<div class="f-walk-controls">${picker}</div>${legend}`;
+    const conditions = accessible && !w.note ? `<p class="small muted">${walkLimits}</p>` : '';
+    if (!door) return `<div class="f-walk-controls">${picker}</div>${legend}${conditions}`;
     const distance = accessible ? door.bfDistance : door.distance;
-    const detail = w.note ? '위치 추정' : distance == null ? '미연결' : `외부 보도까지 ${distance}m`;
-    const reasons = (w.issues || []).filter(i => i.door === door.id && (accessible || !['door-steps','door-not-bf'].includes(i.rule)));
+    const detail = w.note ? '위치 추정' : distance == null ? (accessible && w.hasTerrain ? '1/18 경로 미연결' : '미연결') : `외부 보도까지 ${distance}m`;
+    const reasons = (w.issues || []).filter(i => i.door === door.id && (accessible || !['door-steps','door-not-bf','door-bf-relaxed'].includes(i.rule)));
     return `<div class="f-walk-controls">${picker}</div>${legend}
       <div class="f-walk-result" aria-live="polite">
         <span>${escape(doorName(door))}</span><strong>${detail}</strong>
         ${!accessible && door.prd != null ? `<span>출입구 우회율 ${door.prd}배</span>` : ''}
-      </div>${reasons.length ? `<ul class="f-walk-issues">${reasons.map(i => `<li>${escape(i.msg)}</li>`).join('')}</ul>` : ''}`;
+      </div>${reasons.length ? `<ul class="f-walk-issues">${reasons.map(i => `<li>${escape(i.msg)}</li>`).join('')}</ul>` : ''}${conditions}`;
   }
 
   function walkHtml(w) {
@@ -85,7 +91,8 @@
       return `<li><b>${escape(name)}</b> ${d.reach ? `외부 보도까지 ${d.distance}m` : '경로 미연결'}${d.prd != null ? ` · 출입구 우회율 ${d.prd}배` : ''}${reason ? `<br>${escape(reason)}` : ''}</li>`;
     });
     html += `<details><summary>현관별 거리와 경로 확인</summary><ul>${rows.join('')}</ul>
-      <p class="small muted">현관 위치는 동 평면에서 추정합니다. 무장애 경로는 유효폭 1.2m, 최대 기울기 1/12, 모형에 입력된 계단으로 계산합니다. 우회율은 출입구까지 걸은 거리를 직선거리로 나눈 값입니다.</p></details>`;
+      <p class="small muted">현관 위치는 동 평면에서 추정합니다. 우회율은 출입구까지 걸은 거리를 직선거리로 나눈 값입니다.</p></details>
+      <p class="small muted">${walkLimits} 1/12는 지형상 1/18 이하로 설치하기 곤란할 때 적용할 수 있습니다. <a href="https://law.go.kr/flDownload.do?flSeq=135226913#page=1" target="_blank" rel="noopener noreferrer">접근로 기준</a></p>`;
     if (w.detour != null) html += `<p>단지 밖 보도끼리의 최대 우회거리 ${w.detour}m${w.unlinked ? ` · 연결되지 않은 비교 구간 ${w.unlinked}쌍` : ''}</p>`;
     return html;
   }
@@ -113,7 +120,7 @@
     return `<h4>계절별 일조·그늘</h4><div class="f-sun-period" role="group" aria-label="일조 기준일">
       ${Object.entries(periods).map(([k, label]) => `<button class="btn sm" data-season="${k}" aria-pressed="${k === season}">${label}</button>`).join('')}</div>
       <p aria-live="polite"><b>${sunText(s, season)}</b></p>
-      ${s.receivers.buildings.length ? `<h4>동별 외벽 일조</h4><table class="f-checks"><thead><tr><th>건물</th><th>외벽 평균</th><th>옥상 평균</th></tr></thead><tbody>${s.receivers.buildings.map(b=>`<tr><th>${escape(b.name)}</th><td>${duration(b.summary[season].mean)}</td><td>${duration(b.summary[season].roof)}</td></tr>`).join('')}</tbody></table>` : ''}
+      ${s.receivers.buildings.length ? `<h4>동별 외벽·옥상 일조</h4><p class="small">외벽·옥상 표본 평균입니다. 세대 창에는 창 위치와 형상, 실내 채광에는 실내 평면과 유리 정보가 필요합니다.</p><table class="f-checks"><thead><tr><th>건물</th><th>외벽 평균</th><th>옥상 평균</th></tr></thead><tbody>${s.receivers.buildings.map(b=>`<tr><th>${escape(b.name)}</th><td>${duration(b.summary[season].mean)}</td><td>${duration(b.summary[season].roof)}</td></tr>`).join('')}</tbody></table>` : ''}
       ${s.count ? `<canvas class="f-sun-map" width="${s.grid.nx}" height="${s.grid.ny}" aria-label="${periods[season]} 지면 환산 일조 지도" role="img"></canvas>
       <p class="small">북쪽 ↑ · 남색 0시간 → 노랑 ${p.daylight}시간 · 회색 건물</p>` : ''}
       ${s.amenities.length ? `<details><summary>놀이·휴게시설별 ${season === 'summer' ? '평균 그늘 비율' : '평균 환산 일조'} · ${s.amenities.length}곳</summary>
@@ -177,14 +184,15 @@
     return selector + ` <label>층 <select id="solar-floor">${summary.floors.map((_,i)=>`<option value="${i+1}" ${level===i+1?'selected':''}>${i+1}층</option>`).join('')}</select></label>
       <p><strong>${escape(b.name)} ${level}층</strong> · ${values.join(' · ')}</p>
       <p class="small">외벽 전체 평균 ${duration(summary.mean)} · 옥상 평균 ${duration(summary.roof)}${b.assumed?' · 층수 추정':''}</p>
-      <small>외벽 각 층 중간 높이에서 약 6m 이하 간격으로 햇빛을 계산합니다. 같은 방위의 표본은 벽 길이로 가중합니다. 창 위치와 실내 채광은 별도입니다.</small>`;
+      <small>각 층 중간 높이의 외벽에서 약 6m 이하 간격으로 햇빛을 계산합니다. 같은 방위의 표본은 벽 길이로 가중합니다. 세대 창은 창 위치와 형상, 실내 채광은 실내 평면과 유리 정보가 필요합니다.</small>`;
   }
   function markdown() {
     if (!result) return failure ? ['## 보행·일조 분석', '', failure, ''] : [];
     const s = result.solar;
     return ['## 보행·일조 분석', '', '- ' + walkText(result.walk),
+      ...(!result.walk.note ? ['- ' + walkLimits + ' 1/12는 지형상 1/18 이하로 설치하기 곤란할 때 적용할 수 있습니다.'] : []),
       ...(s ? Object.entries(periods).map(([key, name]) => `- ${name} · ${sunText(s, key)}`) : [`- ${result.solarError}`]),
-      ...(s?.receivers.buildings.length ? ['', '### 건물 외벽 평균 환산 일조', '', ...s.receivers.buildings.map(b => `- ${b.name} · ${Object.entries(periods).map(([k,date])=>date+' '+duration(b.summary[k].mean)).join(' / ')}`), ''] : []),
+      ...(s?.receivers.buildings.length ? ['', '### 건물 외벽 평균 환산 일조', '', '외벽 표본 평균입니다. 세대 창은 창 위치와 형상, 실내 채광은 실내 평면과 유리 정보가 필요합니다.', '', ...s.receivers.buildings.map(b => `- ${b.name} · ${Object.entries(periods).map(([k,date])=>date+' '+duration(b.summary[k].mean)).join(' / ')}`), ''] : []),
       ...(s ? ['- ' + assumptions(s) + ` 지면 ${s.count}칸, 격자 ${s.grid.cell}m.${drawing?.boundaryGuessed ? ' 대지 경계 추정.' : ''}`] : []),
       ...(s?.amenities.length ? ['', '### 놀이·휴게시설의 여름 그늘', '', ...s.amenities.map((a) => `- ${a.id} ${a.label} · ${facilityValue(a, 'summer', s.periods.summer.daylight)}`)] : []), ''];
   }
@@ -193,5 +201,5 @@
     if (enabled && !result && !failure && !worker) run(model);
     return pending || Promise.resolve(true);
   }
-  window.AuraSiteReview = { sync, draw, ready, markdown, receiverHtml, walkOverlay, get result() { return result; }, get failure() { return failure; } };
+  window.AuraSiteReview = { sync, draw, ready, markdown, receiverHtml, walkOverlay, accessSummary, get result() { return result; }, get failure() { return failure; } };
 })();

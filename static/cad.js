@@ -709,8 +709,19 @@
         if (!b || !b.xref) continue;
         const j = docs.findIndex((q) => base(q.name) === nm.toLowerCase() || base(q.name) === base(b.path));
         if (j < 0) { missing.add(nm); continue; }
+        const angle = e.num(50) % 360, sx = e.num(41, 1), sy = e.num(42, 1);
+        const unsupported = [];
+        if (Math.min(Math.abs(angle), 360 - Math.abs(angle)) > 1e-9) unsupported.push(`회전 ${angle}°`);
+        if (sx <= 0 || sy <= 0 || Math.abs(sx - sy) > 1e-9) unsupported.push(`X·Y 배율 ${sx}, ${sy}`);
+        if (b.bx || b.by || e.num(210) || e.num(220) || e.num(230, 1) !== 1) unsupported.push('기준점 또는 좌표축 변경');
+        if (e.num(70, 1) > 1 || e.num(71, 1) > 1) unsupported.push('배열 삽입');
+        if (unsupported.length) {
+          const error = new Error(`${d.name}의 외부참조 ${nm}에 지원하지 않는 변환(${unsupported.join(' · ')})이 있습니다. CAD에서 참조를 배치된 좌표의 선·면으로 변환해 DXF를 다시 올려 주세요.`);
+          error.code = 'XREF_TRANSFORM';
+          throw error;
+        }
         if (xf[j]) continue;
-        const sj = docScale(docs[j].doc), s = Math.abs(e.num(41, 1)) * sj / sc;
+        const sj = docScale(docs[j].doc), s = sx * sj / sc;
         xf[j] = { dx: e.num(10) * sc, dy: e.num(20) * sc, s: Math.abs(s - 1) < 1e-9 ? 1 : s, by: d.name };
       }
     });

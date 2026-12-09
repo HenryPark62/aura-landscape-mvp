@@ -24,7 +24,7 @@ export function reviewWalking(model, anchors, kind, { zones, roadNet }) {
   return { metrics: net.metrics, hasTerrain: !!terrain, estimatedGate: !hasEntrance, example: anchors?.exampleWalk === true,
     detour: detour?.worst?.delta ?? null, unlinked: detour?.unlinked ?? 0,
     doors: net.doors.map((d) => ({ id: d.id, building: model.areas[d.b]?.name || '', x: d.x, y: d.y,
-      reach: d.reach, bf: d.bf, path: d.path || [], bfPath: d.bfPath || [], distance: d.reach ? d.toStreet : null,
+      reach: d.reach, bf: d.bf, bfRelaxed: !!d.bfRelaxed, path: d.path || [], bfPath: d.bfPath || [], distance: d.reach ? d.toStreet : null,
       bfDistance: d.bfDistance ?? null, prd: d.prd ?? null })),
     issues: net.issues };
 }

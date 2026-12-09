@@ -141,7 +141,14 @@
         openSet([{ name: S.name, input: S.text, enc: S.enc }], S.name);
         S.text = null; await storeFiles();
       }
-    } catch { MODEL = null; }
+    } catch (e) {
+      MODEL = null;
+      if (e.code === 'XREF_TRANSFORM') {
+        msg = `저장한 도면을 열지 못했습니다. ${e.message}`;
+        S.step = 1;
+        return;
+      }
+    }
     if (!MODEL) { resetProject(); S.step = 1; }
   }
 
@@ -485,16 +492,14 @@
     if (!data) text = review.failure || '분석 결과를 불러오지 못했습니다.';
     else if (mode === 'walk' || mode === 'accessible') {
       const w = data.walk;
-      const reached = mode === 'walk' ? w.metrics?.reached : w.metrics?.bf;
       text = w.note ? (w.doors?.length ? '회색 표식은 추정 현관입니다. ' : '') + w.note :
-        `${w.example ? '가상 보도·출입구 · ' : ''}${reached}/${w.doors.length}곳 연결 · 번호 표식을 누르면 현관별 경로를 강조합니다.`;
-      if (!w.note && mode === 'accessible' && !w.hasTerrain) text += ' · 지형 미입력, 평지 가정';
+        `${w.example ? '가상 보도·출입구 · ' : ''}${mode === 'walk' ? `${w.metrics.reached}/${w.doors.length}곳 연결` : review.accessSummary(w)} · 번호 표식을 누르면 현관별 경로를 강조합니다.`;
       walkDetail.innerHTML = review.walkOverlay(w, mode === 'accessible', walkTarget);
       walkDetail.hidden = !walkDetail.innerHTML;
     } else {
       const p = data.solar?.periods[mode];
       text = !p ? data.solarError :
-        `${{spring:'일출~일몰', summer:'10~16시', winter:'9~15시'}[mode]} 환산 일조 · 남색 0시간 → 노랑 ${p.daylight}시간 · 외벽이나 수목·시설 상단 표식을 눌러 시간 확인`;
+        `${{spring:'일출~일몰', summer:'10~16시', winter:'9~15시'}[mode]} 환산 일조 · 남색 0시간 → 노랑 ${p.daylight}시간 · 지면·외벽·옥상·에셋 표본 · 서울, 도면 위쪽을 북쪽으로 가정`;
       if (p) {
         const r = data.solar.receivers;
         if (solarBase !== MODEL) { solarBase=MODEL; solarTarget=0; solarFloor=1; solarSelection=null; }

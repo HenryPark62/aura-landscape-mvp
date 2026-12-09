@@ -204,6 +204,26 @@ t('묶음 읽기: 외부참조 합치기', () => {
   const cf = C.conflicts(m);
   assert.deepEqual(cf.map((c) => c.kind), ['건물 이격']);
 });
+t('묶음 읽기: 나중에 읽은 외부참조라도 지원하지 않는 변환은 도면명과 함께 표시', () => {
+  const index = S1.docs.length - 1, { name, doc } = S1.docs[index];
+  const ref = doc.entities.find(e => e.type === 'INSERT' && doc.blocks[e.str(2)]?.xref);
+  function withTransform(...pairs) {
+    const lines = doc.lines.slice();
+    // 기존 코드가 있으면 값을 바꾸고, 없으면 INSERT 마지막에 추가한다.
+    for (const [code, value] of pairs) {
+      let i = ref.start * 2;
+      while (i < ref.end * 2 && Number(lines[i]) !== code) i += 2;
+      if (i < ref.end * 2) lines[i + 1] = String(value);
+      else lines.splice(ref.end * 2, 0, String(code), String(value));
+    }
+    return setFiles.map((file, i) => i === index ? { name, input: lines.join('\r\n') + '\r\n', enc: doc.enc } : file);
+  }
+  const reason = (message) => (error) => error.code === 'XREF_TRANSFORM' && error.message.includes(name) && error.message.includes(`외부참조 ${ref.str(2)}`) && error.message.includes(message);
+  assert.throws(() => C.loadSet(withTransform([50, 90])), reason('회전 90°'));
+  assert.throws(() => C.loadSet(withTransform([42, 2])), reason('X·Y 배율 1, 2'));
+  assert.throws(() => C.loadSet(withTransform([41, -1], [42, -1])), reason('X·Y 배율 -1, -1'));
+  assert.deepEqual(C.loadSet(withTransform([50, 360])).model.boundary, S1.model.boundary);
+});
 t('묶음 내보내기: 바뀐 도면만, 다시 읽어 같은 위치', () => {
   const m = S1.model, tr = m.objects.find((o) => o.label === '이팝나무' && o.y > 60);
   const ch = [
