@@ -227,6 +227,90 @@ def stamp_kids(seed, tile=6.0, cell=0.42):
     return color, height
 
 
+# ------------------------------------------------------------ 구축 (1990년 전후 단지) 바닥
+def old_iblock(seed, tile=1.6):
+    """I형(아령꼴) 인터로킹 블록: 200×100mm 몸통 양 끝이 볼록, 허리가 오목. 바랜 적색·회색을 섞어 일자로 깔고
+    30년 닳아 모서리가 둥글고, 줄눈에 흙·이끼, 군데군데 얼룩·깨진 블록"""
+    r = rng(seed); px = N / tile; L, W = 0.2 * px, 0.1 * px; jw = 0.006 * px
+    yy, xx = np.mgrid[0:N, 0:N].astype(float)
+    rows = int(round(N / W)); cols = int(round(N / L))
+    color = np.zeros((N, N, 3)); height = np.zeros((N, N)); inside_any = np.zeros((N, N), bool)
+    pal = [np.array(c, float) for c in ((150, 84, 72), (138, 76, 66), (160, 100, 88), (128, 124, 118), (142, 138, 130), (116, 112, 106))]
+    pw = [3, 2.5, 1.5, 2, 1.5, 1]
+    pw = np.array(pw) / sum(pw)
+    for j in range(rows):
+        off = (j % 2) * L / 2
+        for i in range(-1, cols + 1):
+            cx, cy = i * L + off + L / 2, j * W + W / 2
+            c = pal[r.choice(len(pal), p=pw)] * r.uniform(0.88, 1.08)
+            broken = r.random() < 0.04
+            for dx in (0, -N, N):
+                for dy in (0, -N, N):
+                    X, Y = cx + dx, cy + dy
+                    if X + L < 0 or X - L > N or Y + W < 0 or Y - W > N:
+                        continue
+                    xa, xb = int(max(0, X - L / 2 - 2)), int(min(N, X + L / 2 + 2)); ya, yb = int(max(0, Y - W / 2 - 2)), int(min(N, Y + W / 2 + 2))
+                    if xa >= xb or ya >= yb:
+                        continue
+                    sx = (xx[ya:yb, xa:xb] - X) / (L / 2); sy = (yy[ya:yb, xa:xb] - Y) / (W / 2)
+                    # 허리 오목: 가운데 1/3에서 폭이 15% 좁아짐, 양 끝 1/4은 둥글게
+                    waist = 1 - 0.15 * np.exp(-(sx / 0.35) ** 2)
+                    d = np.minimum((1 - np.abs(sx)) * L / 2, (waist - np.abs(sy)) * W / 2) - jw / 2
+                    ins = d > 0
+                    hv = np.clip(d / (0.012 * px), 0, 1) ** 0.6
+                    sel = ins & ~inside_any[ya:yb, xa:xb]
+                    cc = c * (0.8 if broken else 1.0)
+                    color[ya:yb, xa:xb][sel] = cc; height[ya:yb, xa:xb][sel] = hv[sel] * (0.6 if broken else 1.0); inside_any[ya:yb, xa:xb] |= sel
+    joints = ~inside_any
+    moss = noise(rng(seed + 3), scale=64, octaves=3)
+    color[joints] = (np.array([84, 78, 64]) * (1 - moss[joints, None]) + np.array([72, 92, 52]) * moss[joints, None])   # 줄눈: 흙 + 이끼
+    grain = noise(rng(seed + 1), scale=8, octaves=3)[..., None]; dirt = noise(rng(seed + 2), scale=160, octaves=4)[..., None]
+    stain = (noise(rng(seed + 4), scale=96, octaves=3) > 0.72)[..., None] * 0.12
+    color = color * (0.84 + 0.22 * grain) * (0.82 + 0.2 * dirt) * (1 - stain)
+    return color, height * 0.85 + grain[..., 0] * 0.15
+
+
+def old_square(seed, tile=2.4):
+    """300×300mm 시멘트 보도블록 (사각, 바둑판). 회색이 블록마다 조금씩 다르고, 금·깨짐·얼룩·들뜸"""
+    r = rng(seed); px = N / tile; u = 0.3 * px; jw = 0.008 * px
+    yy, xx = np.mgrid[0:N, 0:N].astype(float)
+    k = int(round(N / u)); fx = xx / u; fy = yy / u; ix = np.floor(fx).astype(int) % k; iy = np.floor(fy).astype(int) % k
+    tone = r.uniform(0.86, 1.1, (k, k)); tilt = r.uniform(-1, 1, (k, k, 2))
+    d = np.minimum.reduce([(fx % 1) * u, (1 - fx % 1) * u, (fy % 1) * u, (1 - fy % 1) * u]) - jw / 2
+    ins = d > 0
+    base = np.array([152, 150, 144], float)
+    color = np.ones((N, N, 3)) * base * tone[iy, ix][..., None]
+    height = np.clip(d / (0.01 * px), 0, 1) * 0.7 + 0.15 * ((fx % 1 - 0.5) * tilt[iy, ix, 0] + (fy % 1 - 0.5) * tilt[iy, ix, 1])
+    img = Image.fromarray(np.clip(color, 0, 255).astype(np.uint8)); dr = ImageDraw.Draw(img)
+    hi = Image.fromarray((np.clip(height, 0, 1) * 255).astype(np.uint8)); dh = ImageDraw.Draw(hi)
+    for _ in range(int(k * k * 0.18)):   # 금: 블록 안에서 꺾인 가는 선
+        bx, by = r.integers(k), r.integers(k); x, y = (bx + r.uniform(0.1, 0.9)) * u, (by + r.uniform(0.1, 0.9)) * u
+        pts = [(x, y)]
+        for _s in range(r.integers(3, 7)):
+            a = r.uniform(0, np.pi * 2); x += np.cos(a) * u * 0.18; y += np.sin(a) * u * 0.18; pts.append((x, y))
+        dr.line(pts, fill=(78, 76, 72), width=2); dh.line(pts, fill=40, width=2)
+    color = np.asarray(img, float); height = np.asarray(hi, float) / 255
+    color[~ins] = (96, 92, 84)
+    grain = noise(rng(seed + 1), scale=6, octaves=3)[..., None]; dirt = noise(rng(seed + 2), scale=128, octaves=4)[..., None]
+    gum = (r.random((N, N)) > 0.9993)[..., None] * 0.35   # 껌·검은 점
+    color = color * (0.86 + 0.2 * grain) * (0.8 + 0.22 * dirt) * (1 - gum)
+    return color, height
+
+
+def old_asphalt(seed, tile=4.0):
+    """낡은 아스팔트: 바랜 회색 + 큰 얼룩 + 거북등 금"""
+    r = rng(seed)
+    color, height = chips(seed, (92, 92, 90), [(128, 126, 120), (70, 70, 70), (150, 146, 138)], tile=tile, size=0.004, density=0.9, dark=0.12)
+    img = Image.fromarray(np.clip(color, 0, 255).astype(np.uint8)); dr = ImageDraw.Draw(img); px = N / tile
+    # 땜질 자국은 타일(4m)마다 같은 자리에 되풀이되어 보여서 넣지 않음. 바랜 얼룩만 크게
+    color = np.asarray(img, float) * (0.9 + 0.16 * noise(rng(seed + 7), scale=256, octaves=2)[..., None]); img = Image.fromarray(np.clip(color, 0, 255).astype(np.uint8))
+    cr = noise(rng(seed + 5), scale=48, octaves=2)   # 거북등 금: 노이즈 등고선
+    lines = (np.abs((cr * 9) % 1 - 0.5) < 0.025) & (noise(rng(seed + 6), scale=96, octaves=2) > 0.55)
+    color = np.asarray(img, float); color[lines] *= 0.55
+    height = height * 0.8; height[lines] = 0
+    return color, height
+
+
 def main(only=None) -> None:
     meta = {}
     p = OUT / "ground.json"
@@ -258,6 +342,15 @@ def main(only=None) -> None:
     if want("stamp_kids"):   # 진입 광장·어린이 승하차 구역 컬러 스탬프 포장
         c, h = stamp_kids(61)
         meta["stamp_kids"] = save("stamp_kids", c, h, 6.0, strength=3, rough=0.85, label="컬러 스탬프 콘크리트 (노란 베이지 + 파랑·빨강 원, 진입 광장)")
+    if want("old_iblock"):
+        c, h = old_iblock(71)
+        meta["old_iblock"] = save("old_iblock", c, h, 1.6, strength=5, rough=0.92, label="구축 I형 인터로킹 블록 (바랜 적·회색, 줄눈 이끼)")
+    if want("old_square"):
+        c, h = old_square(72)
+        meta["old_square"] = save("old_square", c, h, 2.4, strength=4, rough=0.93, label="구축 시멘트 보도블록 300각 (금·얼룩)")
+    if want("old_asphalt"):
+        c, h = old_asphalt(73)
+        meta["old_asphalt"] = save("old_asphalt", c, h, 4.0, strength=1.5, rough=0.95, label="낡은 아스팔트 (바랜 얼룩·거북등 금)")
     if only:
         p.write_text(json.dumps(meta, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         print("갱신:", ", ".join(k for k in meta if k in only)); return

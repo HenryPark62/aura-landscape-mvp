@@ -186,8 +186,12 @@
     add = G('safety', '안전과 접근');
     const zones = M.live.filter((o) => o.type === 'firezone').length + texts.filter((t) => /소방.*전용|전용.*소방/.test(t.s || '')).length;
     const fireApplies = site.households == null ? null : site.households >= RULES.fireHouseholds;
-    add({ id: 'fireZone', label: '소방자동차 전용구역', value: zones ? `${zones}곳` : '도면에 표기 없음', need: `동마다 1곳 이상 (${M.buildings.length}개 동) · ${RULES.fireZone[0]}m × ${RULES.fireZone[1]}m`,
-      ok: fireApplies === false ? 'na' : zones >= M.buildings.length && M.buildings.length ? true : zones ? false : null, margin: zones ? zones - M.buildings.length : null, unit: '곳',
+    // 도면에 표기가 없으면 구획 계층이 규칙으로 놓은 결과(ctx.fire: zones.fire)로 판정 (한 판정은 한 곳에서: 3D에 놓인 구역과 표가 같은 말을 함)
+    const rule = !zones && ctx.fire && ctx.fire.placed ? ctx.fire : null;
+    add({ id: 'fireZone', label: '소방자동차 전용구역', value: zones ? `${zones}곳` : rule ? `규칙 배치 ${rule.placed}곳 (${rule.covered}/${rule.buildings}개 동${rule.shared ? `, ${rule.shared}개 동 공유` : ''})` : '도면에 표기 없음',
+      need: `동마다 1곳 이상 (${rule ? rule.buildings : M.buildings.length}개 동) · ${RULES.fireZone[0]}m × ${RULES.fireZone[1]}m`,
+      ok: fireApplies === false ? 'na' : rule ? rule.covered >= rule.buildings : zones >= M.buildings.length && M.buildings.length ? true : zones ? false : null,
+      margin: rule ? rule.covered - rule.buildings : zones ? zones - M.buildings.length : null, unit: rule ? '개 동' : '곳',
       detail: '100세대 이상 아파트. 한 구역에서 여러 동에 접근할 수 있으면 동별로 두지 않을 수 있음. 전용구역은 식재·시설과 겹치면 안 됨. 2018년 8월 이후 승인 신청 단지부터 의무', basis: '소방기본법 시행령 제7조의12·제7조의13, 별표 2의5', level: '별표 원문 확인 필요' });
     if (ctx.walk) add({ id: 'walkWidth', label: '접근로 유효폭', value: ctx.walk.value, need: ctx.walk.need, ok: ctx.walk.ok, detail: `${ctx.walk.detail || ''} · 기울기 1/18 이하, 단차 2cm 이하는 평면 도면으로 판정 못 함`, basis: '장애인·노인·임산부 등의 편의증진 보장에 관한 법률 시행규칙 별표 1', level: '법령 해설 자료 기준' });
     const close = M.trees.filter((o) => near(o, RULES.openingClear, true));

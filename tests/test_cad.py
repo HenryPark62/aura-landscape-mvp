@@ -14,7 +14,7 @@ def test_cad_engine():
     out = subprocess.run([NODE, str(ROOT / "tests" / "cad_check.js")], capture_output=True, text=True,
                          encoding="utf-8", timeout=240, stdin=subprocess.DEVNULL)
     assert out.returncode == 0, out.stderr[-3000:]
-    assert "cad ok 17" in out.stdout
+    assert "cad ok 21" in out.stdout
 
 
 @pytest.mark.skipif(NODE is None, reason="node 없음")
@@ -32,7 +32,7 @@ def test_zone_rules():
     out = subprocess.run([NODE, str(ROOT / "tests" / "zones_check.mjs")], capture_output=True, text=True,
                          encoding="utf-8", timeout=240, stdin=subprocess.DEVNULL)
     assert out.returncode == 0, out.stderr[-3000:]
-    assert "zones ok 25" in out.stdout
+    assert "zones ok 37" in out.stdout
 
 
 @pytest.mark.skipif(NODE is None, reason="node 없음")
@@ -41,7 +41,7 @@ def test_terrain():
     out = subprocess.run([NODE, str(ROOT / "tests" / "terrain_check.mjs")], capture_output=True, text=True,
                          encoding="utf-8", timeout=120, stdin=subprocess.DEVNULL)
     assert out.returncode == 0, out.stderr[-3000:]
-    assert "terrain ok 11" in out.stdout
+    assert "terrain ok 12" in out.stdout
 
 
 @pytest.mark.skipif(NODE is None, reason="node 없음")

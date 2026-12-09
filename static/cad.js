@@ -117,6 +117,29 @@
     rock: { cat: 'obstacle', ui: 'obstacle', label: '암반·지장물', r: 1.0, kinds: ALL },
   };
   const KINDS = [{ key: 'apt', label: '아파트 단지' }, { key: 'mall', label: '상가 단지' }, { key: 'villa', label: '별장·주택 정원' }];
+  // 단지 종류 자동 판정 (도면에서): 동마다 용도를 보고 건물 바닥면적이 가장 큰 쪽을 단지 종류로
+  //   아파트: 동 외곽선·공동주택 레이어, 층수 5층 이상(도면 'NNF'), 동 번호 글자('203동')
+  //   상가: 상가·근린생활·판매 글자나 레이어 / 주택: 3층 이하 300㎡ 미만 독립 건물 / 근거가 없는 동은 세지 않음
+  //   건물이 없거나 근거가 하나도 없으면 아파트(이 도구의 기본 대상)
+  function detectKind(m) {
+    const B = ((m && m.areas) || []).filter((a) => a.cls === 'building' && a.pts && a.pts.length >= 3);
+    const sum = { apt: 0, mall: 0, villa: 0 }, n = { apt: 0, mall: 0, villa: 0 };
+    for (const b of B) {
+      const ar = Math.abs(b.pts.reduce((t, p, i) => { const q = b.pts[(i + 1) % b.pts.length]; return t + p[0] * q[1] - q[0] * p[1]; }, 0)) / 2;
+      const tx = ((m.texts) || []).filter((t) => inPoly([t.x, t.y], b.pts)).map((t) => String(t.s || '').trim());
+      const lay = String(b.layer || '').replace(/^.*\$0\$/, ''), fl = b.floors || Math.max(0, ...tx.map((s) => (/^(\d{1,2})\s*F$/i.exec(s) || [])[1] || 0).map(Number));
+      let k = null;
+      if (/상가|근린|근생|판매|MALL|SHOP/i.test(lay) || tx.some((s) => /상가|근린생활|판매시설|점포/.test(s))) k = 'mall';
+      else if (/동외곽|공동주택|APT/i.test(lay) || fl >= 5 || tx.some((s) => /^\d{2,4}\s*동$/.test(s))) k = 'apt';
+      else if (fl > 0 && fl <= 3 && ar < 300) k = 'villa';
+      if (k) { sum[k] += ar; n[k] += 1; }
+    }
+    const best = ['apt', 'mall', 'villa'].reduce((a, k) => (sum[k] > sum[a] ? k : a), 'apt');
+    const label = KINDS.find((q) => q.key === best).label;
+    const why = !B.length ? '도면에 건물이 없어 아파트 단지로 봄' : !(n.apt + n.mall + n.villa) ? '건물 용도 근거가 없어 아파트 단지로 봄'
+      : `${[['apt', '아파트'], ['mall', '상가'], ['villa', '주택']].filter(([k]) => n[k]).map(([k, t]) => `${t} ${n[k]}동`).join(' · ')} → ${label}`;
+    return { kind: best, label, why, counts: n };
+  }
   const UI_CATS = [{ key: 'building', label: '건물' }, { key: 'tree', label: '나무' }, { key: 'structure', label: '구조물' }, { key: 'art', label: '단지 조형물' }, { key: 'obstacle', label: '현장 장애물' }];
   const PREFIX = { tree: 'T', shrub: 'U', facility: 'F', obstacle: 'O' };
 
@@ -1361,5 +1384,16 @@
     return out;
   }
 
-  return { GUIDE, TYPES, KINDS, UI_CATS, PROFILE, advise, placeCheck, moveCheck, findSpots, nearestClear, LAYER_CLASSES, classifyLayer, blockType, decode, encode, readDoc, buildModel, buildSet, load, loadSet, applyChanges, conflicts, checks, exportDxf, exportSet, changeRows, creditOf, parseSpec, lineWalkWidths, geom: { area, inPoly, stripWidth, corners, distTo, isRound } };
+  // 놀이·휴게시설의 실제 회전된 바닥 범위. 지붕이 있는 시설은 지면 일조 계산의 차양으로도 쓴다.
+  function reviewSurfaces(model) {
+    const roofs = new Set(['shelter', 'pavilion', 'canopy', 'parasol', 'cafe']);
+    return model.objects.filter((o) => !o.deleted && o.w > 0 && o.d > 0
+      && (TYPES[o.type]?.ui === 'building' || ['쉼터·휴게', '놀이·운동'].includes(TYPES[o.type]?.grp))).map((o) => ({
+      id: o.id, label: o.label, x: o.x, y: o.y, pts: corners(o),
+      roof: roofs.has(o.type) ? o.h || TYPES[o.type].h : 0,
+      solid: TYPES[o.type]?.ui === 'building' ? o.h || TYPES[o.type].h : 0,
+    }));
+  }
+
+  return { reviewSurfaces, GUIDE, TYPES, KINDS, detectKind, UI_CATS, PROFILE, advise, placeCheck, moveCheck, findSpots, nearestClear, LAYER_CLASSES, classifyLayer, blockType, decode, encode, readDoc, buildModel, buildSet, load, loadSet, applyChanges, conflicts, checks, exportDxf, exportSet, changeRows, creditOf, parseSpec, lineWalkWidths, geom: { area, inPoly, stripWidth, corners, distTo, isRound } };
 });
