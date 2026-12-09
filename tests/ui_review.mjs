@@ -164,7 +164,9 @@ async function fieldReview() {
   await click('[data-dl="md"]');
   const report = await js('window.__report');
   await click('[data-go="2"]');
-  await click('[data-prof="kind"][data-v="villa"]');
+  await click('button[role="tab"][data-tab="review"]');   // 단지 종류는 상단 탭 대신 단지 설정의 선택 칸 (기본은 도면 자동 판정)
+  await until("!!document.querySelector('select[data-kindsel]') && document.querySelector('select[data-kindsel]').options[0].text.includes('자동 · 아파트 단지')", '단지 종류 자동 판정');
+  await js("const k=document.querySelector('select[data-kindsel]');k.value='villa';k.dispatchEvent(new Event('change',{bubbles:true}))");
   await until("!!document.querySelector('.f-sun-map') && document.querySelector('#site-analysis').innerText.includes('아파트 유형에서 계산')", '주택 유형으로 변경 뒤 자동 재계산');
   return { initial, differentSeasons: summerMap !== winterMap, editAndUndo: shadedTree === summerMap && treeRestored === summerMap && withoutRoof !== summerMap && restored === summerMap,
     report, villa: await js("document.querySelector('#site-analysis').innerText") };

@@ -306,4 +306,16 @@ t('충돌 판정: 경계 걸침·식재 섬·생울타리 맞닿음·표기 추�
   const lab = of('F03', '시설·식재 겹침')[0];
   assert.equal(lab.sev, '주의'); assert.match(lab.msg, /표기로 위치·크기를 추정/);
 });
+t('단지 종류 자동 판정: 동 외곽선·층수·동 번호 → 아파트, 상가 글자 → 상가, 3층 이하 작은 건물 → 주택', () => {
+  const sq = (x, y, w, d) => [[x, y], [x + w, y], [x + w, y + d], [x, y + d]];
+  const bld = (layer, pts, floors) => ({ cls: 'building', layer, pts, floors });
+  const apt = C.detectKind({ areas: [bld('동외곽선', sq(0, 0, 40, 12)), bld('A-WALL', sq(60, 0, 40, 12), 25)], texts: [] });
+  assert.equal(apt.kind, 'apt'); assert.deepEqual(apt.counts, { apt: 2, mall: 0, villa: 0 });
+  const mall = C.detectKind({ areas: [bld('A-WALL', sq(0, 0, 60, 30), 2)], texts: [{ x: 30, y: 15, s: '근린생활시설' }] });
+  assert.equal(mall.kind, 'mall');
+  const villa = C.detectKind({ areas: [bld('A-WALL', sq(0, 0, 12, 10), 2), bld('A-WALL', sq(30, 0, 12, 10), 2)], texts: [] });
+  assert.equal(villa.kind, 'villa');
+  assert.equal(C.detectKind({ areas: [], texts: [] }).kind, 'apt');   // 건물이 없으면 기본(아파트)
+  assert.equal(C.detectKind(model).kind, 'apt');   // 예시 도면 (아파트 2동)
+});
 console.log(`cad ok ${n}`);

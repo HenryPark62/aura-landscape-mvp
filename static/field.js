@@ -51,6 +51,8 @@
     const main = MODEL.docs.slice().sort((a, b) => b.n - a.n)[0];
     S.name = title || (FILES.length > 1 ? `${main.name} 외 ${FILES.length - 1}장` : FILES[0].name);
     S.files = FILES.map((f) => f.name); S.enc = DOC.enc;
+    KIND_AUTO = C.detectKind(MODEL);
+    if (!(S.kindManual && S.kindFor === S.name)) { S.kindManual = false; S.profile.kind = KIND_AUTO.kind; }   // 다른 도면을 열면 다시 자동
     recompute();
   }
   const openDrawing = (input, name, enc) => openSet([{ name, input, enc }], name);
@@ -310,7 +312,6 @@
     if (!document.getElementById('stage')) {
       $app.innerHTML = `<div class="f-work">
         <section class="f-stage">
-          <div class="f-kindbar" id="kindbar" role="group" aria-label="단지 종류"></div>
           <div class="f-stats" id="status"></div>
           <div class="f-canvas-wrap"><div class="f-canvas" id="stage"><p class="viewer-msg">3D 불러오는 중…</p></div>
           <div class="f-views" id="views"></div>
@@ -328,11 +329,15 @@
       </div>`;
       loadViewer();
     }
-    renderKind(); renderStatus(); renderViews(); renderSide();
+    renderStatus(); renderViews(); renderSide();
   }
-  function renderKind() {
-    const el = document.getElementById('kindbar'); if (!el) return;
-    el.innerHTML = C.KINDS.map((k) => `<button data-prof="kind" data-v="${k.key}" aria-pressed="${S.profile.kind === k.key}">${k.label}</button>`).join('');
+  // 단지 종류: 상단 탭 대신 도면에서 자동 판정 (cad.js detectKind). 사람이 고친 값은 단지 설정의 선택 칸에서, 그 도면에 한해 유지
+  let KIND_AUTO = { kind: 'apt', label: '아파트 단지', why: '' };
+  function setKind(v) {
+    const P = S.profile; P.kind = v;
+    if (!floorSet().opts.some((o) => o[0] === P.floor)) P.floor = null;   // 상가·주택에는 고층이 없음
+    if (S.tool && !C.TYPES[S.tool].kinds.includes(v)) S.tool = null;
+    if (viewer) viewer.setKind(v);
   }
   let viewerRequest = 0, viewerGates;
   const gateKey = (m) => JSON.stringify(m.objects.filter((o) => !o.deleted && /^(pedgate|gate)$/.test(o.type)).map((o) => [o.type, o.x, o.y]));
@@ -572,6 +577,7 @@
     const num = (key, label, ph, unit) => `<label>${label}<span><input type="number" min="0" step="any" data-site="${key}" value="${key === 'ratioPct' ? (S.site.ratio ? Math.round(S.site.ratio * 1000) / 10 : '') : S.site[key] != null ? S.site[key] : ''}" placeholder="${ph}">${unit}</span></label>`;
     return `<details class="f-site"${S.siteOpen ? ' open' : ''}><summary>단지 설정 <span class="small muted">${L.REGIONS[st.region].label} · ${L.ZONES[st.zone].label} · ${st.households ? `${st.households}세대` : '세대수 미입력'} · 의무 조경면적 ${LAW.duty_m2}㎡</span></summary>
       <div class="f-site-grid">
+        <label>단지 종류<select data-kindsel="1"><option value="">자동 · ${KIND_AUTO.label}</option>${C.KINDS.map((k) => `<option value="${k.key}"${S.kindManual && S.profile.kind === k.key ? ' selected' : ''}>${k.label}</option>`).join('')}</select></label>
         <label>지자체<select data-site="region">${opt(L.REGIONS, st.region)}</select></label>
         <label>용도지역<select data-site="zone">${opt(L.ZONES, st.zone)}</select></label>
         ${num('households', '세대수', '예: 699', '세대')}
@@ -579,6 +585,7 @@
         ${num('ratioPct', '조경면적 비율', `${Math.round(LAW.ratio * 1000) / 10}`, '%')}
         ${num('road', '접한 도로 폭', st.road != null ? String(st.road) : '예: 20', 'm')}
       </div>
+      <p class="small muted">단지 종류 자동 판정: ${esc(KIND_AUTO.why || '도면을 열면 판정')} (건물 모양·추가 시설 목록·추천 기준이 이걸 따름)</p>
       <p class="small muted">조경면적 비율은 지자체 건축 조례가 정함. 법정 대지면적이 도면 경계선 면적과 다르면 직접 입력</p></details>`;
   }
   // 현장 변경으로 달라진 법령 기준 (원 설계 대비)
@@ -893,14 +900,8 @@
       const P = S.profile, k = d.prof, v = d.v;
       if (C.PROFILE[k] && !C.PROFILE[k].one) P[k] = P[k].includes(v) ? P[k].filter((x) => x !== v) : [...P[k], v];
       else P[k] = P[k] === v && k !== 'kind' ? null : v;
-      if (k === 'kind') {
-        if (!floorSet().opts.some((o) => o[0] === P.floor)) P.floor = null;   // 상가·주택에는 고층이 없음
-        if (S.tool && !C.TYPES[S.tool].kinds.includes(v)) S.tool = null;
-        if (viewer) viewer.setKind(v);
-        const kl = C.KINDS.find((q) => q.key === v).label;
-        setTimeout(() => flash(`${kl}: 건물 모양·추가 목록·추천이 바뀜`), 0);
-      }
-      ADV = null; renderKind(); renderSide(); renderViews(); save();
+      if (k === 'kind') { S.kindManual = true; S.kindFor = S.name; setKind(v); }
+      ADV = null; renderSide(); renderViews(); save();
       if (k === 'floor' && P.floor && viewer) { viewer.setView('floor', floorOf()); setTimeout(renderViews, 0); }
       return;
     }
@@ -952,6 +953,11 @@
       if (t.id === 'solar-target') { solarTarget=+t.value; solarFloor=1; }
       else solarFloor=+t.value;
       renderOverlay().then(()=>document.getElementById(t.id)?.focus()); return;
+    }
+    if (t.dataset.kindsel) {   // 단지 종류: 빈 값이면 자동 판정으로 되돌림
+      S.kindManual = !!t.value; S.kindFor = S.name; setKind(t.value || KIND_AUTO.kind);
+      ADV = null; refresh(); renderViews(); save();
+      flash(`${C.KINDS.find((q) => q.key === S.profile.kind).label}${S.kindManual ? '' : ' (자동)'}: 건물 모양·추가 목록·추천이 바뀜`); return;
     }
     if (t.dataset.site) {
       const k = t.dataset.site, v = t.value.trim();

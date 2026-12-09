@@ -151,10 +151,6 @@ body.field main{max-width:1400px}
   .f-out{grid-template-columns:1fr}
 }
 /* 단지 종류: 3D 바로 위, 누르면 바로 바뀜 */
-.f-kindbar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--hair-strong);border-radius:8px;overflow:hidden;margin-bottom:8px;background:#fff}
-.f-kindbar button{min-height:44px;border:0;border-left:1px solid var(--hair-strong);background:#fff;font-size:15px;font-weight:600;color:var(--muted)}
-.f-kindbar button:first-child{border-left:0}
-.f-kindbar button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);font-weight:800}
 
 .f-grp{margin:10px 0 4px;font-size:12px;font-weight:700;color:var(--muted);letter-spacing:.02em}
 .f-grp:first-of-type{margin-top:2px}
@@ -285,7 +281,6 @@ button.f-stat:hover{border-color:var(--hair-strong)}
   .f-cats{margin:0 0 10px;padding:0 0 2px}
   .f-stat{padding:6px 8px}
   .f-stat b{font-size:18px}
-  .f-kindbar button{min-height:40px;font-size:14px}
   .f-pad{grid-template-columns:repeat(4,48px)}
   .f-pad button{height:44px}
   .f-acts .btn{min-height:44px}
