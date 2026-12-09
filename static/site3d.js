@@ -826,10 +826,8 @@ export function mount(el, opts0) {
     //  관리동: 적벽돌 + 알루미늄 창, 가장 긴 변 가운데 '관리사무소' 출입구, 맞은편 긴 변 가운데 '경로당' 출입구 (캐노피). 옥상 물탱크
     //  경비실: 사방 큰 창 + '경비실' 현판
     let annexM = null;
-    // 이름: 도면 동 이름이 없으면 외곽선 안 글자 (도면 '상가', '관리동·경로당' 등)
-    const annexName = (a) => a.name || (model.texts || []).filter((q) => !q.leader && q.s && /[가-힣]/.test(q.s) && !/^\d+F$/i.test(q.s) && ptIn([q.x, q.y], a.pts)).map((q) => q.s).join(' ');
-    const annexType = (a) => { const nm = String(annexName(a) || ''), ar = area(a.pts);
-      if (/경비/.test(nm) || ar < 40) return 'guard'; if (/상가|점포|근린/.test(nm)) return 'shop'; if (/관리|경로|노인|주민/.test(nm)) return 'office'; return null; };
+    // 부속동 이름·종류는 zones.js와 같이 씀 (상가 앞 경계를 여는 규칙 9와 같은 판정)
+    const annexName = (a) => Zones.annexName(model, a), annexType = (a) => Zones.annexKind(model, a);
     function annexFacade(a, H, NF, fh, type) {
       if (!annexM) { annexM = Facade.annexMaterials(scene.environment); for (const [k, m] of Object.entries(annexM)) mats.set('annex_' + k, m); }
       const base = typeof lift === 'number' ? lift : 0, acc = {}, nm = String(annexName(a) || '');

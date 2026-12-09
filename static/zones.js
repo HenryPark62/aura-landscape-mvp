@@ -121,6 +121,40 @@ export function clash(z, objects) {
 // ---------------------------------------------------------------- 동 평면·바닥 높이·현관 계단 (3D 외관 site3d.js와 같이 씀)
 const inPoly = ([x, y], pts) => { let ins = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) ins = !ins; } return ins; };
 // 판상형 아파트 평면: 긴 축(ax), 앞면(평평한 긴 쪽, frontC)·뒷면(계단실이 튀어나온 쪽, backC), dF = 뒷면→앞면 방향 부호, 계단실 구간 cores [[s0, s1]] (축 방향)
+// 부속동 종류: 도면 동 이름(a.name)이 없으면 외곽선 안 글자. 'shop'(단지 내 상가·근린생활) · 'office'(관리사무소·경로당·주민시설) · 'guard'(경비실, 40㎡ 미만) · null
+export function annexName(model, a) {
+  return a.name || (model.texts || []).filter((q) => !q.leader && q.s && /[가-힣]/.test(q.s) && !/^\d+F$/i.test(q.s) && inPoly([q.x, q.y], a.pts)).map((q) => q.s).join(' ');
+}
+export function annexKind(model, a) {
+  if (!a || a.cls !== 'building' || !a.pts || a.pts.length < 3) return null;
+  const nm = String(annexName(model, a) || ''); let ar = 0; for (let i = 0, j = a.pts.length - 1; i < a.pts.length; j = i++) ar += a.pts[j][0] * a.pts[i][1] - a.pts[i][0] * a.pts[j][1];
+  if (/\d+\s*동/.test(nm) && !/상가|관리|경로|경비/.test(nm)) return null;
+  if (/경비/.test(nm) || Math.abs(ar) / 2 < 40) return 'guard';
+  if (/상가|점포|근린|판매/.test(nm)) return 'shop';
+  if (/관리|경로|노인|주민/.test(nm)) return 'office';
+  return null;
+}
+// 단지 내 상가가 대지 경계 가까이(SHOP_EDGE m 안) 있으면, 상가가 바라보는 경계 조각은 방음벽·울타리 없이 엶 (행인이 보도에서 바로 드나듦)
+//   [경계 위 가운데 x, y, 반폭]: 상가 외곽을 그 경계 변에 투영한 구간 + 1m
+export const SHOP_EDGE = 15;
+export function shopFronts(model) {
+  const B = model.boundary || [], out = [];
+  if (B.length < 3) return out;
+  for (const a of model.areas || []) {
+    if (annexKind(model, a) !== 'shop') continue;
+    let best = null;
+    for (let i = 0; i < B.length; i++) {
+      const p = B[i], q = B[(i + 1) % B.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 1) continue;
+      const ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L;
+      const ts = a.pts.map((v) => (v[0] - p[0]) * ux + (v[1] - p[1]) * uy), ds = a.pts.map((v) => Math.abs((v[0] - p[0]) * uy - (v[1] - p[1]) * ux));
+      const t0 = Math.max(0, Math.min(...ts)), t1 = Math.min(L, Math.max(...ts)), d = Math.min(...ds);
+      if (t1 - t0 < 2 || d > SHOP_EDGE) continue;
+      if (!best || d < best.d) best = { d, x: p[0] + ux * (t0 + t1) / 2, y: p[1] + uy * (t0 + t1) / 2, hw: (t1 - t0) / 2 + 1 };
+    }
+    if (best) out.push([best.x, best.y, best.hw]);
+  }
+  return out;
+}
 export function aptFrame(pts0) {
   let pts = pts0.filter((p, i, arr) => { const q = arr[(i + 1) % arr.length]; return Math.hypot(q[0] - p[0], q[1] - p[1]) > 0.05; });   // 겹친 점·일직선 위의 점을 뺌
   pts = pts.filter((p, i, arr) => { const a0 = arr[(i + arr.length - 1) % arr.length], b0 = arr[(i + 1) % arr.length]; return Math.abs((p[0] - a0[0]) * (b0[1] - p[1]) - (p[1] - a0[1]) * (b0[0] - p[0])) > 0.02; });
@@ -735,7 +769,8 @@ export function build(model, opts = {}) {
   // 문주·쪽문은 현장 앵커와 도면 객체 둘 다 (도면에 그린 보행 쪽문도 방음벽·울타리·가로수가 막지 않게). 도면 객체에 폭(w)이 있으면 그 폭
   const gateObjects = [...(anchors.objects || []), ...(model.objects || [])].filter((o) => !o.deleted && /^(pedgate|gate)$/.test(o.type));
   const openings = [...gateObjects.map((o) => [o.x, o.y, o.type === 'gate' ? 16 : (o.w ? o.w * sx(o) : FOOT.pedgate[0] * sx(o)) / 2 + 0.33]),
-    ...(anchors.entrances || []).map((e) => [e.x, e.y, 4]), ...entrances.filter((e) => e.edge).map((e) => [e.edge.at[0], e.edge.at[1], e === autoGate ? 15.5 : 4])];
+    ...(anchors.entrances || []).map((e) => [e.x, e.y, 4]), ...entrances.filter((e) => e.edge).map((e) => [e.edge.at[0], e.edge.at[1], e === autoGate ? 15.5 : 4]),
+    ...shopFronts(model)];   // 단지 내 상가 앞 경계: 행인이 드나들게 엶
   const layerName = (l) => String(l.layer || '').replace(/^.*\$0\$/, '');
   const WALL_LAYER = opts.wallLayer || /방음|NOISE|SOUND.?(WALL|BARR)/i, FENCE_LAYER = opts.fenceLayer || /울타리|담장|휀스|펜스|FENCE/i;
   const dwgLines = (test) => (model.lines || []).filter((l) => l.pts && l.pts.length > 1 && test(layerName(l))).map((l) => l.pts);
