@@ -1,6 +1,6 @@
 // 도면 +x 동, +y 북. 서울 기준일의 직달광을 수평 지면에 투영한다.
 // NOAA 태양 위치 근사식 https://gml.noaa.gov/grad/solcalc/solareqns.PDF
-import { KIND, buildingAnchor, buildingFloors, extraTrees, treeDimensions } from './site-layout.js';
+import { KIND, buildingInfo, extraTrees, treeDimensions } from './site-layout.js';
 import { receivingSurfaces } from './solar-receivers.js';
 import * as Terrain from './terrain.js';
 
@@ -85,11 +85,10 @@ export function solarFields(model, anchors, kind, props = [], surfaces = [], typ
   const ground = terrain ? (x,y) => terrain.at(x,y) - terrain.base : () => 0;
   const buildings = model.areas.filter((a) => a.cls === 'building' && a.pts.length >= 3).map((a, index) => {
     raster(grid, a.pts, (k) => { if (mask[k]) mask[k] = 2; });
-    const anchor = buildingAnchor(a, anchors);
-    const floors = buildingFloors(a, anchor, kind);
-    return { pts: a.pts, floors, h: floors * KIND[kind].fh, name: a.name || anchor?.name || `건물 ${index + 1}`,
+    const { floors, name, assumed } = buildingInfo(model, a, anchors, kind);
+    return { pts: a.pts, floors, h: floors * KIND[kind].fh, name: name || `건물 ${index + 1}`,
       base: Terrain.footprintHeights(a.pts, ground).top,
-      assumed: kind !== 'apt' || !(a.floors || anchor?.floors) };
+      assumed };
   });
   const dims = treeDimensions(anchors), trees = [];
   for (const o of [...model.objects, ...extraTrees(anchors, props)]) {

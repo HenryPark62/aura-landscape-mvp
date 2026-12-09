@@ -223,6 +223,28 @@ t('묶음 읽기: 나중에 읽은 외부참조라도 지원하지 않는 변환
   assert.throws(() => C.loadSet(withTransform([42, 2])), reason('X·Y 배율 1, 2'));
   assert.throws(() => C.loadSet(withTransform([41, -1], [42, -1])), reason('X·Y 배율 -1, -1'));
   assert.deepEqual(C.loadSet(withTransform([50, 360])).model.boundary, S1.model.boundary);
+  const unequalPlacements = withTransform([10, ref.num(10) + 25000]);
+  for (const order of [unequalPlacements, unequalPlacements.slice().reverse()]) {
+    assert.throws(() => C.loadSet(order), { code: 'XREF_TRANSFORM', message: /외부참조 BASE의 배치가.*다릅니다/ });
+  }
+});
+t('도면 추가: 원본 순번과 겹친 현장 추가 번호를 옮겨 승인과 좌표 보존', () => {
+  const original = S1.model.objects.find(o => o.id === 'T61');
+  const after = { docs: S1.docs, model: { ...S1.model, objects: [
+    ...S1.model.objects.filter(o => o !== original), { ...original, x0: original.x0 + 2 }, { ...original, id: 'T62' },
+  ] } };
+  const changes = [
+    { n: 1, op: 'delete', id: 'T61', approved: true },
+    { n: 2, op: 'add', id: 'T62', type: 'tree', x: 10, y: 5, approved: true },
+    { n: 3, op: 'move', id: 'T62', x: 11, y: 5, approved: false },
+  ];
+  const rebased = C.rebaseChanges(S1, after, changes);
+  assert.deepEqual(rebased.map(c => [c.id, c.approved]), [['T62', true], ['T63', true], ['T63', false]]);
+  const objects = C.applyChanges(after.model, rebased).objects;
+  assert.ok(objects.find(o => o.id === 'T62').deleted);
+  assert.equal(objects.find(o => o.id === 'T63').x, 11);
+  const missing = { docs: S1.docs, model: { ...after.model, objects: objects.filter(o => o.id !== 'T62') } };
+  assert.throws(() => C.rebaseChanges(S1, missing, changes), /T61의 원본 객체/);
 });
 t('묶음 내보내기: 바뀐 도면만, 다시 읽어 같은 위치', () => {
   const m = S1.model, tr = m.objects.find((o) => o.label === '이팝나무' && o.y > 60);
@@ -350,9 +372,9 @@ t('노후 단지 전후: 같은 동 배치·층수, 주차는 지상 424면(0.84
   assert.equal(count(OA, (o) => o.type === 'firezone'), 8); assert.equal(count(OB, (o) => o.type === 'firezone'), 0);
   assert.equal(count(OA, (o) => o.type === 'parking'), 1);
 });
-t('노후 단지 전후: 현황은 관목 수량·상록 비율 미달, 계획은 기준 모두 충족, 둘 다 충돌 없음', () => {
+t('노후 단지 전후: 현황은 교목 수량·상록 비율 미달, 계획은 기준 모두 충족, 둘 다 충돌 없음', () => {
   const bad = (m) => C.checks(m).items.filter((i) => !i.ok).map((i) => i.key).sort();
-  assert.deepEqual(bad(OB), ['evergreenRatio', 'shrubPerM2']);
+  assert.deepEqual(bad(OB), ['evergreenRatio', 'treePerM2']);
   assert.deepEqual(bad(OA), []);
   assert.deepEqual([C.conflicts(OB).length, C.conflicts(OA).length], [0, 0]);
 });

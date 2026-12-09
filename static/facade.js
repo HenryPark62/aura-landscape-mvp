@@ -86,6 +86,28 @@ function sheet(wm, wpx, draw) {
       g.strokeStyle = 'rgba(230,230,225,.6)'; g.lineWidth = 1; for (let k = -2; k <= 2; k++) { g.beginPath(); g.moveTo(cxp - r, cyp + k * r * 0.35); g.lineTo(cxp + r, cyp + k * r * 0.35); g.stroke(); }
       g.fillStyle = '#6f6a60'; R(g, x + 0.05, y - 0.08, 0.04, 0.08); R(g, x + w - 0.1, y - 0.08, 0.04, 0.08);   // 받침대
     },
+    // 글자: 칸 안에 가운데 맞춰 (폭을 넘으면 줄임)
+    text(str, x, y, w, h, color, weight = 800) {
+      const fs = h * sy * 0.78; g.font = `${weight} ${fs}px Pretendard, "Malgun Gothic", sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      const tw = g.measureText(str).width, k = Math.min(1, (w * sx * 0.9) / Math.max(1, tw));
+      g.save(); g.translate((x + w / 2) * sx, (3 - y - h / 2) * sy); g.scale(k, 1); g.fillStyle = color; g.fillText(str, 0, 0); g.restore();
+    },
+    tiles(color, tw = 0.3, th = 0.3, seed = 1) {   // 외벽 타일: 칸마다 밝기가 조금 다르고 줄눈
+      let s0 = seed * 7919 + 3; const rnd = () => { s0 = (s0 * 9301 + 49297) % 233280; return s0 / 233280; };
+      api.fill(color); for (let y = 0; y < 3; y += th) for (let x = 0; x < wm; x += tw) { const v = rnd(); g.fillStyle = `rgba(${v < 0.5 ? 0 : 255},${v < 0.5 ? 0 : 255},${v < 0.5 ? 0 : 255},${0.03 + rnd() * 0.04})`; R(g, x, y, tw, th); }
+      g.fillStyle = 'rgba(70,60,50,.28)'; for (let y = 0; y < 3; y += th) R(g, 0, y, wm, 0.012); for (let x = 0; x < wm; x += tw) R(g, x, 0, 0.012, 3);
+      api.speckle(wpx * 4, 0.04, seed + 2);
+    },
+    bricks(seed) {   // 적벽돌 (길이 0.21 × 높이 0.06 + 줄눈 0.01), 길이쌓기
+      let s0 = seed * 7919 + 11; const rnd = () => { s0 = (s0 * 9301 + 49297) % 233280; return s0 / 233280; };
+      api.fill('#b9b0a2');
+      const bl = 0.22, bh = 0.07; let row = 0;
+      for (let y = 0; y < 3; y += bh, row++) for (let x = -(row % 2) * bl / 2; x < wm; x += bl) {
+        const t = rnd(), c = t < 0.45 ? [142, 72, 54] : t < 0.75 ? [126, 62, 48] : t < 0.92 ? [158, 88, 66] : [108, 66, 54], k = 0.9 + rnd() * 0.16;
+        g.fillStyle = `rgb(${c[0] * k | 0},${c[1] * k | 0},${c[2] * k | 0})`; R(g, x + 0.006, y + 0.006, bl - 0.012, bh - 0.012);
+      }
+      api.speckle(wpx * 6, 0.05, seed + 3);
+    },
     louver(x, y, w, h) { api.shade(0.2, x - 0.05, y - 0.05, w + 0.1, h + 0.1); g.fillStyle = '#aeb1b2'; R(g, x, y, w, h); g.fillStyle = 'rgba(0,0,0,.33)'; for (let yy = y + 0.03; yy < y + h; yy += 0.085) R(g, x, yy, w, 0.03); g.fillStyle = FRAME; R(g, x - 0.03, y, 0.03, h); R(g, x + w, y, 0.03, h); },
   };
   draw(api);
@@ -162,6 +184,66 @@ export function railTexture() {
   g.fillRect(12, 0, 6, 128);                                                       // 세로 살
   g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(0, 7, 32, 2); g.fillRect(16, 9, 2, 109);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.anisotropy = 8; return t;
+}
+
+// ---------------------------------------------------------------- 구축 부속동: 단지 내 상가 · 관리사무소(경로당) · 경비실
+// 점포 칸(4m)마다 한 장 (간판 글씨가 거울상이 되지 않게 되풀이하지 않음). 업종은 흔한 이름만, 상호·로고 없음
+export const SHOPS = [['슈퍼마켓', '#1f5fa8'], ['세탁소', '#2b8a5a'], ['부동산', '#b8322b'], ['미용실', '#7a3d8f'], ['약국', '#2f7d4a'], ['분식', '#d9781a'], ['철물·열쇠', '#3c4a57'], ['과일·야채', '#5a8f2e']];
+export const UPPER = [['수학학원', '#c0392b'], ['피아노', '#2c4f9e'], ['태권도', '#1d6f3a'], ['영어교실', '#d35400'], ['미술학원', '#8e44ad'], ['독서실', '#34495e'], ['치과', '#16a085'], ['속셈', '#b7950b']];
+const ANNEX_DRAW = {
+  shopG(a, [name, col]) {   // 1층 점포 4m: 타일 기둥 + 유리 진열창(안에 진열대 그림자) + 셔터 통 + 간판 띠
+    a.tiles('#cbb998', 0.3, 0.3, 41);
+    a.g.fillStyle = '#5b6064'; a.fill('#5b6064', 0.35, 0.05, 3.3, 2.28);
+    const gr = a.g.createLinearGradient(0, 0.7 * a.sy, 0, 3 * a.sy); gr.addColorStop(0, '#41545c'); gr.addColorStop(1, '#7d939a');
+    a.g.fillStyle = gr; a.g.fillRect(0.42 * a.sx, (3 - 2.26) * a.sy, 3.16 * a.sx, 2.16 * a.sy); a.o.fillStyle = GLASS; a.o.fillRect(0.42 * a.sx, (3 - 2.26) * a.sy, 3.16 * a.sx, 2.16 * a.sy);
+    let s0 = name.length * 97; const rnd = () => { s0 = (s0 * 9301 + 49297) % 233280; return s0 / 233280; };
+    for (let y = 0.3; y < 1.9; y += 0.42) for (let x = 0.5; x < 2.5; x += 0.16 + rnd() * 0.1) { a.g.fillStyle = `hsla(${rnd() * 360},45%,${45 + rnd() * 25}%,.55)`; a.g.fillRect(x * a.sx, (3 - y - 0.3) * a.sy, 0.12 * a.sx, 0.3 * a.sy); }   // 진열대 물건
+    a.fill('#3a3f43', 2.62, 0.1, 0.9, 2.12); a.light(0.12, 2.7, 0.2, 0.74, 1.9); a.fill('#c9ccce', 2.66, 1.0, 0.04, 0.35);   // 출입문
+    for (const x of [1.45, 2.55]) a.fill('#5b6064', x, 0.1, 0.05, 2.16);
+    a.fill('#8f9294', 0.35, 2.33, 3.3, 0.14); a.shade(0.25, 0.35, 2.33, 3.3, 0.02);   // 셔터 통
+    a.fill(col, 0.1, 2.5, 3.8, 0.48); a.shade(0.3, 0.1, 2.48, 3.8, 0.03); a.light(0.12, 0.1, 2.9, 3.8, 0.08);
+    a.text(name, 0.3, 2.53, 3.4, 0.42, '#ffffff');
+    a.fill('#7e7a72', 0, 0, a.wm, 0.06);
+  },
+  shopU(a, [name, col]) {   // 2층 4m: 타일 + 알루미늄 창 + 유리에 붙인 글자 띠
+    a.tiles('#cbb998', 0.3, 0.3, 43); a.fill('#b7a483', 0, 0, a.wm, 0.22); a.shade(0.2, 0, 0.22, a.wm, 0.02);
+    a.winOld(0.4, 0.85, 3.2, 1.55, 3);
+    a.fill('#f5f3ee', 0.5, 0.95, 3.0, 0.5); a.text(name, 0.55, 0.97, 2.9, 0.46, col);
+    a.streak(0.45, 0.75, 0.6, 0.08); a.streak(3.4, 0.75, 0.5, 0.07);
+  },
+  tile(a) { a.tiles('#cbb998', 0.3, 0.3, 47); a.streak(1.0, 3, 2.2, 0.05); a.streak(2.6, 3, 1.8, 0.04); },
+  brick(a) {   // 관리동 3.6m: 적벽돌 + 콘크리트 창대·인방 + 알루미늄 창
+    a.bricks(51); a.fill('#c9c3b6', 0, 0, a.wm, 0.18); a.shade(0.2, 0, 0.18, a.wm, 0.02);
+    a.fill('#cfc8ba', 0.55, 2.3, 2.5, 0.16); a.winOld(0.7, 0.9, 2.2, 1.35, 3); a.fill('#cfc8ba', 0.55, 0.72, 2.5, 0.1);
+  },
+  brickPlain(a) { a.bricks(53); a.fill('#c9c3b6', 0, 0, a.wm, 0.18); },
+  brickDoor(a, label) {   // 출입구 3.6m: 유리 양개문 + 현판
+    a.bricks(55); a.fill('#c9c3b6', 0, 0, a.wm, 0.18);
+    a.fill('#4f5356', 0.55, 0.0, 2.5, 2.3); const gr = a.g.createLinearGradient(0, 0.7 * a.sy, 0, 3 * a.sy); gr.addColorStop(0, '#3e4f57'); gr.addColorStop(1, '#73898f');
+    for (const x of [0.62, 1.84]) { a.g.fillStyle = gr; a.g.fillRect(x * a.sx, (3 - 2.22) * a.sy, 1.14 * a.sx, 2.16 * a.sy); a.o.fillStyle = GLASS; a.o.fillRect(x * a.sx, (3 - 2.22) * a.sy, 1.14 * a.sx, 2.16 * a.sy); a.fill('#c9ccce', x + (x < 1 ? 1.0 : 0.08), 1.0, 0.05, 0.4); }
+    a.fill('#f4f2ec', 0.45, 2.42, 2.7, 0.46); a.shade(0.35, 0.45, 2.4, 2.7, 0.03); a.text(label, 0.5, 2.44, 2.6, 0.42, label === '경로당' ? '#7a3b1e' : '#1f3d6b');
+  },
+  guard(a) {   // 경비실 3m: 아래 타일 + 큰 미닫이 창 + 작은 현판
+    a.tiles('#d8d1c2', 0.2, 0.2, 61); a.fill('#e9e5da', 0, 0.9, a.wm, 2.1);
+    a.winOld(0.3, 0.95, 2.4, 1.3, 2); a.fill('#f4f2ec', 0.95, 2.4, 1.1, 0.3); a.text('경비실', 1.0, 2.42, 1.0, 0.26, '#1f3d6b');
+  },
+};
+// 부속동 재질: 키 'shopG0'…'shopG7', 'shopU0'…, 'tile', 'brick', 'brickPlain', 'door관리사무소', 'door경로당', 'guard'
+export function annexMaterials(env) {
+  const out = {}, mk = (wm, draw) => { const s = sheet(wm, wm >= 3.5 ? 512 : 384, draw); s.map.wrapS = s.orm.wrapS = THREE.ClampToEdgeWrapping; return new THREE.MeshStandardMaterial({ map: s.map, roughnessMap: s.orm, metalnessMap: s.orm, roughness: 1, metalness: 1, envMap: env || null, envMapIntensity: 0.7 }); };
+  SHOPS.forEach((v, i) => { out['shopG' + i] = mk(4, (a) => ANNEX_DRAW.shopG(a, v)); });
+  UPPER.forEach((v, i) => { out['shopU' + i] = mk(4, (a) => ANNEX_DRAW.shopU(a, v)); });
+  out.tile = mk(4, ANNEX_DRAW.tile); out.brick = mk(3.6, ANNEX_DRAW.brick); out.brickPlain = mk(3.6, ANNEX_DRAW.brickPlain); out.guard = mk(3, ANNEX_DRAW.guard);
+  for (const l of ['관리사무소', '경로당']) out['door' + l] = mk(3.6, (a) => ANNEX_DRAW.brickDoor(a, l));
+  return out;
+}
+// 옥상 간판 (상가 이름): 흰 바탕 + 짙은 글자, 위아래 색 띠
+export function roofSign(label) {
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 256; const g = c.getContext('2d');
+  g.fillStyle = '#f6f4ee'; g.fillRect(0, 0, 1024, 256); g.fillStyle = '#1f4e8c'; g.fillRect(0, 0, 1024, 26); g.fillRect(0, 230, 1024, 26);
+  g.fillStyle = '#1f2f4a'; g.font = '900 170px Pretendard, "Malgun Gothic", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const k = Math.min(1, 940 / g.measureText(label).width); g.save(); g.translate(512, 132); g.scale(k, 1); g.fillText(label, 0, 0); g.restore();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
 
 // 구축 그림. base(아래 4개 층)는 같은 도장에 때가 조금 더

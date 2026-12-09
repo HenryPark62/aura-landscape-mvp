@@ -720,9 +720,16 @@
           error.code = 'XREF_TRANSFORM';
           throw error;
         }
-        if (xf[j]) continue;
         const sj = docScale(docs[j].doc), s = sx * sj / sc;
-        xf[j] = { dx: e.num(10) * sc, dy: e.num(20) * sc, s: Math.abs(s - 1) < 1e-9 ? 1 : s, by: d.name };
+        const placement = { dx: e.num(10) * sc, dy: e.num(20) * sc, s: Math.abs(s - 1) < 1e-9 ? 1 : s, by: d.name };
+        const previous = xf[j];
+        if (previous) {
+          if (Math.abs(previous.dx - placement.dx) > 1e-6 || Math.abs(previous.dy - placement.dy) > 1e-6 || Math.abs(previous.s - placement.s) > 1e-9) {
+            const error = new Error(`외부참조 ${docs[j].name}의 배치가 ${previous.by}와 ${d.name}에서 다릅니다. CAD에서 두 도면의 참조 위치와 배율을 맞춰 주세요.`);
+            error.code = 'XREF_TRANSFORM';
+            throw error;
+          }
+        } else xf[j] = placement;
       }
     });
     const parts = docs.map((d, i) => rawModel(d.doc, map, i, xf[i] && (xf[i].dx || xf[i].dy || xf[i].s !== 1) ? xf[i] : null));
@@ -795,6 +802,43 @@
   }
 
   // ------------------------------------------------------------ 현장 변경
+  // 파일을 추가할 때 객체 순번이 바뀔 수 있다. 출처와 원래 형상이 같은 객체에만 변경을 옮긴다.
+  function rebaseChanges(before, after, changes) {
+    const key = (drawing, o) => {
+      const source = drawing.docs[o.src || 0];
+      const ent = source?.doc.entities[o.ent];
+      return JSON.stringify([o.byLabel ? null : source?.name.toLowerCase(), ent?.handle ?? o.ent,
+        o.layer, o.type, o.label, o.x0, o.y0, o.rot, o.r, o.w, o.d, o.h, o.pts]);
+    };
+    const oldObjects = new Map(before.model.objects.map(o => [o.id, o]));
+    const candidates = new Map(), occupied = new Set();
+    for (const o of after.model.objects) {
+      const k = key(after, o);
+      candidates.set(k, candidates.has(k) ? null : o.id);
+      occupied.add(o.id);
+    }
+    const ids = new Map();
+    for (const c of changes) if (c.op === 'add' && !occupied.has(c.id)) {
+      ids.set(c.id, c.id); occupied.add(c.id);
+    }
+    for (const c of changes) if (c.op === 'add' && !ids.has(c.id)) {
+      const prefix = PREFIX[TYPES[c.type].cat];
+      let n = Number(c.id.slice(1)), id;
+      do { id = `${prefix}${String(++n).padStart(2, '0')}`; } while (occupied.has(id));
+      ids.set(c.id, id); occupied.add(id);
+    }
+    return changes.map(c => {
+      const old = oldObjects.get(c.id);
+      const id = ids.get(c.id) || (old && candidates.get(key(before, old)));
+      if (!id) throw new Error(`변경 기록 ${c.id}의 원본 객체를 새 도면에서 확인할 수 없습니다. 이 도면은 원본과 별도로 열어 비교해 주세요.`);
+      return { ...c, id };
+    });
+  }
+
+  // 같은 도면의 수정 전후 비교. 승인 상태와 편집 사유만 바뀌면 배치 버전은 그대로다.
+  const planVersion = (s) => s.drawingRevision && JSON.stringify([s.drawingRevision,
+    (s.changes || []).map(c => [c.op, c.id, c.type, c.x, c.y, c.label])]);
+
   // change: { n, op: 'move'|'add'|'delete', id, x, y, type, reason, by, at, approved }
   function applyChanges(model, changes) {
     const objs = model.objects.map((o) => ({ ...o, x: o.x0, y: o.y0, moved: false, deleted: false, rev: [] }));
@@ -1406,5 +1450,5 @@
     }));
   }
 
-  return { reviewSurfaces, GUIDE, TYPES, KINDS, detectKind, UI_CATS, PROFILE, advise, placeCheck, moveCheck, findSpots, nearestClear, LAYER_CLASSES, classifyLayer, blockType, decode, encode, readDoc, buildModel, buildSet, load, loadSet, applyChanges, conflicts, checks, exportDxf, exportSet, changeRows, creditOf, parseSpec, lineWalkWidths, geom: { area, inPoly, stripWidth, corners, distTo, isRound } };
+  return { reviewSurfaces, GUIDE, TYPES, KINDS, detectKind, UI_CATS, PROFILE, advise, placeCheck, moveCheck, findSpots, nearestClear, LAYER_CLASSES, classifyLayer, blockType, decode, encode, readDoc, buildModel, buildSet, load, loadSet, applyChanges, rebaseChanges, planVersion, conflicts, checks, exportDxf, exportSet, changeRows, creditOf, parseSpec, lineWalkWidths, geom: { area, inPoly, stripWidth, corners, distTo, isRound } };
 });

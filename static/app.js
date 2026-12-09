@@ -4,7 +4,13 @@
   const $app = document.getElementById('app');
   const project = new URLSearchParams(location.search).get('project');
   const demo = location.hash === '#demo' || location.hash === '#demo-review';
-  const KEY = !demo && /^[0-9a-f]{32}$/.test(project || '') ? `aura-mvp-v1:${project}` : 'aura-mvp-v1';
+  if (project && !demo) {
+    import('./resident-project.js').then(({ open }) => open(project)).catch(() => {
+      $app.textContent = '이 기기에서 연결된 단지 도면을 열지 못했습니다.';
+    });
+    return;
+  }
+  const KEY = 'aura-mvp-v1';
   // 의사결정 참여: 입주자대표회의·관리주체 / 핵심 사용자: 조경 설계·시공 담당
   const ROLES = { resident: '입주자대표·관리주체', pro: '조경 설계·시공 담당' };
   const STEPS = [

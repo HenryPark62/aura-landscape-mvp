@@ -6,7 +6,7 @@ import * as Zones from './zones.js';
 export function buildLayout(model, anchors, opts = {}) {
   const net0 = Roads.fromAnchors(anchors, model.boundary);
   let roadNet = net0 ? Roads.build(net0) : null;
-  const zones = Zones.build(model, { anchors: anchors, roadNet, height: opts.height || null });
+  const zones = Zones.build(model, { anchors, roadNet, height: opts.height || null, kind: opts.kind });
   // 단지 진입로: 출입구가 바깥 도로(수치지도·앵커 도로)에 닿은 경계로 나가면 그 도로까지 잇고 다시 만듦. 직접 그린 도로(앵커 roads)가 이미 12m 안에 닿아 있으면 그대로
   if (net0) {
     let n = net0;
@@ -28,8 +28,13 @@ export function buildingAnchor(a, anchors) {
   return bAnch.find((q) => q.near && q.near[0] > x0 && q.near[0] < x1 && q.near[1] > y0 && q.near[1] < y1) || null;
 }
 
-export function buildingFloors(a, anchor, kind) {
-  return (kind === 'apt' && (a.floors || anchor?.floors)) || KIND[kind].floors;
+export function buildingInfo(model, a, anchors, kind) {
+  const anchor = buildingAnchor(a, anchors);
+  const annex = kind === 'apt' ? Zones.annexKind(model, a) : null;
+  const explicit = kind === 'apt' && (a.floors || anchor?.floors);
+  const floors = explicit || (annex === 'guard' ? 1 : annex ? 2 : KIND[kind].floors);
+  const name = a.name || anchor?.name || (annex ? Zones.annexName(model, a) || (annex === 'guard' ? '경비실' : annex === 'shop' ? '상가' : '관리동') : '');
+  return { anchor, annex, floors, name, assumed: !explicit };
 }
 
 const hash = (x, y) => { const s = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return s - Math.floor(s); };

@@ -98,5 +98,17 @@ const { model } = cad.loadSet(set);
 const sample = analyzeSite({ model, anchors: null, kind: 'apt', surfaces: cad.reviewSurfaces(model) });
 assert.match(sample.walk.note, /공동현관 3곳.*보도 자료/);
 assert.ok(sample.solar.count > 0 && sample.solar.trees > 0 && sample.solar.buildings > 0);
+
+const older = cad.loadSet(['BASE', 'L-01 식재현황도', 'L-02 시설물현황도'].map(name => ({
+  name, input: fs.readFileSync(new URL('../static/sample/old/before/' + name + '.dxf', import.meta.url)),
+}))).model;
+const roadAt = (pts, width, lanes) => ({ pts, width, lanes, edge: [width / 2, width / 2], walk: [3, 3] });
+const oldAnchors = { oldEntries: true, exampleWalk: true, mapRoads: [
+  roadAt([[-150, -12], [-8, -12]], 20, 4), roadAt([[-8, -12], [380, -12]], 20, 4), roadAt([[-8, -12], [-8, 330]], 12, 2),
+] };
+const oldReview = analyzeSite({ model: older, anchors: oldAnchors, kind: 'apt', surfaces: cad.reviewSurfaces(older) });
+assert.deepEqual([oldReview.walk.metrics.doors, oldReview.walk.metrics.stepped, oldReview.walk.metrics.bf], [18, 18, 0]);
+assert.deepEqual(oldReview.solar.receivers.buildings.slice(-3).map(b => [b.name, b.floors]), [['상가', 2], ['관리동·경로당', 2], ['경비실', 1]]);
+
 console.log(JSON.stringify({ site: '예시 도면 3장', buildings: sample.solar.buildings, trees: sample.solar.trees,
   cells: sample.solar.count, roofs: sample.solar.roofs, amenities: sample.solar.amenities.length, summerShade: 1 - sample.solar.periods.summer.mean / 6, walking: sample.walk.note }));

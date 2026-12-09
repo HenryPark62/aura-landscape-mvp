@@ -147,7 +147,7 @@
     if (!el) return;
     if (enabled && !result && !worker && !failure) { run(model); return; }
     const button = '<button class="btn sm" data-analyze>현재 배치 분석</button>';
-    el.innerHTML = '<h3>보행·일조 분석</h3>' + (result ? walkHtml(result.walk)
+    el.innerHTML = (result ? walkHtml(result.walk)   // 제목은 바깥 검토 구획('동선·일조')이 붙임
       + (result.solar ? sunHtml(result.solar) : `<p>${escape(result.solarError)}</p>`)
       : worker ? '<p role="status">도면에서 경로와 계절별 그늘을 계산하고 있습니다…</p>'
       : (failure ? `<p role="alert">${escape(failure)}</p>` : '') + button);

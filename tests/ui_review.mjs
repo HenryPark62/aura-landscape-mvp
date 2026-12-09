@@ -160,10 +160,13 @@ async function verifyFieldHandoff(click) {
   await click('[data-role="resident"]');
   await click('[data-go="3"]');
   await until("document.querySelector('[data-dl=asbuilt]').disabled && !document.querySelector('[data-dl=revised]').disabled && document.querySelector('[data-approve]').disabled", '승인 대기 중 준공 잠김');
-  await js(`HTMLAnchorElement.prototype.click = function () {
-    if (!this.download) return;
-    window.__dxf = fetch(this.href).then(r => r.arrayBuffer()).then(bytes => ({ name: this.download, input: new Uint8Array(bytes) }));
-  };`);
+  await js(`(() => {
+    const click = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (!this.download) return click.call(this);
+      window.__dxf = fetch(this.href).then(r => r.arrayBuffer()).then(bytes => ({ name: this.download, input: new Uint8Array(bytes) }));
+    };
+  })()`);
   await click('[data-dl=revised]');
   await until("!!window.__dxf", '검토용 수정 DXF 내려받기');
   if (!(await js("window.__dxf.then(d => d.name.includes('_수정_'))"))) throw Error('수정 DXF 이름');
@@ -180,7 +183,28 @@ async function verifyFieldHandoff(click) {
   })`);
   if (!exported) throw Error('승인된 수목 제거를 준공 DXF에서 확인하지 못함');
 
+  await click('[data-go="1"]');
+  const approved = await js("JSON.parse(localStorage.getItem('aura-field-v1'))");
+  await js(`(() => {
+    const field = document.querySelector('#file');
+    field.click = () => {};
+    document.querySelector('[data-act=addfile]').click();
+    const selection = new DataTransfer();
+    selection.items.add(new File([__drawings[0].input], 'BASE.dxf'));
+    field.files = selection.files;
+    field.dispatchEvent(new Event('change'));
+  })()`);
+  await until("!document.querySelector('#busy')?.classList.contains('on')", '동일 배경도 다시 올리기');
+  const appended = await js("JSON.parse(localStorage.getItem('aura-field-v1'))");
+  if (appended.project !== approved.project || appended.drawingRevision !== approved.drawingRevision || !appended.changes[0]?.approved) throw Error('같은 배경도를 올린 뒤 변경 기록이 달라짐');
+  await click('[data-act="reopen"]');
+  await until("document.querySelector('[data-act=cancel-reopen]')", '다른 도면 선택 화면');
+  await send('Page.reload', {});
+  await until("document.querySelector('[data-act=addfile]')", '다른 도면을 선택하지 않은 상태에서 기존 도면 복원');
+  if (!(await js("JSON.parse(localStorage.getItem('aura-field-v1')).changes[0]?.approved"))) throw Error('파일 선택 취소로 승인 변경을 잃음');
+
   await click('[data-go="2"]');
+  await click('button[role="tab"][data-tab="review"]');
   await js("const area=document.querySelector('[data-site=siteArea]');area.value='11111';area.dispatchEvent(new Event('change',{bubbles:true}));");
   const attach = await js(`(() => {
     const s = JSON.parse(localStorage.getItem('aura-field-v1'));
@@ -189,9 +213,21 @@ async function verifyFieldHandoff(click) {
     return new URL(document.querySelector('.f-alt').href).searchParams.get('project') === s.project;
   })()`);
   await click('[data-go="3"]');
-  await until("document.querySelector('.f-voice').textContent.includes('이 단지 선택안')", '연결된 주민 의견');
+  await until("!!document.querySelector('.f-voice.empty') && !document.querySelector('.f-voice').textContent.includes('이 단지 선택안')", '예시 A/B 선택을 업로드 도면에서 제외');
+  const resident = await js("document.querySelector('.f-voice a').href");
+  await send('Page.navigate', { url: resident });
+  await until("document.querySelectorAll('.project-plans svg').length === 2 && document.querySelector('#app').textContent.includes('9,600')", '실제 도면의 원 설계와 현장 수정안 비교');
+  await js("document.querySelector('input[value=B]').checked=true;document.querySelector('textarea[name=opinion]').value='실제 도면의 수정안 선호';document.querySelector('#project-opinion').requestSubmit();");
+  await until("document.querySelector('#project-opinion-status').textContent.includes('의견을 저장했습니다')", '실제 비교 의견 저장');
+  await send('Page.navigate', { url });
+  await until("document.querySelector('.f-voice')?.textContent.includes('실제 도면의 수정안 선호')", '연결된 주민 의견');
   await send('Page.reload',{});
-  await until("document.querySelector('.f-voice')?.textContent.includes('이 단지 선택안')", '새로고침 후 단지 연결 복원');
+  await until("document.querySelector('.f-voice')?.textContent.includes('B안 현장 수정안')", '새로고침 후 단지 연결 복원');
+  await click('[data-go="2"]');
+  await click('button[role="tab"][data-tab="edit"]');
+  await click('[data-act="undo"]');
+  await click('[data-go="3"]');
+  await until("!!document.querySelector('.f-voice.empty')", '배치 변경 후 이전 버전 의견 제외');
   await click('[data-go="1"]');
   await click('[data-act="reopen"]');
   await click('[data-act="sample"]');

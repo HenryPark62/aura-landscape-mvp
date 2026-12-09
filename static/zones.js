@@ -121,6 +121,40 @@ export function clash(z, objects) {
 // ---------------------------------------------------------------- 동 평면·바닥 높이·현관 계단 (3D 외관 site3d.js와 같이 씀)
 const inPoly = ([x, y], pts) => { let ins = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) ins = !ins; } return ins; };
 // 판상형 아파트 평면: 긴 축(ax), 앞면(평평한 긴 쪽, frontC)·뒷면(계단실이 튀어나온 쪽, backC), dF = 뒷면→앞면 방향 부호, 계단실 구간 cores [[s0, s1]] (축 방향)
+// 부속동 종류: 도면 동 이름(a.name)이 없으면 외곽선 안 글자. 'shop'(단지 내 상가·근린생활) · 'office'(관리사무소·경로당·주민시설) · 'guard'(경비실, 40㎡ 미만) · null
+export function annexName(model, a) {
+  return a.name || (model.texts || []).filter((q) => !q.leader && q.s && /[가-힣]/.test(q.s) && !/^\d+F$/i.test(q.s) && inPoly([q.x, q.y], a.pts)).map((q) => q.s).join(' ');
+}
+export function annexKind(model, a) {
+  if (!a || a.cls !== 'building' || !a.pts || a.pts.length < 3) return null;
+  const nm = String(annexName(model, a) || ''); let ar = 0; for (let i = 0, j = a.pts.length - 1; i < a.pts.length; j = i++) ar += a.pts[j][0] * a.pts[i][1] - a.pts[i][0] * a.pts[j][1];
+  if (/\d+\s*동/.test(nm) && !/상가|관리|경로|경비/.test(nm)) return null;
+  if (/경비/.test(nm) || Math.abs(ar) / 2 < 40) return 'guard';
+  if (/상가|점포|근린|판매/.test(nm)) return 'shop';
+  if (/관리|경로|노인|주민/.test(nm)) return 'office';
+  return null;
+}
+// 단지 내 상가가 대지 경계 가까이(SHOP_EDGE m 안) 있으면, 상가가 바라보는 경계 조각은 방음벽·울타리 없이 엶 (행인이 보도에서 바로 드나듦)
+//   [경계 위 가운데 x, y, 반폭]: 상가 외곽을 그 경계 변에 투영한 구간 + 1m
+export const SHOP_EDGE = 15;
+export function shopFronts(model) {
+  const B = model.boundary || [], out = [];
+  if (B.length < 3) return out;
+  for (const a of model.areas || []) {
+    if (annexKind(model, a) !== 'shop') continue;
+    let best = null;
+    for (let i = 0; i < B.length; i++) {
+      const p = B[i], q = B[(i + 1) % B.length], L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 1) continue;
+      const ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L;
+      const ts = a.pts.map((v) => (v[0] - p[0]) * ux + (v[1] - p[1]) * uy), ds = a.pts.map((v) => Math.abs((v[0] - p[0]) * uy - (v[1] - p[1]) * ux));
+      const t0 = Math.max(0, Math.min(...ts)), t1 = Math.min(L, Math.max(...ts)), d = Math.min(...ds);
+      if (t1 - t0 < 2 || d > SHOP_EDGE) continue;
+      if (!best || d < best.d) best = { d, x: p[0] + ux * (t0 + t1) / 2, y: p[1] + uy * (t0 + t1) / 2, hw: (t1 - t0) / 2 + 1 };
+    }
+    if (best) out.push([best.x, best.y, best.hw]);
+  }
+  return out;
+}
 export function aptFrame(pts0) {
   let pts = pts0.filter((p, i, arr) => { const q = arr[(i + 1) % arr.length]; return Math.hypot(q[0] - p[0], q[1] - p[1]) > 0.05; });   // 겹친 점·일직선 위의 점을 뺌
   pts = pts.filter((p, i, arr) => { const a0 = arr[(i + arr.length - 1) % arr.length], b0 = arr[(i + 1) % arr.length]; return Math.abs((p[0] - a0[0]) * (b0[1] - p[1]) - (p[1] - a0[1]) * (b0[0] - p[0])) > 0.02; });
@@ -173,7 +207,7 @@ export function entrySteps(pts, h) {
 }
 
 // 도면 객체를 바꾸지 않고 현장 동선과 현관 계단의 범위를 구한다.
-export function clearanceLayout(model, anchors, height) {
+export function clearanceLayout(model, anchors, height, kind = 'apt') {
   const walkPolys = [];
   for (const walk of anchors?.walks || []) {
     const pts = walk.pts || [], halfWidth = (walk.w || 4) / 2;
@@ -188,15 +222,31 @@ export function clearanceLayout(model, anchors, height) {
     }
   }
   const stairs = [];
-  if (height) for (const area of model.areas) {
-    if (area.cls !== 'building' || !area.pts || area.pts.length < 3) continue;
+  if (kind === 'apt' && (height || anchors?.oldEntries)) for (const area of model.areas) {
+    if (area.cls !== 'building' || !area.pts || area.pts.length < 3 || annexKind(model, area)) continue;
     let twiceArea = 0;
     const pts = area.pts;
     for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) twiceArea += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
     if (Math.abs(twiceArea) < 300) continue;
-    for (const step of entrySteps(pts, height)) stairs.push({ ...step, building: area.name || null });
+    const entries = height ? entrySteps(pts, height) : oldEntrySteps(pts);
+    for (const step of entries) stairs.push({ ...step, building: area.name || null });
   }
   return { walkPolys, stairs };
+}
+
+// 노후 예시의 캐노피 아래 3단. 렌더링과 보행 격자가 같은 위치·폭을 쓴다.
+function oldEntrySteps(pts) {
+  const { cores, longX, backC, dF } = aptFrame(pts);
+  const halfW = 1.4;
+  const xy = (a, c) => longX ? [a, c] : [c, a];
+  return cores.map(([a, b]) => {
+    const m = (a + b) / 2, edge = backC - dF * 1.9;
+    const poly = [xy(m - halfW, backC), xy(m + halfW, backC), xy(m + halfW, edge), xy(m - halfW, edge)];
+    const [x, y] = xy(m, (backC + edge) / 2);
+    const steps = [[0, 1.1, 0.45], [1.1, 1.5, 0.3], [1.5, 1.9, 0.15]].map(([c0, c1, top]) =>
+      ({ c0: backC - dF * c0, c1: backC - dF * c1, top, ground: 0 }));
+    return { assumed: true, longX, backC, dF, m, steps, drop: 0.45, halfW, poly, x, y };
+  });
 }
 
 export function clearanceProposals(layout, objects = [], stalls = []) {
@@ -280,7 +330,7 @@ export function build(model, opts = {}) {
   const anchors = opts.anchors || {};
   // 겹침 판정 목록. foot: 앵커·규칙 시설 바닥 자리 (사용자 편집과의 충돌 판정에도 씀), occD: 도면 객체 (수목 줄기·시설)
   const foot = [], conflicts = [];
-  const clearance = opts.clearance || clearanceLayout(model, anchors, opts.height);
+  const clearance = opts.clearance || clearanceLayout(model, anchors, opts.height, opts.kind);
   const { walkPolys, stairs } = clearance;
   const cleared = clearanceProposals(clearance, model.objects, model.stalls);
   const occD = (model.objects || []).filter(o => !o.deleted).map((o) => { const poly = footprint(o); return poly && { poly, x: o.x, y: o.y, r: Math.max(o.w || 0, o.d || 0, 1), id: o.id, tree: o.cat === 'tree', what: `${o.id} ${o.label || ''}`.trim() }; }).filter(Boolean);
@@ -769,7 +819,8 @@ export function build(model, opts = {}) {
   // 문주·쪽문은 현장 앵커와 도면 객체 둘 다 (도면에 그린 보행 쪽문도 방음벽·울타리·가로수가 막지 않게). 도면 객체에 폭(w)이 있으면 그 폭
   const gateObjects = [...(anchors.objects || []), ...(model.objects || [])].filter((o) => !o.deleted && /^(pedgate|gate)$/.test(o.type));
   const openings = [...gateObjects.map((o) => [o.x, o.y, o.type === 'gate' ? 16 : (o.w ? o.w * sx(o) : FOOT.pedgate[0] * sx(o)) / 2 + 0.33]),
-    ...(anchors.entrances || []).map((e) => [e.x, e.y, 4]), ...entrances.filter((e) => e.edge).map((e) => [e.edge.at[0], e.edge.at[1], e === autoGate ? 15.5 : 4])];
+    ...(anchors.entrances || []).map((e) => [e.x, e.y, 4]), ...entrances.filter((e) => e.edge).map((e) => [e.edge.at[0], e.edge.at[1], e === autoGate ? 15.5 : 4]),
+    ...shopFronts(model)];   // 단지 내 상가 앞 경계: 행인이 드나들게 엶
   const layerName = (l) => String(l.layer || '').replace(/^.*\$0\$/, '');
   const WALL_LAYER = opts.wallLayer || /방음|NOISE|SOUND.?(WALL|BARR)/i, FENCE_LAYER = opts.fenceLayer || /울타리|담장|휀스|펜스|FENCE/i;
   const dwgLines = (test) => (model.lines || []).filter((l) => l.pts && l.pts.length > 1 && test(layerName(l))).map((l) => l.pts);
@@ -875,6 +926,7 @@ export function build(model, opts = {}) {
   const line = (cells) => cells.filter((_, q) => q % 4 === 0 || q === cells.length - 1).map((u) => [cx(u % nx), cy((u - (u % nx)) / nx)]);
   return {
     grid: { x0, y0, nx, ny, cell }, cls, planted, stalls, entrances, issues, props, checks, foot, conflicts, cleared, stairs, blankGreen,
+    fire: { placed: props.filter((q) => q.type === 'firezone').length, covered: fireCovered, buildings: bigs.length, shared: fireShared, drawn: haveFire },   // 소방구역 배치 결과 (법령 표가 씀)
     edge: { src: edgeSrc, runs: edgeRuns.map((r) => ({ kind: r.kind, len: Math.round(r.len * 10) / 10, road: r.road })),
       sides: Object.values(rim.reduce((o, r) => { const s = (o[r.k] ||= { k: r.k, a: r.p0.map((v) => Math.round(v)), len: 0, roads: {} }); s.len += Math.hypot(r.p1[0] - r.p0[0], r.p1[1] - r.p0[1]); if (r.face) s.roads[r.face.road] = Math.min(s.roads[r.face.road] ?? Infinity, Math.round(r.face.gap * 10) / 10); return o; }, {})).map((s) => ({ ...s, len: Math.round(s.len) })) },   // 경계 변마다 닿은 도로와 틈(m)   // 경계 처리: 자료 출처(anchor·drawing·map·boundary)와 구간
     routes: routes.map(line),   // 차도 중심선 (도면 좌표 m)
