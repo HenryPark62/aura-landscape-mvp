@@ -132,6 +132,73 @@ t('단지 안 막다른 도로 35m 미만은 4m 예외(확인 필요)로 완화'
     edges: [{ id: 'M1', a: 'a', b: 'c', spec: 'complex-2' }, { id: 'M2', a: 'c', b: 'd', spec: 'complex-2' }, { id: 'D', a: 'c', b: 'b', spec: { cls: 'complex', fwd: 1, bwd: 0, laneW: 3, sidewalk: [0, 1.5] } }] });
   assert.equal(z2.checks.find((c) => c.road === 'D' && c.id === 'complex-width').ok, 'warn');
 });
+t('블록 중간 횡단보도: 줄·양방향 정지선, 그 구간 중앙선은 끊김', () => {
+  const z = R.build({ nodes: [{ id: 'a', x: 0, y: 0 }, { id: 'b', x: 120, y: 0 }], edges: [{ id: 'e', a: 'a', b: 'b', spec: 'two-1x1', crossings: [[60, 5]] }] });
+  assert.ok(z.marks.filter((m) => m.kind === 'crosswalk' && m.mid).length > 5);
+  assert.equal(z.marks.filter((m) => m.kind === 'stop' && m.mid).length, 2);
+  const c = z.lines.filter((l) => l.kind === 'center'); assert.equal(c.length, 2);
+  assert.ok(!c.some((l) => l.pts.some((p) => Math.abs(p[0] - 60) < 2)));
+});
+t('도로변 선 → 단지 밖 도로: 대지 바깥쪽에, 대지 쪽 보도 끝이 setback만큼 떨어짐', () => {
+  const boundary = [[0, 0], [100, 0], [100, 60], [0, 60]];
+  for (const pts of [[[0, 0], [50, 0.4], [100, 0]], [[100, 0], [50, 0.4], [0, 0]]]) {   // 어느 방향으로 그려도 같음
+    const net = R.fromAnchors({ streets: [{ pts, road: { preset: 'two-1x1', setback: 2, extend: 20 } }] }, boundary);
+    const z = R.build(net), road = z.roads[0];
+    assert.ok(road.length >= 139.9);                                              // 양 끝 20m씩 늘림
+    const walk = z.polys.filter((p) => p.kind === 'sidewalk'), ys = walk.flatMap((p) => p.pts.map((q) => q[1]));
+    assert.ok(Math.max(...ys) <= -2 + 0.05 && Math.max(...ys) >= -2 - 0.5);      // 대지 쪽 보도 끝 ≈ 경계에서 2m 바깥
+    assert.ok(z.polys.filter((p) => p.kind === 'carriage').every((p) => p.pts.every((q) => q[1] < -2)));
+  }
+  assert.equal(R.fromAnchors({ streets: [{ pts: [[0, 0], [10, 0]] }] }, boundary), null);   // road 없는 도로변 선은 가로수만
+});
+t('도로변 도로가 직접 그린 도로와 만나면 교차로로 이음 (늘린 끝 너머는 버림)', () => {
+  const boundary = [[0, 0], [100, 0], [100, 60], [0, 60]];
+  const net = R.fromAnchors({ roads: { nodes: [{ id: 'p', x: -10, y: -60 }, { id: 'q', x: -10, y: 120 }], edges: [{ id: 'W', a: 'p', b: 'q', spec: 'two-1x1' }] },
+    streets: [{ pts: [[0, 60], [100, 60]], road: { preset: 'oneway-2', setback: 1, extend: 30 } }] }, boundary);
+  const z = R.build(net);
+  assert.equal(z.junctions.length, 1); assert.equal(z.junctions[0].deg, 3);
+  assert.ok(z.polys.filter((p) => p.kind === 'carriage').every((p) => p.pts.every((q) => q[0] > -25)));   // 서쪽 도로 너머로 삐져나가지 않음
+});
+// ---- 수치지도 도로 (mapdata.buildRoads가 잰 값 → spec·도로망)
+t('수치지도 → spec: 차도 = 경계 − 보도, 차로 3.5m까지, 남는 폭은 길어깨, 중심선은 차도 가운데로', () => {
+  let r = R.specFromMap({ lanes: 4, width: 24, edge: [12, 12], walk: [4, 4] });
+  assert.equal(r.spec.fwd, 2); assert.equal(r.spec.bwd, 2); assert.equal(r.spec.laneW, 3.5); assert.deepEqual(r.spec.shoulder, [1, 1]);
+  assert.ok(near(r.spec.sidewalk[0], 4 - R.ROAD_LAW.curb.v.w)); assert.equal(r.spec.median, 0); assert.ok(near(r.shift, 0));
+  const sec = R.section(R.resolve(r.spec)); assert.ok(near(sec.outer[0], -12) && near(sec.outer[1], 12));   // 지도 경계와 같은 바깥 끝
+  r = R.specFromMap({ lanes: 4, width: 24, edge: [13, 11], walk: [4, 4] });   // 차도가 선 왼쪽으로 1m 치우침
+  assert.ok(near(r.shift, -1));
+  const s2 = R.section(R.resolve(r.spec)); assert.ok(near(s2.outer[0] + r.shift, -13) && near(s2.outer[1] + r.shift, 11));
+  r = R.specFromMap({ lanes: 2, width: 10, oneway: true, edge: [5, 5], walk: [2, 2] });
+  assert.equal(r.spec.fwd, 2); assert.equal(r.spec.bwd, 0); assert.equal(r.spec.laneW, 3); assert.ok(near(r.shift, 0));
+  r = R.specFromMap({ lanes: 3, width: 14, edge: [7, 7], walk: [0, 0] }); assert.equal(r.spec.fwd, 2); assert.equal(r.spec.bwd, 1);   // 양방향 홀수: 정방향에 한 차로 더
+  r = R.specFromMap({ lanes: 1, width: 5, edge: [2.5, 2.5], walk: [0, 0] }); assert.equal(r.spec.markings, false);   // 골목: 노면표시 없음
+  r = R.specFromMap({ lanes: 6, width: 34, median: true, edge: [17, 17], walk: [3, 3] }); assert.ok(r.spec.median >= R.medianMin('arterial', 'urban'));
+});
+t('수치지도 → 도로망: 선 끝이 만나는 곳이 교차로, 짧은 이음 도로는 모퉁이 반지름을 줄여 맞춤', () => {
+  const W = (pts, lanes = 4, width = 24) => ({ pts, lanes, width, edge: [width / 2, width / 2], walk: [3, 3] });
+  const list = [W([[-120, 0], [-9, 0]]), W([[-9, 0], [9, 0]]), W([[9, 0], [120, 0]]), W([[-9, 0], [-9, 80]], 2, 12), W([[9, 0], [9, -80]], 2, 12)];   // 엇갈린 두 T자, 사이 18m
+  const net = R.fromMap(list), z = R.build(net);
+  assert.equal(z.junctions.length, 2); assert.equal(z.issues.length, 0);
+  assert.equal(R.build({ nodes: net.nodes, edges: net.edges.map((e) => ({ ...e, spec: { ...e.spec, cornerR: undefined } })) }).issues.length, 1);   // 기본 반지름이면 짧음
+  assert.ok(net.nodes.some((q) => q.x === -9 && q.y === 0));                       // 교차로 노드는 지도 선 끝 그대로
+  assert.ok(net.edges.find((e) => e.id === 'map1').spec.cornerR < R.ROAD_LAW.cornerR.v.collector);
+  // 앵커: mapRoads가 있으면 도로변 선(streets[].road)으로 만든 도로는 쓰지 않음
+  const a = R.fromAnchors({ mapRoads: list, streets: [{ pts: [[0, 30], [50, 30]], road: { preset: 'two-1x1', crossings: [[60, 14]] } }] }, null);
+  assert.ok(a.edges.every((e) => e.id.startsWith('map')));
+  assert.deepEqual(a.edges.find((e) => e.id === 'map2').crossings, [[60, 14]]);   // 도로변 선의 횡단보도는 가까운 지도 도로로
+  assert.ok(R.build(a).marks.some((m) => m.kind === 'crosswalk' && m.mid));
+});
+t('진입로: 붙는 곳이 교차로 가까이면 도로를 자르지 않고 교차로에 한 갈래로 붙임', () => {
+  const W = (pts, lanes = 2, width = 12) => ({ pts, lanes, width, edge: [width / 2, width / 2], walk: [2, 2] });
+  const net = R.fromMap([W([[-100, 0], [0, 0]]), W([[0, 0], [100, 0]]), W([[0, 0], [0, -30]])]);   // T자, 남쪽 갈래 30m
+  const c = R.connect(net, [6, 25]);   // 교차로 바로 북쪽 (가장 가까운 곳이 도로 끝에서 6m)
+  assert.ok(c); assert.equal(c.node !== undefined, true); assert.equal(c.edges.length, net.edges.length + 1);
+  assert.ok(!c.edges.some((e) => /~gate/.test(e.id)));                              // 자른 토막 없음
+  const out = R.build(c); assert.equal(out.junctions.find((q) => q.deg === 4) !== undefined, true);
+  assert.ok(!out.issues.some((i) => i.rule === 'road-too-short'), JSON.stringify(out.issues));
+  const g = out.roads.find((r) => r.id === 'gate'); assert.ok(g.length - g.trim[0] - g.trim[1] >= 6 - 1e-6);   // 모퉁이 빼고 6m는 곧게
+  const mid = R.connect(net, [50, 25]); assert.ok(mid && mid.node === undefined && mid.edges.some((e) => /~gate/.test(e.id)));   // 가운데면 자름
+});
 t('결정론: 같은 입력이면 같은 결과', () => {
   assert.equal(JSON.stringify(cross()), JSON.stringify(cross()));
 });

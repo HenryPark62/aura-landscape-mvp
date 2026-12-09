@@ -159,7 +159,7 @@
             <div><dt>시설물</dt><dd>${n((o) => o.cat === 'facility')}개</dd></div>
             <div><dt>매설물</dt><dd>${n((o) => o.cat === 'obstacle')}곳</dd></div>
           </dl>
-          <p class="small muted f-anchor">현장 앵커 ${ANCHORS ? `시설 ${(ANCHORS.objects || []).length} · 통로 ${(ANCHORS.passages || []).length} · 옹벽 ${(ANCHORS.retaining || []).length}${ANCHORS.terrain ? ' · 지형 격자' : ''}` : '없음 · 출입구·문주 위치 파일(.json)은 도면 더하기로 추가'}</p>
+          <p class="small muted f-anchor">현장 앵커 ${ANCHORS ? `시설 ${(ANCHORS.objects || []).length} · 통로 ${(ANCHORS.passages || []).length} · 옹벽 ${(ANCHORS.retaining || []).length}${ANCHORS.terrain ? ' · 지형 격자' : ''}${ANCHORS.mapRoads ? ` · 주변 도로 ${ANCHORS.mapRoads.length}` : ''}` : '없음 · 출입구·문주 위치 파일(.json)은 도면 더하기로 추가'}</p>
           <p class="small muted f-anchor">지형 ${ANCHORS && ANCHORS.terrain ? esc(((ANCHORS._mapReport && ANCHORS._mapReport.text) || '지형 격자 (앵커)').split(' · ')[0].replace(/^지형: /, '')) : '평지 · 수치지도(zip·SHP·DXF)를 도면 더하기로 올리면 땅 높이 반영'}</p>
           ${docs.length > 1 ? `<ul class="f-files">${docs.map((d) => `<li><b>${esc(d.name)}</b><span class="small muted">${[d.xf && '배경도 · 외부참조로 합침', d.n && `객체 ${d.n}`, d.a && `구역 ${d.a}`].filter(Boolean).join(' · ') || '표기만 (3D 객체 없음)'}</span></li>`).join('')}</ul>` : ''}
           ${(MODEL.missingXrefs || []).length ? `<p class="f-msg small">외부참조 ${MODEL.missingXrefs.map(esc).join(', ')} 파일 없음 · 함께 올리면 반영됨 (도곽·열쇠도면이면 없어도 됨)</p>` : ''}
@@ -213,12 +213,13 @@
     const MD = await import('./mapdata.js');
     const { maps, parcels } = await MD.ingest(mfiles);
     busy('도면과 지도 맞추는 중'); await tick();
-    const tr = MD.buildTerrain(MODEL, maps), pr = MD.buildParcels(MODEL, parcels, tr.xform), sum = MD.summary(tr.report, pr.report);
+    const tr = MD.buildTerrain(MODEL, maps), pr = MD.buildParcels(MODEL, parcels, tr.xform), rr = MD.buildRoads(MODEL, maps, tr.xforms), sum = MD.summary(tr.report, pr.report, rr.report);
     ANCHORS = { ...(ANCHORS || {}) };
     if (tr.terrain) ANCHORS.terrain = tr.terrain;
     if (pr.parcels) ANCHORS.parcels = pr.parcels;
+    if (rr.roads) ANCHORS.mapRoads = rr.roads;   // 단지 둘레 도로 (roads.js fromMap이 차로·보도·교차로로 만듦. streets[].road보다 먼저)
     ANCHORS._mapReport = { text: sum.text || (ANCHORS.terrain ? '지형 격자 (이전 자료)' : ''), skipped: sum.skipped };
-    if (!tr.terrain && !pr.parcels && !sum.skipped.length) ANCHORS._mapReport.skipped = ['읽을 수 있는 등고선·건물·지적이 없음 (수치지도 Ver2.0 zip·SHP 또는 v1.0 DXF)'];
+    if (!tr.terrain && !pr.parcels && !rr.roads && !sum.skipped.length) ANCHORS._mapReport.skipped = ['읽을 수 있는 등고선·건물·지적이 없음 (수치지도 Ver2.0 zip·SHP 또는 v1.0 DXF)'];
     try { await IDB.put('anchors', ANCHORS); } catch { /* 저장 못 해도 이번 화면에서는 씀 */ }
   }
   async function readFiles(list0, append = false) {

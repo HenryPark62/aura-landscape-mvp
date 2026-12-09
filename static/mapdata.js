@@ -1,8 +1,9 @@
 // 수치지도·지적 자료 → 도면 좌표 지형 격자·지적선 (브라우저 안에서만 계산, 서버로 보내지 않음)
-// 받는 것: 국토지리정보원 수치지도 Ver2.0 zip/SHP(등고선 N3L_F001, 표고점 N3P_F002, 건물 N3A_B001)
+// 받는 것: 국토지리정보원 수치지도 Ver2.0 zip/SHP(등고선 N3L_F001, 표고점 N3P_F002, 건물 N3A_B001, 도로면 N3A_A001·도로중심선 N3L_A002·보도 N3A_A003)
 //          수치지도 v1.0 DXF(레이어 코드 F001 등고선·F002 표고점·B001 건물), 지적 SHP(속성에 PNU: 연속지적도·토지특성도)
 // 순서: 지도마다 건물 외곽선으로 도면과 맞춤(회전·축척·이동) → 맞은 지도의 등고선·표고점 + 도면 표고 문자로 격자 보간
 //       지적은 맞은 지도와 같은 좌표계로 옮긴 뒤(옛 Bessel이면 측지계 변환) 도면 좌표로. 동을 가로지르는 필지가 많으면 단지 조성 전 지적으로 보고 쓰지 않음
+//       도로: 맞은 지도의 도로중심선(차로수·도로폭·일방통행·분리대)을 도면 좌표로 옮기고, 도로면·보도 면에서 양쪽 경계·보도 폭을 잼 → roads.js fromMap
 // 화면(three.js)과 상관없는 순수 계산 (tests/mapdata_check.mjs)
 
 // ------------------------------------------------------------ 파일 읽기
@@ -105,7 +106,7 @@ export async function ingest(files) {
   const base = (n) => n.replace(/\.[^.]+$/, ''), ext = (n) => (n.match(/\.([^.]+)$/) || [])[1]?.toLowerCase();
   const sets = new Map();
   for (const f of all) { const b = base(f.name), x = ext(f.name); if (!sets.has(b)) sets.set(b, {}); sets.get(b)[x] = f.data; }
-  const maps = [], parcels = [], shpMap = { name: '', buildings: [], contours: [], spots: [] };
+  const maps = [], parcels = [], shpMap = { name: '', buildings: [], contours: [], spots: [], roads: [], walks: [], roadAreas: [] };
   for (const [b, s] of sets) {
     if (s.dxf) {
       const text = dec('euc-kr').decode(s.dxf);
@@ -128,8 +129,14 @@ export async function ingest(files) {
     if (/F001/.test(b) && fld(/등고/)) { const hk = fld(/등고/); shapes.forEach((sh, i) => sh.forEach((pts) => recs[i] && recs[i][hk] && shpMap.contours.push({ pts, h: recs[i][hk] }))); shpMap.name ||= b; }
     else if (/F002/.test(b) && fld(/^수치$/)) { const hk = fld(/^수치$/); shapes.forEach((sh, i) => sh[0] && recs[i] && recs[i][hk] && shpMap.spots.push([sh[0][0][0], sh[0][0][1], recs[i][hk]])); }
     else if (/B001/.test(b)) { const fk = fld(/층수/); shapes.forEach((sh, i) => sh[0] && shpMap.buildings.push({ pts: sh[0], floors: fk && recs[i] ? recs[i][fk] : null })); shpMap.name ||= b; }
+    else if (/A002/.test(b) && fld(/차로/)) {   // 도로중심선: 선 방향 = 그린 순서 (일방통행 방향은 속성에 없어서 그린 방향으로 봄)
+      const k = { n: fld(/차로/), w: fld(/도로폭/), one: fld(/일방/), med: fld(/분리대/), auto: fld(/자동차전용/), kind: fld(/도로구분/) }, s = (r, f) => (f && r ? String(r[f] ?? '') : '');
+      shapes.forEach((sh, i) => { const r = recs[i]; sh.forEach((pts) => pts.length > 1 && shpMap.roads.push({ pts, lanes: (r && +r[k.n]) || 1, width: (r && +r[k.w]) || 0, oneway: /^일방/.test(s(r, k.one)), median: /^유/.test(s(r, k.med)), auto: /전용/.test(s(r, k.auto)), kind: s(r, k.kind) })); });
+    }
+    else if (/A003/.test(b) && /^N3A/.test(b)) { const wk = fld(/^폭$/); shapes.forEach((sh, i) => sh.length && shpMap.walks.push({ rings: sh, w: wk && recs[i] ? recs[i][wk] : null })); }   // 보도 면
+    else if (/A001/.test(b) && /^N3A/.test(b)) shapes.forEach((sh) => sh.length && shpMap.roadAreas.push(sh));   // 도로면 (경계에서 경계까지, 보도 포함)
   }
-  if (shpMap.buildings.length || shpMap.contours.length) maps.unshift({ ...shpMap, name: shpMap.name.replace(/^N3[ALP]_[A-Z]\d+$/, '') || '수치지도 SHP' });
+  if (shpMap.buildings.length || shpMap.contours.length || shpMap.roads.length) maps.unshift({ ...shpMap, name: shpMap.name.replace(/^N3[ALP]_[A-Z]\d+$/, '') || '수치지도 SHP' });
   return { maps, parcels };
 }
 
@@ -183,19 +190,19 @@ export function align(dc, da, mc, ma, tol = 6) {
 const SPOT = /^\s*\+\s*(\d{1,4}\.\d{1,3})\s*$/;
 // 지도 묶음 + 도면 → { terrain, xform(맞은 첫 지도), report }
 export function buildTerrain(model, maps, { cell = 2, margin = 12 } = {}) {
-  const blds = model.areas.filter((a) => a.cls === 'building'), report = { used: [], skipped: [] };
-  if (blds.length < 2) { report.skipped.push({ name: '도면', reason: '도면 건물이 2동 미만이라 지도와 맞출 수 없음' }); return { terrain: null, xform: null, report }; }
+  const blds = model.areas.filter((a) => a.cls === 'building'), report = { used: [], skipped: [] }, xforms = maps.map(() => null);   // xforms[i]: 지도 i를 도면에 맞춘 변환 (도로 옮길 때)
+  if (blds.length < 2) { report.skipped.push({ name: '도면', reason: '도면 건물이 2동 미만이라 지도와 맞출 수 없음' }); return { terrain: null, xform: null, xforms, report }; }
   const dd = blds.map((a) => areaCentroid(a.pts)), dc = dd.map((q) => q.c), da = dd.map((q) => q.area);
   const P = [], W = []; let xform = null;
   const [ex0, ey0, ex1, ey1] = model.ext, x0 = ex0 - margin, y0 = ey0 - margin, nx = Math.floor((ex1 - ex0 + 2 * margin) / cell) + 1, ny = Math.floor((ey1 - ey0 + 2 * margin) / cell) + 1;
   const pad = 120, near = ([x, y]) => x > x0 - pad && x < x0 + nx * cell + pad && y > y0 - pad && y < y0 + ny * cell + pad;
-  for (const mp of maps) {
+  for (const [mi, mp] of maps.entries()) {
     const cand = mp.buildings.map((b) => ({ ...areaCentroid(b.pts), floors: b.floors })).filter((q) => (q.floors == null ? q.area > 200 : q.floors >= 5));
     if (cand.length < 2) { report.skipped.push({ name: mp.name, reason: '건물 외곽선이 없어 위치를 맞출 수 없음' }); continue; }
     const r = align(dc, da, cand.map((q) => q.c), cand.map((q) => q.area));
     const need = Math.max(2, Math.ceil(blds.length * 0.6));
     if (!r || r.pairs.length < need) { report.skipped.push({ name: mp.name, reason: `도면 동과 맞는 건물이 ${r ? r.pairs.length : 0}/${blds.length}동뿐 (단지가 지어지기 전 지도일 수 있음)` }); continue; }
-    const X = r.X; xform = xform || X;
+    const X = r.X; xform = xform || X; xforms[mi] = X;
     report.used.push({ name: mp.name, matched: r.pairs.length, total: blds.length, errMin: Math.min(...r.err), errMax: Math.max(...r.err), deg: (X.th * 180) / Math.PI, scale: X.s });
     for (const c of mp.contours) {
       const q = c.pts.map((p) => invert(X, p));
@@ -204,9 +211,9 @@ export function buildTerrain(model, maps, { cell = 2, margin = 12 } = {}) {
     for (const s of mp.spots) { const p = invert(X, s); if (near(p)) { P.push([p[0], p[1], s[2]]); W.push(4); } }
   }
   const spots = (model.texts || []).filter((t) => !t.leader && SPOT.test(String(t.s || ''))).map((t) => [t.x, t.y, parseFloat(SPOT.exec(String(t.s))[1])]);
-  if (!report.used.length) return { terrain: null, xform: null, report };
+  if (!report.used.length) return { terrain: null, xform: null, xforms, report };
   for (const s of spots) { P.push(s); W.push(6); }
-  if (P.length < 3) { report.skipped.push({ name: '높이', reason: '대지 근처에 등고선·표고점이 없음' }); return { terrain: null, xform, report }; }
+  if (P.length < 3) { report.skipped.push({ name: '높이', reason: '대지 근처에 등고선·표고점이 없음' }); return { terrain: null, xform, xforms, report }; }
   // 역거리 제곱 가중 (가까운 16점): 25m 칸 버킷으로 이웃만 찾음
   const B = 25, bk = new Map(), key = (i, j) => i * 100003 + j;
   P.forEach((p, i) => { const k = key(Math.floor(p[0] / B), Math.floor(p[1] / B)); if (!bk.has(k)) bk.set(k, []); bk.get(k).push(i); });
@@ -231,7 +238,106 @@ export function buildTerrain(model, maps, { cell = 2, margin = 12 } = {}) {
   let mn = Infinity, mx = -Infinity; const Bd = model.boundary && model.boundary.length >= 3 ? model.boundary : null;
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { if (Bd && !inside([x0 + i * cell, y0 + j * cell], Bd)) continue; const v = H[j * nx + i]; mn = Math.min(mn, v); mx = Math.max(mx, v); }
   report.min = Math.round(mn * 10) / 10; report.max = Math.round(mx * 10) / 10; report.points = P.length;
-  return { terrain, xform, report };
+  return { terrain, xform, xforms, report };
+}
+
+// ------------------------------------------------------------ 도로 (수치지도 도로중심선 → 도면 좌표 + 잰 단면)
+// 꺾은선을 사각형 안으로 자름 (선분마다 Liang–Barsky) → 이어진 조각들
+function clipLine(pts, [x0, y0, x1, y1]) {
+  const out = []; let cur = null;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], dx = b[0] - a[0], dy = b[1] - a[1]; let t0 = 0, t1 = 1, ok = true;
+    for (const [p, q] of [[-dx, a[0] - x0], [dx, x1 - a[0]], [-dy, a[1] - y0], [dy, y1 - a[1]]]) {
+      if (p === 0) { if (q < 0) { ok = false; break; } continue; }
+      const r = q / p;
+      if (p < 0) { if (r > t1) { ok = false; break; } if (r > t0) t0 = r; } else { if (r < t0) { ok = false; break; } if (r < t1) t1 = r; }
+    }
+    if (!ok) { cur = null; continue; }
+    const A = [a[0] + dx * t0, a[1] + dy * t0], B = [a[0] + dx * t1, a[1] + dy * t1];
+    if (!cur || t0 > 0) { cur = [A]; out.push(cur); }
+    cur.push(B); if (t1 < 1) cur = null;
+  }
+  return out.filter((l) => l.length >= 2);
+}
+// 점 o에서 방향 d로 쏜 반직선이 선분들과 만나는 거리 (가까운 순)
+function rayHits(o, d, segs, maxT) {
+  const out = [];
+  for (const [a, b] of segs) {
+    const ex = b[0] - a[0], ey = b[1] - a[1], den = d[0] * ey - d[1] * ex; if (Math.abs(den) < 1e-12) continue;
+    const t = ((a[0] - o[0]) * ey - (a[1] - o[1]) * ex) / den, u = ((a[0] - o[0]) * d[1] - (a[1] - o[1]) * d[0]) / den;
+    if (u >= 0 && u <= 1 && t > 0 && t < maxT) out.push(t);
+  }
+  return out.sort((p, q) => p - q);
+}
+const median = (a) => { if (!a.length) return null; const s = [...a].sort((p, q) => p - q), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+const r2 = (v) => Math.round(v * 100) / 100, r05 = (v) => Math.round(v * 20) / 20;
+
+// 맞은 지도의 도로중심선 → [{ pts(도면), lanes, width, oneway, median, auto, kind, edge:[왼,오], walk:[왼,오] }] (왼·오른쪽 = 선 그린 방향 기준)
+//   대지 둘레 around m 안만, 폭 minWidth 미만(골목길·소로)과 대지 안 좁은 선(폭 10m 미만)은 뺌. 같은 속성으로 이어지는 조각은 한 선으로 (가지 없는 끝에서만)
+//   edge: 중심선에서 도로면 경계까지(보도 포함), walk: 그 경계에 붙은 보도 폭 (지도 보도 면을 6m 간격 단면으로 잰 중앙값)
+export function buildRoads(model, maps, xforms, { around = 80, minWidth = 4, step = 6 } = {}) {
+  const report = { used: [], skipped: [] }, out = [];
+  const [ex0, ey0, ex1, ey1] = model.ext, box = [ex0 - around, ey0 - around, ex1 + around, ey1 + around];
+  const Bd = model.boundary && model.boundary.length >= 3 ? model.boundary : null;
+  const nearBox = (pts, pad) => pts.some(([x, y]) => x > box[0] - pad && x < box[2] + pad && y > box[1] - pad && y < box[3] + pad);
+  maps.forEach((mp, mi) => {
+    if (!mp.roads || !mp.roads.length) return;
+    const X = xforms && xforms[mi], name = mp.name || '수치지도';
+    if (!X) { report.skipped.push({ name, reason: '도로: 도면 동과 맞추지 못한 지도라 도로 위치를 알 수 없음' }); return; }
+    const tf = (pts) => pts.map((p) => invert(X, p));
+    const ringSegs = (rings) => rings.flatMap((r) => r.map((p, i) => [p, r[(i + 1) % r.length]]));
+    const areaSegs = ringSegs(mp.roadAreas.flatMap((rings) => rings.map(tf)).filter((r) => nearBox(r, 60)));
+    const walkSegs = ringSegs(mp.walks.flatMap((w) => w.rings.map(tf)).filter((r) => nearBox(r, 60)));
+    // 1. 조각: 사각형으로 자르고, 좁은 길·대지 안 선은 뺌
+    const pcs = [];
+    for (const r of mp.roads) {
+      if (r.width && r.width < minWidth) continue;
+      for (const pts of clipLine(tf(r.pts), box)) {
+        if (Bd && (r.width || 0) < 10) { const ins = pts.filter((p) => inside(p, Bd)).length; if (ins > pts.length / 2) continue; }   // 대지 안 좁은 선(단지 안 길)은 뺌. 넓은 도로는 도면 경계가 감싸도 공공도로로 둠
+        pcs.push({ ...r, pts });
+      }
+    }
+    // 2. 같은 속성 조각 잇기 (끝점이 정확히 두 조각에만 닿을 때. 일방통행은 방향이 맞을 때만)
+    const K = (p) => `${Math.round(p[0] * 10)},${Math.round(p[1] * 10)}`, ak = (c) => [c.lanes, c.width, c.oneway, c.median, c.auto].join('|');
+    const ends = new Map(); pcs.forEach((c, i) => [c.pts[0], c.pts[c.pts.length - 1]].forEach((p, e) => { const k = K(p); if (!ends.has(k)) ends.set(k, []); ends.get(k).push([i, e]); }));
+    const used = new Set(), chains = [];
+    pcs.forEach((c, i) => {
+      if (used.has(i)) return; used.add(i); let pts = c.pts.slice(); const key = ak(c);
+      for (let fwd = 1; fwd >= 0; fwd--) for (;;) {
+        const L = ends.get(K(fwd ? pts[pts.length - 1] : pts[0])); if (!L || L.length !== 2) break;
+        const nx = L.find(([j]) => !used.has(j)); if (!nx) break;
+        const [j, e] = nx, d = pcs[j], keep = fwd ? e === 0 : e === 1; if (ak(d) !== key || (d.oneway && !keep)) break;
+        used.add(j); const q = keep ? d.pts : d.pts.slice().reverse();
+        pts = fwd ? pts.concat(q.slice(1)) : q.slice(0, -1).concat(pts);
+      }
+      chains.push({ ...c, pts });
+    });
+    // 3. 단면 재기: 끝 6m를 뺀 구간에서 step m마다 양쪽으로 직각 반직선
+    for (const c of chains) {
+      const cs = [0]; for (let i = 1; i < c.pts.length; i++) cs.push(cs[i - 1] + Math.hypot(c.pts[i][0] - c.pts[i - 1][0], c.pts[i][1] - c.pts[i - 1][1]));
+      const L = cs[cs.length - 1]; if (L < 1) continue;
+      const half = (c.width || 8) / 2, st = [];
+      const m0 = Math.min(6, L / 3); for (let s = m0; s <= L - m0 + 1e-9; s += step) st.push(s); if (!st.length) st.push(L / 2);
+      const E = [[], []], Wk = [[], []];
+      for (const s of st) {
+        let i = 1; while (i < cs.length - 1 && cs[i] < s) i++;
+        const a = c.pts[i - 1], b = c.pts[i], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, k = (s - cs[i - 1]) / l, o = [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], n = [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
+        [n, [-n[0], -n[1]]].forEach((d, side) => {   // side 0 = 왼쪽, 1 = 오른쪽
+          const h = rayHits(o, d, areaSegs, half * 1.8 + 2).filter((t) => t > half * 0.3);
+          if (!h.length) return;
+          const edge = h.reduce((p, t) => (Math.abs(t - half) < Math.abs(p - half) ? t : p), h[0]); E[side].push(edge);
+          const w = rayHits(o, d, walkSegs, edge + 1.5);
+          if (!w.some((t) => Math.abs(t - edge) < 0.8)) { Wk[side].push(0); return; }
+          const inner = w.filter((t) => t < edge - 0.8 && t > edge - 8);
+          Wk[side].push(inner.length ? edge - Math.max(...inner) : 0);
+        });
+      }
+      const edge = [0, 1].map((k) => r05(median(E[k]) ?? half)), walk = [0, 1].map((k) => { const v = Wk[k].filter((x) => x > 0); return v.length > Wk[k].length / 2 ? r05(median(v)) : 0; });
+      out.push({ pts: c.pts.map(([x, y]) => [r2(x), r2(y)]), lanes: c.lanes, width: c.width, oneway: c.oneway, median: c.median, auto: c.auto, kind: c.kind, edge, walk, measured: E[0].length + E[1].length > 0 });
+    }
+    report.used.push({ name, n: out.length });
+  });
+  return { roads: out.length ? out : null, report };
 }
 
 // ------------------------------------------------------------ 옛 측지계 (Bessel 중부원점 → GRS80 중부원점, 3변수 기준점 이동)
@@ -285,10 +391,11 @@ export function buildParcels(model, sets, xform, { around = 30 } = {}) {
 }
 
 // 보고 → 한 줄 요약 (화면 요약 줄·알림)
-export function summary(tr, pr) {
+export function summary(tr, pr, rr) {
   const parts = [];
   if (tr && tr.used.length) { const u = tr.used[0]; parts.push(`지형: 동 ${u.matched}/${u.total} 맞음 (오차 ${u.errMin.toFixed(1)}~${u.errMax.toFixed(1)}m), 해발 ${tr.min}~${tr.max}m`); }
   if (pr && pr.used.length) parts.push(`지적: 필지 ${pr.used.reduce((s, u) => s + u.n, 0)}개`);
-  const sk = [...((tr && tr.skipped) || []), ...((pr && pr.skipped) || [])].map((s) => `${s.name}: ${s.reason}`);
+  if (rr && rr.used.length) parts.push(`도로: 중심선 ${rr.used.reduce((s, u) => s + u.n, 0)}개`);
+  const sk = [...((tr && tr.skipped) || []), ...((pr && pr.skipped) || []), ...((rr && rr.skipped) || [])].map((s) => `${s.name}: ${s.reason}`);
   return { text: parts.join(' · '), skipped: sk };
 }
