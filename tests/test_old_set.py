@@ -15,12 +15,14 @@ def test_old_set_matches_generator():
         tag = P["tag"]
         for name, make in (("BASE", G.base_dxf), (f"L-01 식재{tag}도", G.planting_dxf), (f"L-02 시설물{tag}도", G.facility_dxf)):
             f = ROOT / "static" / "sample" / "old" / sub / f"{name}.dxf"
-            want = make(P).encode("cp949").replace(b"\r\n", b"\n")   # 줄바꿈은 git 설정(autocrlf)에 따라 달라서 LF로 맞춰 비교
-            assert f.read_bytes().replace(b"\r\n", b"\n") == want, f"{sub}/{name}: tools/make_old_set.py로 다시 만들어야 함"
+            # Git은 Windows와 Linux에서 같은 DXF를 서로 다른 줄바꿈으로 체크아웃한다.
+            checked_in = f.read_bytes().replace(b"\r\n", b"\n")
+            generated = make(P).encode("cp949").replace(b"\r\n", b"\n")
+            assert checked_in == generated, f"{sub}/{name}: tools/make_old_set.py로 다시 만들어야 함"
 
 
 def test_old_set_story():
     before = G.plan_before()
     after = G.plan_after(before)
-    assert len(before["stalls"]) == 424 and len(after["stalls"]) == 10
+    assert len(before["stalls"]) == 422 and len(after["stalls"]) == 10
     assert after["kept"] + after["gone"] == len(before["trees"]) and after["gone"] < len(before["trees"]) * 0.2

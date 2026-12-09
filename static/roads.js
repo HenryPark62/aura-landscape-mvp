@@ -610,9 +610,13 @@ export function fromAnchors(anchors, boundary) {
     for (const e of edges.filter((q) => mine.has(q.id))) {
       for (let k = 0; k < S.length; k++) {
         const s0 = S[k], A = ptsOf(s0), X = crossPoint(A, ptsOf(e)); if (!X) continue;
-        const J = `${s0.id}x${e.id}`; nodes.push({ id: J, x: X.p[0], y: X.p[1] });
-        const Y = crossPoint(ptsOf(e), A), [e1, e2] = split(e, { j: Y.i }, J);
-        edges.splice(edges.indexOf(e), 1, e1, e2); mine.add(e2.id);
+        // 교점이 간선 끝 노드 자리(5cm 안)면 그 노드를 교차로로 씀: 길이 0인 조각을 만들지 않게 (예: 직접 그린 도로를 밖 도로 중심선 위 점에서 시작)
+        const near = (id) => { const q = pos(id); return Math.hypot(q[0] - X.p[0], q[1] - X.p[1]) < 0.05; };
+        const eEnd = near(e.a) ? e.a : near(e.b) ? e.b : null, sEnd = near(s0.a) ? s0.a : near(s0.b) ? s0.b : null;
+        const J = eEnd || sEnd || `${s0.id}x${e.id}`;
+        if (!eEnd && !sEnd) nodes.push({ id: J, x: X.p[0], y: X.p[1] });
+        if (!eEnd) { const Y = crossPoint(ptsOf(e), A), [e1, e2] = split(e, { j: Y.i }, J); edges.splice(edges.indexOf(e), 1, e1, e2); mine.add(e2.id); }
+        if (sEnd) { if (sEnd !== J) S[k] = { ...s0, a: s0.a === sEnd ? J : s0.a, b: s0.b === sEnd ? J : s0.b }; break; }
         const L = cum(A), tot = L[L.length - 1], [h1, h2] = split(s0, { j: X.i }, J);
         const keep = k === 0 && X.sa < ext ? [h2] : k === S.length - 1 && tot - X.sa < ext ? [h1] : [h1, h2];
         S.splice(k, 1, ...keep); break;
@@ -620,7 +624,15 @@ export function fromAnchors(anchors, boundary) {
     }
     edges.push(...S);
   };
-  const mapNet = fromMap(anchors.mapRoads);
+  // 밖 도로(지도·도로변 선) 노드 이름이 직접 그린 도로 노드 이름과 겹치면 바꿈 (지도 노드는 m0, m1…이라 앵커에 같은 이름을 쓰면 다른 점이 한 노드가 됨)
+  const unique = (net) => {
+    const taken = new Set(nodes.map((q) => q.id)), ren = new Map();
+    for (const q of net.nodes) if (taken.has(q.id)) { let id = `${q.id}'`; while (taken.has(id) || net.nodes.some((z) => z.id === id)) id += "'"; ren.set(q.id, id); }
+    if (!ren.size) return net;
+    const r = (id) => ren.get(id) || id;
+    return { ...net, nodes: net.nodes.map((q) => ({ ...q, id: r(q.id) })), edges: net.edges.map((e) => ({ ...e, a: r(e.a), b: r(e.b) })) };
+  };
+  const mapNet0 = fromMap(anchors.mapRoads), mapNet = mapNet0 && unique(mapNet0);
   if (mapNet) {
     nodes.push(...mapNet.nodes);
     // 도로변 선에 적어 둔 블록 중간 횡단보도는 가장 가까운 지도 도로(20m 안)로 옮겨 붙임
@@ -633,8 +645,8 @@ export function fromAnchors(anchors, boundary) {
     for (const e of mapNet.edges) join(e, 0);
   }
   else (anchors.streets || []).forEach((st, i) => {
-    const n = st && st.road ? streetRoad(st, boundary, i) : null; if (!n) return;
-    nodes.push(...n.nodes); join(n.edges[0], (typeof st.road === 'object' && st.road.extend) ?? 30);
+    const n0 = st && st.road ? streetRoad(st, boundary, i) : null; if (!n0) return;
+    const n = unique(n0); nodes.push(...n.nodes); join(n.edges[0], (typeof st.road === 'object' && st.road.extend) ?? 30);
   });
   const used = new Set(edges.flatMap((e) => [e.a, e.b]));
   return edges.length ? { nodes: nodes.filter((q) => used.has(q.id)), edges } : null;

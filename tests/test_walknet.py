@@ -15,10 +15,12 @@ def test_walknet():
     out = subprocess.run([NODE, str(ROOT / "tests" / "walknet_check.mjs")], capture_output=True, text=True,
                          encoding="utf-8", timeout=120, stdin=subprocess.DEVNULL)
     assert out.returncode == 0, out.stderr[-3000:]
-    assert "walknet ok 20" in out.stdout
+    assert "walknet ok 21" in out.stdout
 
 
 @pytest.mark.skipif(NODE is None, reason="node 없음")
 def test_site_review():
-    subprocess.run([NODE, str(ROOT / "tests" / "site_review_check.mjs")],
+    major = int(subprocess.run([NODE, "--version"], capture_output=True, text=True).stdout.strip().lstrip("v").split(".")[0])
+    flags = ["--experimental-default-type=module"] if major < 22 else []   # Node 22부터는 ES 모듈을 스스로 알아봄 (이 플래그는 새 Node에서 빠짐)
+    subprocess.run([NODE, *flags, str(ROOT / "tests" / "site_review_check.mjs")],
                    cwd=ROOT, check=True, timeout=120)

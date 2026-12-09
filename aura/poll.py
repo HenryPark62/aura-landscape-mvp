@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -70,6 +71,10 @@ class PollClosed(Exception):
     """마감된 투표방에 투표."""
 
 
+class PollStorageError(Exception):
+    """투표를 영구 저장소에 반영하지 못함."""
+
+
 def _slim_layout(lay: dict) -> dict:
     keep = ("shelters", "tiles", "shelter_count", "bench_count", "planting_m2", "walkway_intrusions",
             "entrance_intrusions", "sides")
@@ -86,53 +91,78 @@ class PollStore:
         self.token = os.environ.get("AURA_GITHUB_TOKEN", "")
         self.lock = threading.Lock()
         self.polls: dict[str, dict] = {}
-        self._dirty = threading.Event()
+        self._load_error = False
         self._load()
-        if self.gist_id and self.token:
-            threading.Thread(target=self._gist_writer, daemon=True).start()
 
     # ---------- 저장 ----------
     def _load(self) -> None:
+        self._load_error = False
         data = None
-        if self.gist_id and self.token:
+        if self.backend == "gist":
             try:
                 import httpx
                 r = httpx.get(f"https://api.github.com/gists/{self.gist_id}", timeout=10,
-                              headers={"Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json"})
+                              headers=self._headers())
+                r.raise_for_status()
                 f = r.json().get("files", {}).get("polls.json")
-                data = json.loads(f["content"]) if f and f.get("content") else None
+                if f and f.get("truncated"):
+                    raw = httpx.get(f["raw_url"], timeout=10, headers=self._headers())
+                    raw.raise_for_status()
+                    data = raw.json()
+                elif f and f.get("content"):
+                    data = json.loads(f["content"])
             except Exception:
-                data = None
+                self._load_error = True
         if data is None and self.path.exists():
             try:
                 data = json.loads(self.path.read_text(encoding="utf-8"))
-            except Exception:
-                data = None
-        self.polls = data if isinstance(data, dict) else {}
+            except (OSError, ValueError):
+                self._load_error = True
+        if data is not None and not isinstance(data, dict):
+            self._load_error = True
+        if not self._load_error or not self.polls:
+            self.polls = data if isinstance(data, dict) else {}
 
-    def _save(self) -> None:
+    def _ready(self) -> None:
+        if self._load_error:
+            self._load()
+        if self._load_error:
+            raise PollStorageError("기존 투표 자료를 읽을 수 없음")
+
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json"}
+
+    def _write_file(self, body: str) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        pending = None
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps(self.polls, ensure_ascii=False), encoding="utf-8")
-        except OSError:
-            pass
-        self._dirty.set()
+            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.path.parent, delete=False) as file:
+                pending = Path(file.name)
+                file.write(body)
+                file.flush()
+                os.fsync(file.fileno())
+            pending.replace(self.path)
+        finally:
+            if pending is not None:
+                pending.unlink(missing_ok=True)
 
-    def _gist_writer(self) -> None:
-        import httpx
-        while True:
-            self._dirty.wait()
-            time.sleep(3)  # 몰려서 들어온 투표를 한 번에 저장
-            self._dirty.clear()
-            with self.lock:
-                body = json.dumps(self.polls, ensure_ascii=False)
+    def _commit(self, polls: dict[str, dict]) -> None:
+        body = json.dumps(polls, ensure_ascii=False)
+        if self.backend == "gist":
             try:
-                httpx.patch(f"https://api.github.com/gists/{self.gist_id}", timeout=15,
-                            headers={"Authorization": f"Bearer {self.token}", "Accept": "application/vnd.github+json"},
-                            json={"files": {"polls.json": {"content": body}}})
-            except Exception:
-                self._dirty.set()
-                time.sleep(30)
+                import httpx
+                response = httpx.patch(f"https://api.github.com/gists/{self.gist_id}", timeout=15,
+                                       headers=self._headers(), json={"files": {"polls.json": {"content": body}}})
+                response.raise_for_status()
+            except httpx.HTTPError as error:
+                self._load_error = True
+                raise PollStorageError("Gist에 저장하지 못함") from error
+        try:
+            self._write_file(body)
+        except OSError as error:
+            if self.backend == "file":
+                raise PollStorageError("파일에 저장하지 못함") from error
+        self.polls = polls
 
     @property
     def backend(self) -> str:
@@ -141,10 +171,12 @@ class PollStore:
     # ---------- 투표방 ----------
     def create(self, req: PollCreate) -> dict:
         with self.lock:
+            self._ready()
             pid = "".join(secrets.choice(ALPHABET) for _ in range(6))
             while pid in self.polls:
                 pid = "".join(secrets.choice(ALPHABET) for _ in range(6))
-            self.polls[pid] = {
+            polls = dict(self.polls)
+            polls[pid] = {
                 "id": pid, "created": time.strftime("%Y-%m-%dT%H:%M:%S"),
                 "headline": req.headline, "request": req.request, "summary": req.summary,
                 "plans": [{"key": p.key, "title": p.title, "layout": _slim_layout(p.layout), "note": p.note} for p in req.plans],
@@ -152,14 +184,15 @@ class PollStore:
                 "admin": secrets.token_urlsafe(18),
                 "closed": None,
             }
-            if len(self.polls) > MAX_POLLS:
-                for old in sorted(self.polls, key=lambda k: self.polls[k]["created"])[: len(self.polls) - MAX_POLLS]:
-                    del self.polls[old]
-            self._save()
+            if len(polls) > MAX_POLLS:
+                for old in sorted(polls, key=lambda k: polls[k]["created"])[: len(polls) - MAX_POLLS]:
+                    del polls[old]
+            self._commit(polls)
             return {**self.public(pid), "admin": self.polls[pid]["admin"]}
 
     def vote(self, pid: str, v: VoteIn) -> Optional[dict]:
         with self.lock:
+            self._ready()
             p = self.polls.get(pid)
             if not p:
                 return None
@@ -176,21 +209,20 @@ class PollStore:
                 rec["age"] = v.age
             if v.floor:
                 rec["floor"] = v.floor
-            p["votes"][v.voter] = rec
-            self._save()
+            self._commit({**self.polls, pid: {**p, "votes": {**p["votes"], v.voter: rec}}})
             return self.public(pid, v.voter)
 
     def close(self, pid: str, admin: str) -> Optional[dict]:
         """마감. 없는 방이면 None, 토큰이 틀리면 PermissionError."""
         with self.lock:
+            self._ready()
             p = self.polls.get(pid)
             if not p:
                 return None
             if not p.get("admin") or not secrets.compare_digest(p["admin"], admin):
                 raise PermissionError(pid)
             if not p.get("closed"):
-                p["closed"] = time.strftime("%Y-%m-%dT%H:%M:%S")
-                self._save()
+                self._commit({**self.polls, pid: {**p, "closed": time.strftime("%Y-%m-%dT%H:%M:%S")}})
             return self.public(pid)
 
     def public(self, pid: str, voter: str = "") -> Optional[dict]:
@@ -225,10 +257,13 @@ class PollStore:
 
 
 _store: Optional[PollStore] = None
+_store_lock = threading.Lock()
 
 
 def store() -> PollStore:
     global _store
     if _store is None:
-        _store = PollStore()
+        with _store_lock:
+            if _store is None:
+                _store = PollStore()
     return _store

@@ -514,6 +514,159 @@
   "textures": "Poly Haven CC0: granite_tile, brushed_concrete, wood_floor_deck, oak_wood_planks, clean_pebbles, white_plaster_02"
  },
  {
+  "id": "KR-OLD-001",
+  "key": "KR-OLD-001_steel_swing",
+  "name": "A형 철제 그네",
+  "category": "놀이(구축)",
+  "description": "페인트 강관 A형 틀 + 빨간 윗보 + 아연도금 사슬 + 고무 좌석 2개",
+  "inferred": "폭 3.4m·높이 2.3m·다리 간격 1.9m, 좌석 높이 0.45m",
+  "size_m": [
+   3.64,
+   2.14,
+   2.39
+  ],
+  "triangles": 1540,
+  "how_made": "tools/make_old_assets.py 코드 모델링 (블록아웃)",
+  "reference": "1980~90년대 아파트 단지 놀이터의 일반적인 철제 놀이기구 (특정 제품 아님)",
+  "stage": "블록아웃"
+ },
+ {
+  "id": "KR-OLD-002",
+  "key": "KR-OLD-002_steel_slide",
+  "name": "스테인리스 미끄럼틀",
+  "category": "놀이(구축)",
+  "description": "가파른 강관 사다리 + 발판 + 곧은 스테인리스 활주면",
+  "inferred": "길이 4.2m·발판 높이 1.8m·활주면 폭 0.5m",
+  "size_m": [
+   4.32,
+   0.84,
+   2.71
+  ],
+  "triangles": 1228,
+  "how_made": "tools/make_old_assets.py 코드 모델링 (블록아웃)",
+  "reference": "1980~90년대 아파트 단지 놀이터의 일반적인 철제 놀이기구 (특정 제품 아님)",
+  "stage": "블록아웃"
+ },
+ {
+  "id": "KR-OLD-003",
+  "key": "KR-OLD-003_steel_seesaw",
+  "name": "철제 시소",
+  "category": "놀이(구축)",
+  "description": "가운데 강관 받침 + 붉은 철판 보 + 나무 좌석·손잡이 + 아래 폐타이어 완충",
+  "inferred": "길이 3.4m·받침 높이 0.5m",
+  "size_m": [
+   3.36,
+   0.56,
+   1.11
+  ],
+  "triangles": 556,
+  "how_made": "tools/make_old_assets.py 코드 모델링 (블록아웃)",
+  "reference": "1980~90년대 아파트 단지 놀이터의 일반적인 철제 놀이기구 (특정 제품 아님)",
+  "stage": "블록아웃"
+ },
+ {
+  "id": "KR-OLD-004",
+  "key": "KR-OLD-004_merry_go_round",
+  "name": "회전무대 (뺑뺑이)",
+  "category": "놀이(구축)",
+  "description": "빨간 원판 + 바퀴살 강관 손잡이 + 둥근 손잡이 고리",
+  "inferred": "지름 2.0m·판 높이 0.25m·손잡이 높이 0.85m",
+  "size_m": [
+   2.0,
+   2.0,
+   0.99
+  ],
+  "triangles": 1680,
+  "how_made": "tools/make_old_assets.py 코드 모델링 (블록아웃)",
+  "reference": "1980~90년대 아파트 단지 놀이터의 일반적인 철제 놀이기구 (특정 제품 아님)",
+  "stage": "블록아웃"
+ },
+ {
+  "id": "KR-OLD-005",
+  "key": "KR-OLD-005_jungle_gym",
+  "name": "정글짐",
+  "category": "놀이(구축)",
+  "description": "3×3×3칸 강관 격자, 층마다 다른 색",
+  "inferred": "한 변 2.4m·칸 0.8m",
+  "size_m": [
+   2.64,
+   2.64,
+   2.47
+  ],
+  "triangles": 3168,
+  "how_made": "tools/make_old_assets.py 코드 모델링 (블록아웃)",
+  "reference": "1980~90년대 아파트 단지 놀이터의 일반적인 철제 놀이기구 (특정 제품 아님)",
+  "stage": "블록아웃"
+ },
+ {
+  "id": "KR-OLD-006",
+  "key": "KR-OLD-006_chin_bars",
+  "name": "철봉 (3단)",
+  "category": "운동(구축)",
+  "description": "높이 1.2·1.5·1.8m 철봉 세 칸",
+  "inferred": "폭 2.7m, 봉 Ø36mm",
+  "size_m": [
+   2.94,
+   0.24,
+   1.91
+  ],
+  "triangles": 648,
+  "how_made": "tools/make_old_assets.py 코드 모델링 (블록아웃)",
+  "reference": "1980~90년대 아파트 단지 놀이터의 일반적인 철제 놀이기구 (특정 제품 아님)",
+  "stage": "블록아웃"
+ },
+ {
+  "id": "KR-OLD-007",
+  "key": "KR-OLD-007_wisteria_pergola",
+  "name": "등나무 퍼걸러",
+  "category": "휴게(구축)",
+  "description": "흰 콘크리트 기둥 6 + 목재 보·서까래 + 지붕을 덮고 늘어진 등나무 덩굴(연보라 꽃 조금) + 아래 긴 나무 벤치 2",
+  "inferred": "6×4m·높이 2.6m, 덩굴 잎은 결정론 난수",
+  "size_m": [
+   7.18,
+   5.22,
+   3.63
+  ],
+  "triangles": 4716,
+  "how_made": "tools/make_old_assets.py 코드 모델링 (블록아웃)",
+  "reference": "1980~90년대 아파트 단지 놀이터의 일반적인 철제 놀이기구 (특정 제품 아님)",
+  "stage": "블록아웃"
+ },
+ {
+  "id": "KR-OLD-008",
+  "key": "KR-OLD-008_wood_bench",
+  "name": "나무 등의자 (콘크리트 다리)",
+  "category": "휴게(구축)",
+  "description": "콘크리트 다리 + 나무 살 좌판·등판",
+  "inferred": "길이 1.8m·좌판 높이 0.45m",
+  "size_m": [
+   1.8,
+   0.53,
+   0.87
+  ],
+  "triangles": 132,
+  "how_made": "tools/make_old_assets.py 코드 모델링 (블록아웃)",
+  "reference": "1980~90년대 아파트 단지 놀이터의 일반적인 철제 놀이기구 (특정 제품 아님)",
+  "stage": "블록아웃"
+ },
+ {
+  "id": "KR-OLD-009",
+  "key": "KR-OLD-009_waist_twister",
+  "name": "허리돌리기 (구형)",
+  "category": "운동(구축)",
+  "description": "페인트 강관 기둥·손잡이 + 돌아가는 원판",
+  "inferred": "높이 1.25m·원판 지름 0.64m",
+  "size_m": [
+   1.04,
+   0.64,
+   1.3
+  ],
+  "triangles": 480,
+  "how_made": "tools/make_old_assets.py 코드 모델링 (블록아웃)",
+  "reference": "1980~90년대 아파트 단지 놀이터의 일반적인 철제 놀이기구 (특정 제품 아님)",
+  "stage": "블록아웃"
+ },
+ {
   "id": "KR-PLY-001",
   "key": "KR-PLY-001_play_tower",
   "name": "놀이탑 세트 (일반형)",

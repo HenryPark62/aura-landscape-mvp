@@ -206,4 +206,15 @@ t('기준값마다 근거 조문과 확인 여부가 있음', () => {
   for (const [k, v] of Object.entries(R.ROAD_LAW)) { assert.ok(v.basis && v.label, k); assert.equal(typeof v.ok, 'boolean', k); }
 });
 
+t('앵커 도로와 지도 도로: 노드 이름이 겹쳐도(m0·m1) 따로 두고, 지도 도로 중심선 위 점에서 시작한 앵커 도로는 그 점을 T자 교차로로', () => {
+  const map = [{ pts: [[-150, -12], [380, -12]], width: 20, lanes: 4, edge: [10, 10], walk: [3, 3] }];
+  const spec = { cls: 'complex', fwd: 2, bwd: 2, laneW: 3.0, sidewalk: [0, 0], markings: true };
+  for (const [ids, y0] of [[['m0', 'm1'], -16], [['cA', 'cB'], -12], [['m0', 'm1'], -12]]) {
+    const net = R.fromAnchors({ mapRoads: map, roads: { nodes: [{ id: ids[0], x: 94.5, y: y0 }, { id: ids[1], x: 94.5, y: 150 }], edges: [{ id: 'main', a: ids[0], b: ids[1], spec }] } }, [[0, 0], [220, 0], [220, 170], [0, 170]]);
+    const ns = net.nodes.map((q) => q.id); assert.equal(new Set(ns).size, ns.length, `노드 이름 겹침 ${ns}`);
+    const b = R.build(net); assert.ok(b.junctions.some((j) => j.deg === (y0 === -12 ? 3 : 4)), `${ids} ${y0}: 교차로 없음`);   // 중심선 위에서 시작하면 T자, 너머에서 시작하면 네거리
+    assert.ok(b.roads.every((r) => r.length > 1), `${ids} ${y0}: 길이 0 조각`);
+  }
+});
+
 console.log(`roads ok ${n}`);

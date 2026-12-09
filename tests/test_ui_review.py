@@ -55,8 +55,10 @@ def test_field_review():
     assert result["differentSeasons"] and result["editAndUndo"]
     assert "추정 공동현관 3곳" in result["initial"] and "평균 그늘 비율" in result["initial"]
     assert "## 보행·일조 분석" in result["report"] and "12월 21일" in result["report"]
+    assert "경사 미확인" in result["report"] and "실내 채광은 실내 평면과 유리 정보" in result["report"]
     assert "놀이·휴게시설의 여름 그늘" in result["report"]
     assert "아파트 유형에서 계산" in result["villa"]
+    assert result["handoff"] == {"exported": True, "scoped": True, "oldSets": True}
 
 
 ITEMS = len(BASE_ITEMS)

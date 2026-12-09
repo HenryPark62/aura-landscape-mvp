@@ -311,6 +311,18 @@ def old_asphalt(seed, tile=4.0):
     return color, height
 
 
+def sand(seed, tile=2.0):
+    """놀이터 모래·마사토: 고운 알갱이 + 발자국·쓸린 자국 같은 큰 얼룩 + 굵은 알갱이 점"""
+    r = rng(seed)
+    fine = noise(rng(seed + 1), scale=4, octaves=2); mid = noise(rng(seed + 2), scale=40, octaves=3); big = noise(rng(seed + 3), scale=200, octaves=2)
+    base = np.array([206, 184, 146], float)
+    color = base * (0.82 + 0.18 * fine[..., None]) * (0.88 + 0.16 * mid[..., None]) * (0.92 + 0.1 * big[..., None])
+    grit = r.random((N, N)) > 0.985
+    color[grit] *= r.uniform(0.6, 0.85)
+    height = fine * 0.5 + mid * 0.5
+    return color, height
+
+
 def main(only=None) -> None:
     meta = {}
     p = OUT / "ground.json"
@@ -342,6 +354,9 @@ def main(only=None) -> None:
     if want("stamp_kids"):   # 진입 광장·어린이 승하차 구역 컬러 스탬프 포장
         c, h = stamp_kids(61)
         meta["stamp_kids"] = save("stamp_kids", c, h, 6.0, strength=3, rough=0.85, label="컬러 스탬프 콘크리트 (노란 베이지 + 파랑·빨강 원, 진입 광장)")
+    if want("sand"):
+        c, h = sand(74)
+        meta["sand"] = save("sand", c, h, 2.0, strength=2.5, rough=0.97, label="놀이터 모래·마사토")
     if want("old_iblock"):
         c, h = old_iblock(71)
         meta["old_iblock"] = save("old_iblock", c, h, 1.6, strength=5, rough=0.92, label="구축 I형 인터로킹 블록 (바랜 적·회색, 줄눈 이끼)")

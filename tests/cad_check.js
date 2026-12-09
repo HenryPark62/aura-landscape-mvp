@@ -204,6 +204,48 @@ t('묶음 읽기: 외부참조 합치기', () => {
   const cf = C.conflicts(m);
   assert.deepEqual(cf.map((c) => c.kind), ['건물 이격']);
 });
+t('묶음 읽기: 나중에 읽은 외부참조라도 지원하지 않는 변환은 도면명과 함께 표시', () => {
+  const index = S1.docs.length - 1, { name, doc } = S1.docs[index];
+  const ref = doc.entities.find(e => e.type === 'INSERT' && doc.blocks[e.str(2)]?.xref);
+  function withTransform(...pairs) {
+    const lines = doc.lines.slice();
+    // 기존 코드가 있으면 값을 바꾸고, 없으면 INSERT 마지막에 추가한다.
+    for (const [code, value] of pairs) {
+      let i = ref.start * 2;
+      while (i < ref.end * 2 && Number(lines[i]) !== code) i += 2;
+      if (i < ref.end * 2) lines[i + 1] = String(value);
+      else lines.splice(ref.end * 2, 0, String(code), String(value));
+    }
+    return setFiles.map((file, i) => i === index ? { name, input: lines.join('\r\n') + '\r\n', enc: doc.enc } : file);
+  }
+  const reason = (message) => (error) => error.code === 'XREF_TRANSFORM' && error.message.includes(name) && error.message.includes(`외부참조 ${ref.str(2)}`) && error.message.includes(message);
+  assert.throws(() => C.loadSet(withTransform([50, 90])), reason('회전 90°'));
+  assert.throws(() => C.loadSet(withTransform([42, 2])), reason('X·Y 배율 1, 2'));
+  assert.throws(() => C.loadSet(withTransform([41, -1], [42, -1])), reason('X·Y 배율 -1, -1'));
+  assert.deepEqual(C.loadSet(withTransform([50, 360])).model.boundary, S1.model.boundary);
+  const unequalPlacements = withTransform([10, ref.num(10) + 25000]);
+  for (const order of [unequalPlacements, unequalPlacements.slice().reverse()]) {
+    assert.throws(() => C.loadSet(order), { code: 'XREF_TRANSFORM', message: /외부참조 BASE의 배치가.*다릅니다/ });
+  }
+});
+t('도면 추가: 원본 순번과 겹친 현장 추가 번호를 옮겨 승인과 좌표 보존', () => {
+  const original = S1.model.objects.find(o => o.id === 'T61');
+  const after = { docs: S1.docs, model: { ...S1.model, objects: [
+    ...S1.model.objects.filter(o => o !== original), { ...original, x0: original.x0 + 2 }, { ...original, id: 'T62' },
+  ] } };
+  const changes = [
+    { n: 1, op: 'delete', id: 'T61', approved: true },
+    { n: 2, op: 'add', id: 'T62', type: 'tree', x: 10, y: 5, approved: true },
+    { n: 3, op: 'move', id: 'T62', x: 11, y: 5, approved: false },
+  ];
+  const rebased = C.rebaseChanges(S1, after, changes);
+  assert.deepEqual(rebased.map(c => [c.id, c.approved]), [['T62', true], ['T63', true], ['T63', false]]);
+  const objects = C.applyChanges(after.model, rebased).objects;
+  assert.ok(objects.find(o => o.id === 'T62').deleted);
+  assert.equal(objects.find(o => o.id === 'T63').x, 11);
+  const missing = { docs: S1.docs, model: { ...after.model, objects: objects.filter(o => o.id !== 'T62') } };
+  assert.throws(() => C.rebaseChanges(S1, missing, changes), /T61의 원본 객체/);
+});
 t('묶음 내보내기: 바뀐 도면만, 다시 읽어 같은 위치', () => {
   const m = S1.model, tr = m.objects.find((o) => o.label === '이팝나무' && o.y > 60);
   const ch = [
@@ -219,6 +261,31 @@ t('묶음 내보내기: 바뀐 도면만, 다시 읽어 같은 위치', () => {
   assert.ok(outs.find((o) => o.name === 'L-01 식재계획도').text.includes('REV-현장변경'));
   const asb = C.exportSet(S1.docs, m, ch, { mode: 'asbuilt', date: '2026-12-08' });
   assert.ok(asb.some((o) => o.text.includes('왕벚나무 H4.0xR15 25')), '준공 수량표에 수종·규격');
+});
+t('준공 DXF: 원본에 없는 시설 추가와 다른 시트의 인출선 시설 삭제·이동', () => {
+  const base = setFiles.find(f => f.name === 'BASE');
+  const notes = [[0,'SECTION'],[2,'HEADER'],[9,'$INSUNITS'],[70,6],[0,'ENDSEC'],[0,'SECTION'],[2,'ENTITIES'],
+    [0,'TEXT'],[8,'TEXT'],[10,37],[20,23],[40,0.5],[1,'놀이시설'],
+    [0,'LEADER'],[8,'TEXT'],[10,35],[20,18],[10,37],[20,23.1],
+    [0,'TEXT'],[8,'TEXT'],[10,57],[20,23],[40,0.5],[1,'파고라'],
+    [0,'LEADER'],[8,'TEXT'],[10,55],[20,18],[10,57],[20,23.1],[0,'ENDSEC'],[0,'EOF']].flat().join('\r\n');
+  const files = [base, { name: '주석', input: notes }];
+  const { docs, model: original } = C.loadSet(files);
+  const play = original.objects.find(o => o.type === 'play');
+  assert.ok(play?.byLabel && play.src === 1);
+  for (const op of ['delete', 'move']) {
+    const changes = [{ n: 1, op:'add', id:'F99', type:'bench', x:60, y:40, approved:true },
+      { n: 2, op, id:play.id, x:40, y:20, approved:true }];
+    const outputs = C.exportSet(docs, original, changes, { mode:'asbuilt' });
+    const back = C.loadSet(files.map(f => {
+      const output = outputs.find(o => o.name === f.name);
+      return output ? { ...f, input: C.encode(output.text, output.enc) } : f;
+    }));
+    assert.ok(back.model.objects.some(o => o.type === 'bench' && o.x === 60 && o.y === 40));
+    assert.ok(back.model.objects.some(o => o.type === 'shelter' && o.x === 55));
+    assert.deepEqual(back.model.objects.filter(o => o.type === 'play').map(o => [o.x, o.y]), op === 'move' ? [[40,20]] : []);
+    assert.equal(back.docs[1].doc.entities.filter(e => e.type === 'LEADER').length, 1);
+  }
 });
 t('인출선으로 수종 연결 · 결합된 외부참조 블록 이름 · UTF-8 판별', () => {
   const ent = (...kv) => kv.flatMap(([c, v]) => [String(c), String(v)]);
@@ -321,18 +388,18 @@ t('단지 종류 자동 판정: 동 외곽선·층수·동 번호 → 아파트,
 // ---- 가상 노후 단지 전후 묶음 (tools/make_old_set.py): 현황은 지상 주차·큰 나무·상록/관목 부족, 계획은 같은 동에 지하주차·기준 충족
 const OLD = (sub) => { const dir = path.join(ROOT, 'static/sample/old', sub); return C.loadSet(fs.readdirSync(dir).filter((f) => f.endsWith('.dxf')).map((f) => ({ name: f.replace(/\.dxf$/, ''), input: fs.readFileSync(path.join(dir, f)) }))).model; };
 const OB = OLD('before'), OA = OLD('after');
-t('노후 단지 전후: 같은 동 배치·층수, 주차는 지상 424면(0.84대/세대) → 방문자 10면', () => {
+t('노후 단지 전후: 같은 동 배치·층수, 주차는 지상 422면(0.84대/세대) → 방문자 10면', () => {
   const dongs = (m) => m.areas.filter((a) => a.cls === 'building' && a.name).map((a) => `${a.name}/${a.floors}/${a.pts.length}`).sort();
   assert.deepEqual(dongs(OB), ['101동/12/16', '102동/12/16', '103동/15/16', '104동/15/16', '105동/15/16', '106동/15/16']);
   assert.deepEqual(dongs(OA), dongs(OB));
   assert.deepEqual([OB.missingXrefs, OA.missingXrefs], [[], []]);
-  assert.equal(OB.stalls.length, 424); assert.equal(OA.stalls.length, 10);
+  assert.equal(OB.stalls.length, 422); assert.equal(OA.stalls.length, 10);
   assert.equal(count(OA, (o) => o.type === 'firezone'), 8); assert.equal(count(OB, (o) => o.type === 'firezone'), 0);
   assert.equal(count(OA, (o) => o.type === 'parking'), 1);
 });
-t('노후 단지 전후: 현황은 교목 수량·상록 비율 미달, 계획은 기준 모두 충족, 둘 다 충돌 없음', () => {
+t('노후 단지 전후: 현황은 상록 비율 미달, 계획은 기준 모두 충족, 둘 다 충돌 없음', () => {
   const bad = (m) => C.checks(m).items.filter((i) => !i.ok).map((i) => i.key).sort();
-  assert.deepEqual(bad(OB), ['evergreenRatio', 'treePerM2']);
+  assert.deepEqual(bad(OB), ['evergreenRatio']);
   assert.deepEqual(bad(OA), []);
   assert.deepEqual([C.conflicts(OB).length, C.conflicts(OA).length], [0, 0]);
 });

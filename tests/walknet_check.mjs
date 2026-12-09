@@ -46,7 +46,9 @@ t('공동현관 두 곳 모두 단지 밖 보도까지 이어지고, 보행 출�
   assert.equal(w.doors.length, 2); assert.ok(w.doors.every((d) => d.reach && d.bf), JSON.stringify(w.doors));
   assert.equal(w.gates.length, 1); assert.equal(w.gates[0].kind, 'car'); assert.ok(Math.abs(w.gates[0].x) < 1.5 && Math.abs(w.gates[0].y - 30) < 5, JSON.stringify(w.gates[0]));
   assert.equal(w.issues.length, 0, JSON.stringify(w.issues));
-  assert.ok(w.checks.every((c) => c.ok), JSON.stringify(w.checks));
+  assert.equal(w.checks.find((c) => c.id === 'walk-bf').ok, null);
+  assert.equal(w.metrics.bfRelaxed, 0);
+  assert.ok(w.checks.filter(c => c.id !== 'walk-bf').every((c) => c.ok), JSON.stringify(w.checks));
 });
 t('칸 종류: 건물·녹지·공공 차도는 못 지나가고, 단지 밖 보도·대지 안 포장면은 걸음', () => {
   const c = (x, y) => w.walk[w.at(x, y)];
@@ -89,18 +91,29 @@ t('무장애 폭: 1m 틈은 걸어 나가지만 무장애는 아님, 2m 틈은 �
   const a = inYard(1), b = inYard(2);
   assert.ok(a.reach && !a.bf, JSON.stringify(a)); assert.ok(b.reach && b.bf, JSON.stringify(b));
 });
-t('무장애 기울기: 대지를 가로지르는 경사가 1/8이면 무장애 아님, 1/15면 무장애', () => {
-  const ramp = (s) => (x) => (x < 10 ? 0 : x > 18 ? 8 * s : (x - 10) * s);
-  const a = make(site(), { walk: { height: (x) => ramp(1 / 8)(x) } }), b = make(site(), { walk: { height: (x) => ramp(1 / 15)(x) } });
-  assert.ok(a.doors.every((d) => d.reach && !d.bf)); assert.ok(a.issues.some((i) => i.rule === 'door-not-bf'));
-  assert.ok(b.doors.every((d) => d.reach && d.bf));
+t('무장애 기울기: 1/18 경로와 1/12까지의 완화 후보를 분리', () => {
+  const withSlope = (s) => make(site(), { walk: { height: (x) => Math.min(8, Math.max(0, x - 10)) * s, paths: true } });
+  const steep = withSlope(1 / 8);
+  assert.ok(steep.doors.every((d) => d.reach && !d.bf && !d.bfRelaxed));
+  assert.ok(steep.issues.some((i) => i.rule === 'door-not-bf'));
+  for (const slope of [1 / 15, 1 / 12]) {
+    const candidate = withSlope(slope);
+    assert.ok(candidate.doors.every((d) => d.reach && !d.bf && d.bfRelaxed && d.bfPath.length === 0));
+    assert.equal(candidate.metrics.bfRelaxed, 2);
+    assert.equal(candidate.checks.find(c => c.id === 'walk-bf').ok, false);
+    assert.ok(candidate.issues.some((i) => i.rule === 'door-bf-relaxed'));
+  }
+  const standard = withSlope(1 / 18);
+  assert.equal(standard.metrics.bf, 2);
+  assert.equal(standard.metrics.bfRelaxed, 0);
+  assert.ok(standard.doors.every((d) => d.bfPath.length > 1));
 });
 t('착공 전 수치지형(slopeRef)이면 기울기는 참고: 무장애는 폭·계단 기준, 경사 반영 결과는 bfSlope로 따로', () => {
   const ramp = (x) => (x < 10 ? 0 : x > 18 ? 1 : (x - 10) / 8);
   const v = make(site(), { walk: { height: ramp, slopeRef: true } });
   assert.ok(v.doors.every((d) => d.reach && d.bf && d.bfSlope === false));
   assert.equal(v.metrics.bf, v.doors.length); assert.equal(v.metrics.bfSlope, 0); assert.equal(v.metrics.slopeRef, true);
-  assert.match(v.checks.find((c) => c.id === 'walk-bf').value, /수치지형 경사 반영 시 0곳/);
+  assert.match(v.checks.find((c) => c.id === 'walk-bf').value, /수치지형 경사 1\/18 반영 시 0곳/);
 });
 t('공동현관 앞 6m 안에 보행로가 없으면 door-no-path', () => {
   const v = make(site({ more: [{ cls: 'planting', pts: rect(30, 37, 70, 50) }] }));   // 동 뒷면을 녹지로 채움
@@ -129,9 +142,9 @@ t('현관 계단: 계단 자리는 무장애 경로가 못 지나가고, 문마�
   z.stairs = [stairAt(40, 37, -1, 3, 0.55)];
   const v = Wk.build(z, m, { roadNet: rn }), [d0, d1] = v.doors;
   assert.ok(d0.reach && !d0.bf, JSON.stringify(d0)); assert.ok(d1.reach && d1.bf);
-  assert.deepEqual(d0.step, { drop: 0.55, steps: 3, ramp: 6.6 });   // 0.55m ÷ 1/12
+  assert.deepEqual(d0.step, { drop: 0.55, steps: 3, ramp: 6.6 });
   assert.equal(v.metrics.stepped, 1);
-  const is = v.issues.filter((i) => i.door === 0); assert.equal(is.length, 1); assert.equal(is[0].rule, 'door-steps'); assert.ok(/6\.6m/.test(is[0].msg), is[0].msg);
+  const is = v.issues.filter((i) => i.door === 0); assert.equal(is.length, 1); assert.equal(is[0].rule, 'door-steps'); assert.ok(/6\.6m \(기울기 1\/12 가정\)/.test(is[0].msg), is[0].msg);
   assert.equal(v.checks.find((c) => c.id === 'walk-bf').ok, false);
   assert.ok(v.steps[v.at(40, 40)] && !v.steps[v.at(60, 40)]);
   z.stairs = [{ ...stairAt(60, 37, -1, 0, 0.18) }];   // 단만 있는 턱
@@ -153,6 +166,11 @@ t('동 평면 틀은 바꿔 끼울 수 있고, zones.js에 aptFrame이 있으면
   if (Z.aptFrame) for (const P of [pts, rect(30, 25, 70, 37), rect(0, 0, 12, 50), pts.map(([x, y]) => [y, -x])]) {
     const a = Wk.frameOf(P), b = Z.aptFrame(P); assert.deepEqual([a.longX, a.backC, a.frontC, a.dF, a.cores], [b.longX, b.backC, b.frontC, b.dF, b.cores]);
   }
+});
+t('공동현관은 아파트 동에서만: 상가·경비실·작은 부속동은 빼고 추정', () => {
+  const m = site({ more: [{ cls: 'building', pts: rect(75, 40, 95, 48) }, { cls: 'building', pts: rect(5, 40, 8.6, 43) }], texts: [{ s: '상가', x: 85, y: 44 }, { s: '101동 경비실', x: 6, y: 41 }] });
+  const v = Wk.build(Z.build(m, { roadNet: rn, anchors: ENT }), m, { roadNet: rn });
+  assert.equal(v.doors.length, 2); assert.ok(v.doors.every((d) => d.b === 0), JSON.stringify(v.doors.map((d) => d.b)));
 });
 t('결정론: 같은 입력이면 같은 결과', () => {
   const s = (v) => JSON.stringify({ d: v.doors, g: v.gates.map(({ cells, ...q }) => q), m: v.metrics, i: v.issues });
