@@ -119,7 +119,7 @@
           <div class="f-drop" id="drop">
             <input type="file" id="file" accept=".dxf,.dwg,.json,.zip,.shp,.dbf,.shx,.prj,.cpg" multiple hidden>
             <p><b>DWG·DXF 파일을 여기에 끌어 놓기</b><br><span class="muted small">배경도와 식재·시설 도면을 한 번에 여러 장 · 외부참조로 묶인 도면은 같은 자리에 합침 · 수치지도(zip·SHP·DXF)를 함께 올리면 땅 높이까지</span></p>
-            <div class="f-drop-btns"><button class="btn primary f-pick" data-act="pick">파일 고르기</button><button class="btn" data-act="sampleset">예시 단지 묶음 3장</button><button class="btn" data-act="sample">예시 광장 1장</button></div>
+            <div class="f-drop-btns"><button class="btn primary f-pick" data-act="pick">파일 고르기</button><button class="btn" data-act="sampleset">예시 단지 묶음 3장</button><button class="btn" data-act="sampleset" data-set="old-before">노후 단지 현황</button><button class="btn" data-act="sampleset" data-set="old-after">노후 단지 리모델링 계획</button><button class="btn" data-act="sample">예시 광장 1장</button></div>
           </div>
           ${msg ? `<p class="f-msg warn">${esc(msg)}</p>` : ''}
           <p class="small muted f-privacy">도면은 이 기기 브라우저 안에서만 읽음. 서버로 보내지 않음</p>
@@ -272,12 +272,20 @@
     busy(null); render();
   }
   // 가상 예시 단지: 배경도 + 식재계획도 + 시설물계획도 (외부참조로 묶인 실무 구성)
-  const SET = ['BASE', 'L-01 식재계획도', 'L-02 시설물계획도'];
-  async function openSampleSet() {
-    busy('예시 단지 도면 3장 읽는 중'); await tick();
-    const files = await Promise.all(SET.map(async (n) => ({ name: n, input: new Uint8Array(await (await fetch(`static/sample/set/${encodeURIComponent(n)}.dxf`)).arrayBuffer()) })));
+  // 가상 노후 단지 (1990년 준공 가정) 전후: 현황 / 리모델링 조경 계획 (tools/make_old_set.py)
+  const SETS = {
+    set: { dir: 'set', names: ['BASE', 'L-01 식재계획도', 'L-02 시설물계획도'], label: '예시 단지 조경 도면 묶음' },
+    // 단지 설정도 함께: 504세대, 보유 차량 세대당 1.25대 (주차면 0.84대/세대라 현황은 차로에 이중주차, 계획은 지하주차장)
+    'old-before': { dir: 'old/before', names: ['BASE', 'L-01 식재현황도', 'L-02 시설물현황도'], label: '가상 노후 단지 현황 (1990년 준공 가정)', site: { households: 504, carsPer: 1.25, built: 1990 } },
+    'old-after': { dir: 'old/after', names: ['BASE', 'L-01 식재계획도', 'L-02 시설물계획도'], label: '가상 노후 단지 리모델링 조경 계획', site: { households: 504, carsPer: 1.25, built: 1990 } },
+  };
+  async function openSampleSet(key = 'set') {
+    const st = SETS[key];
+    busy(`${st.label} 도면 ${st.names.length}장 읽는 중`); await tick();
+    const files = await Promise.all(st.names.map(async (n) => ({ name: n, input: new Uint8Array(await (await fetch(`static/sample/${st.dir}/${encodeURIComponent(n)}.dxf`)).arrayBuffer()) })));
     S.layerMap = {}; S.changes = []; S.sel = null; msg = null;
-    openSet(files, '예시 단지 조경 도면 묶음'); await storeFiles();
+    if (st.site) S.site = { ...st.site };
+    openSet(files, st.label); await storeFiles();
     busy(null); render();
   }
   async function openSample() {
@@ -317,7 +325,7 @@
       view3d = view3d || await import('./site3d.js');
       if (S.step !== 2 || !document.getElementById('stage')) return;
       box.innerHTML = '';
-      viewer = view3d.mount(box, { model: CUR, conflicts: CONF, selected: S.sel, onPick, onHover, kind: S.profile.kind, present: S.present, anchors: ANCHORS, parcels: S.parcelsOn !== false });
+      viewer = view3d.mount(box, { model: CUR, conflicts: CONF, selected: S.sel, onPick, onHover, kind: S.profile.kind, present: S.present, anchors: ANCHORS, parcels: S.parcelsOn !== false, cars: { perHousehold: S.site.carsPer, households: S.site.households }, built: S.site.built });
       if (S.present) viewer.setPresent(true);
     } catch (e) { box.innerHTML = '<p class="viewer-msg">이 기기에서는 3D를 열 수 없음. 인터넷 연결을 확인해 주세요.</p>'; }
   }
@@ -452,11 +460,13 @@
         <label>지자체<select data-site="region">${opt(L.REGIONS, st.region)}</select></label>
         <label>용도지역<select data-site="zone">${opt(L.ZONES, st.zone)}</select></label>
         ${num('households', '세대수', '예: 699', '세대')}
+        ${num('carsPer', '보유 차량', '예: 1.2', '대/세대')}
+        ${num('built', '준공 연도', '예: 1990', '년')}
         ${num('siteArea', '대지면적', `도면 ${LAW.drawn_m2}`, '㎡')}
         ${num('ratioPct', '조경면적 비율', `${Math.round(LAW.ratio * 1000) / 10}`, '%')}
         ${num('road', '접한 도로 폭', st.road != null ? String(st.road) : '예: 20', 'm')}
       </div>
-      <p class="small muted">조경면적 비율은 지자체 건축 조례가 정함. 법정 대지면적이 도면 경계선 면적과 다르면 직접 입력</p></details>`;
+      <p class="small muted">조경면적 비율은 지자체 건축 조례가 정함. 법정 대지면적이 도면 경계선 면적과 다르면 직접 입력. 보유 차량을 넣으면 3D에 그만큼 차를 세움 (지하주차장이 없으면 주차면을 넘는 차는 차로에 이중주차). 준공 연도가 2000년 전이면 3D 외벽을 구축 모습으로</p></details>`;
   }
   // 현장 변경으로 달라진 법령 기준 (원 설계 대비)
   function lawDiff() {
@@ -742,7 +752,7 @@
     if (d.act === 'pick') { document.getElementById('file').click(); return; }
     if (d.act === 'addfile') { const f = document.getElementById('file'); f.onchange = () => f.files.length && readFiles(f.files, true); f.click(); return; }
     if (d.act === 'sample') { await openSample(); return; }
-    if (d.act === 'sampleset') { await openSampleSet(); return; }
+    if (d.act === 'sampleset') { await openSampleSet(d.set || 'set'); return; }
     if (d.act === 'resolveall') { const r = resolveAll(); save(); refresh(); flash(r.moved.length ? `${r.moved.length}개 옮김 · 남은 충돌 ${r.left}건${r.left ? ' (10m 안에 빈 자리 없음 · 직접 옮기거나 빼기)' : ''}` : '옮길 자리를 찾지 못함 · 직접 옮기거나 빼기'); return; }
     if (d.act === 'reopen') { MODEL = null; DOC = null; DOCS = []; FILES = []; S.text = null; S.files = null; S.name = null; S.changes = []; S.sel = null; msg = null; IDB.put('files', []).catch(() => {}); render(); return; }
     if (d.act === 'print') { window.print(); return; }
@@ -808,7 +818,7 @@
       if (k === 'region' || k === 'zone') S.site[k] = v;
       else if (k === 'ratioPct') { if (v && +v > 0) S.site.ratio = +v / 100; else delete S.site.ratio; }
       else if (v && +v >= 0) S.site[k] = +v; else delete S.site[k];
-      S.siteOpen = true; refresh(); return;
+      S.siteOpen = true; refresh(); if (k === 'carsPer' || k === 'households' || k === 'built') loadViewer(); return;
     }
     if (t.dataset.layer) { S.layerMap[t.dataset.layer] = t.value; S.changes = []; S.sel = null; openSet(FILES, S.name); render(); }
     if (t.dataset.approve != null && S.role === 'lh') { S.changes[+t.dataset.approve].approved = t.checked; render(); }
@@ -828,7 +838,7 @@
   });
 
   // 시연: #demo 는 예시 도면을 열고 2단계로
-  if (location.hash === '#set') { history.replaceState(null, '', location.pathname + location.search); S.step = 1; openSampleSet(); }
+  if (location.hash === '#set' || location.hash === '#old-before' || location.hash === '#old-after') { const key = location.hash.slice(1); history.replaceState(null, '', location.pathname + location.search); S.step = 1; openSampleSet(key); }
   else if (location.hash === '#demo') { history.replaceState(null, '', location.pathname + location.search); S.step = 1; openSample().then(() => go(2)); }
   else { if (S.files && S.files.length) busy('저장한 도면 여는 중'); boot().then(() => { busy(null); render(); }); }
 })();

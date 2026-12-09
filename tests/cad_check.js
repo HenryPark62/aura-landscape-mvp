@@ -306,4 +306,31 @@ t('충돌 판정: 경계 걸침·식재 섬·생울타리 맞닿음·표기 추�
   const lab = of('F03', '시설·식재 겹침')[0];
   assert.equal(lab.sev, '주의'); assert.match(lab.msg, /표기로 위치·크기를 추정/);
 });
+// ---- 가상 노후 단지 전후 묶음 (tools/make_old_set.py): 현황은 지상 주차·큰 나무·상록/관목 부족, 계획은 같은 동에 지하주차·기준 충족
+const OLD = (sub) => { const dir = path.join(ROOT, 'static/sample/old', sub); return C.loadSet(fs.readdirSync(dir).filter((f) => f.endsWith('.dxf')).map((f) => ({ name: f.replace(/\.dxf$/, ''), input: fs.readFileSync(path.join(dir, f)) }))).model; };
+const OB = OLD('before'), OA = OLD('after');
+t('노후 단지 전후: 같은 동 배치·층수, 주차는 지상 424면(0.84대/세대) → 방문자 10면', () => {
+  const dongs = (m) => m.areas.filter((a) => a.cls === 'building' && a.name).map((a) => `${a.name}/${a.floors}/${a.pts.length}`).sort();
+  assert.deepEqual(dongs(OB), ['101동/12/16', '102동/12/16', '103동/15/16', '104동/15/16', '105동/15/16', '106동/15/16']);
+  assert.deepEqual(dongs(OA), dongs(OB));
+  assert.deepEqual([OB.missingXrefs, OA.missingXrefs], [[], []]);
+  assert.equal(OB.stalls.length, 424); assert.equal(OA.stalls.length, 10);
+  assert.equal(count(OA, (o) => o.type === 'firezone'), 8); assert.equal(count(OB, (o) => o.type === 'firezone'), 0);
+  assert.equal(count(OA, (o) => o.type === 'parking'), 1);
+});
+t('노후 단지 전후: 현황은 관목 수량·상록 비율 미달, 계획은 기준 모두 충족, 둘 다 충돌 없음', () => {
+  const bad = (m) => C.checks(m).items.filter((i) => !i.ok).map((i) => i.key).sort();
+  assert.deepEqual(bad(OB), ['evergreenRatio', 'shrubPerM2']);
+  assert.deepEqual(bad(OA), []);
+  assert.deepEqual([C.conflicts(OB).length, C.conflicts(OA).length], [0, 0]);
+});
+t('노후 단지 전후: 큰 옛 나무는 자리 그대로 남고, 새 나무는 작은 규격', () => {
+  const key = (o) => `${o.label}@${o.x.toFixed(1)},${o.y.toFixed(1)}`;
+  const before = new Set(OB.objects.filter((o) => o.cat === 'tree').map(key)), after = OA.objects.filter((o) => o.cat === 'tree');
+  const kept = after.filter((o) => before.has(key(o))).length;
+  assert.ok(kept > before.size * 0.8 && kept < before.size, `${kept}/${before.size}`);
+  assert.ok(after.filter((o) => !before.has(key(o))).every((o) => o.h <= 5), '신규 수목 H5 이하');
+  assert.ok(OB.objects.filter((o) => o.label === '느티나무').every((o) => o.spec === 'H12.0xR50'));
+});
+
 console.log(`cad ok ${n}`);

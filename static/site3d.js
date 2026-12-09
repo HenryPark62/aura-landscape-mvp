@@ -481,18 +481,47 @@ export function mount(el, opts0) {
   const carTex = [];
   if (hardBase && zones.stalls.length && opts0.cars !== false) {
     const lots = Cars.CATALOG.map(() => []), dir = new THREE.Vector3();
-    // 주차면의 절반만 채움: 자리마다 결정론적 난수로 순서를 매겨 앞쪽 절반
+    // 주차면의 절반만 채움: 자리마다 결정론적 난수로 순서를 매겨 앞쪽 절반.
+    // 단지 설정에 보유 차량(세대당)과 세대수가 있고 지하주차장 출입구가 없으면: 보유 차량만큼 (주차면을 다 채우고) 남는 차는 차로에 이중주차
     const CAR_FILL = 0.5, open = zones.stalls.filter((st) => !st.blocked).map((st) => { const q = st.pts, x = (q[0][0] + q[2][0]) / 2, y = (q[0][1] + q[2][1]) / 2; return { st, r: hash(x * 0.37, y * 0.53) }; }).sort((a, b) => a.r - b.r);
-    for (const { st } of open.slice(0, Math.round(open.length * CAR_FILL))) {
-      const q = st.pts, mx0 = (q[0][0] + q[2][0]) / 2, my0 = (q[0][1] + q[2][1]) / 2;
-      const l01 = Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]), l12 = Math.hypot(q[2][0] - q[1][0], q[2][1] - q[1][1]), [a, b] = l01 > l12 ? [q[0], q[1]] : [q[1], q[2]];
-      const [ax, az] = P(a[0], a[1]), [bx, bz] = P(b[0], b[1]), flip = hash(my0 * 1.3, mx0) > 0.6 ? Math.PI : 0, yaw = Math.atan2(-(bz - az), bx - ax) + flip;
-      let r = hash(mx0, my0 * 2.1), ti = 0; while (ti < Cars.CATALOG.length - 1 && r > Cars.CATALOG[ti].share) { r -= Cars.CATALOG[ti].share; ti += 1; }
-      if (Cars.CATALOG[ti].L > Math.max(l01, l12) + 0.2) ti = 0;   // 주차면보다 긴 차는 세단으로
+    const own = opts0.cars && typeof opts0.cars === 'object' ? opts0.cars : null;
+    const under = (model.objects || []).some((o) => !o.deleted && (o.type === 'parking' || o.type === 'parkwall'));
+    const demand = own && own.perHousehold > 0 && own.households > 0 && !under ? Math.round(own.perHousehold * own.households) : null;
+    const nPark = demand == null ? Math.round(open.length * CAR_FILL) : Math.min(open.length, demand);
+    const pickType = (mx0, my0, maxL) => { let r = hash(mx0, my0 * 2.1), ti = 0; while (ti < Cars.CATALOG.length - 1 && r > Cars.CATALOG[ti].share) { r -= Cars.CATALOG[ti].share; ti += 1; } return Cars.CATALOG[ti].L > maxL + 0.2 ? 0 : ti; };
+    const addCar = (mx0, my0, a, b, ti, flipP = 0.6) => {
+      const [ax, az] = P(a[0], a[1]), [bx, bz] = P(b[0], b[1]), flip = hash(my0 * 1.3, mx0) > flipP ? Math.PI : 0, yaw = Math.atan2(-(bz - az), bx - ax) + flip;
       let pr = hash(mx0 * 3.3, my0 * 0.7), ci = 0; while (ci < Cars.PAINT.length - 1 && pr > Cars.PAINT[ci][1]) { pr -= Cars.PAINT[ci][1]; ci += 1; }
       const [X, Z] = P(mx0, my0), jit = (hash(mx0 * 5.1, my0 * 4.3) - 0.5) * 0.3, side = (hash(mx0 * 2.7, my0 * 6.1) - 0.5) * 0.16;
       lots[ti].push({ X: X + Math.cos(yaw) * jit + Math.sin(yaw) * side, Z: Z - Math.sin(yaw) * jit + Math.cos(yaw) * side, yaw: yaw + (hash(mx0 * 7.9, my0 * 1.9) - 0.5) * 0.05, color: Cars.CATALOG[ti].cab ? (ci % 2 ? 0x2f5fa8 : Cars.PAINT[0][0]) : Cars.PAINT[ci][0] });
+    };
+    for (const { st } of open.slice(0, nPark)) {
+      const q = st.pts, mx0 = (q[0][0] + q[2][0]) / 2, my0 = (q[0][1] + q[2][1]) / 2;
+      const l01 = Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]), l12 = Math.hypot(q[2][0] - q[1][0], q[2][1] - q[1][1]), [a, b] = l01 > l12 ? [q[0], q[1]] : [q[1], q[2]];
+      addCar(mx0, my0, a, b, pickType(mx0, my0, Math.max(l01, l12)));
     }
+    // 이중주차: 주차면 앞(차로 쪽) 끝에서 바깥으로 1.3m, 차로를 따라 나란히. 두 대 사이 5m 넘게, 차로 칸 위만
+    const G = zones.grid, clsAt = (x, y) => { const i = Math.floor((x - G.x0) / G.cell), j = Math.floor((y - G.y0) / G.cell); return i >= 0 && j >= 0 && i < G.nx && j < G.ny ? zones.cls[j * G.nx + i] : -1; };
+    const extra = demand == null ? 0 : Math.max(0, demand - open.length), dbl = [];
+    if (extra) {
+      const cand = [];
+      for (const { st } of open) {
+        const q = st.pts, l01 = Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]), l12 = Math.hypot(q[2][0] - q[1][0], q[2][1] - q[1][1]);
+        const ends = l01 < l12 ? [[q[0], q[1]], [q[3], q[2]]] : [[q[1], q[2]], [q[0], q[3]]], c = [(q[0][0] + q[2][0]) / 2, (q[0][1] + q[2][1]) / 2];
+        for (const [a, b] of ends) {
+          const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], L = Math.hypot(m[0] - c[0], m[1] - c[1]) || 1, u = [(m[0] - c[0]) / L, (m[1] - c[1]) / L], p = [m[0] + u[0] * 1.3, m[1] + u[1] * 1.3];
+          if (clsAt(p[0], p[1]) !== Zones.K.ROAD || clsAt(p[0] + u[0] * 2.5, p[1] + u[1] * 2.5) !== Zones.K.ROAD) continue;
+          cand.push({ p, a, b, r: hash(p[0] * 0.71, p[1] * 1.13) });
+        }
+      }
+      cand.sort((x, y) => x.r - y.r);
+      for (const c of cand) {
+        if (dbl.length >= extra) break;
+        if (dbl.some((d) => Math.hypot(d.p[0] - c.p[0], d.p[1] - c.p[1]) < 5.2)) continue;
+        dbl.push(c); addCar(c.p[0], c.p[1], c.a, c.b, pickType(c.p[0], c.p[1], 4.9), 0.5);
+      }
+    }
+    el.__parking = { stalls: open.length, parked: nPark, demand, doubled: dbl.length, short: demand == null ? 0 : Math.max(0, demand - open.length - dbl.length), under };
     const mx4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), up4 = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1), col4 = new THREE.Color(); let nCars = 0;
     const carGroup = new THREE.Group(); scene.add(carGroup);
     // 차종마다 메시 하나·재질 하나 (그린 아틀라스). 나무처럼 가까운 차만 고운 형상, 먼 차는 같은 그림을 쓰는 거친 형상
@@ -580,17 +609,19 @@ export function mount(el, opts0) {
   function ctxFlatten(s) {
     for (const o of ctx.children) { const f = o.userData.flat; if (!f) continue; o.position.y = f.base + f.ly * s; if (!o.isSprite) o.scale.y = s; }
     const t3 = new THREE.Object3D();
-    for (const { im, list } of ctxInst) { list.forEach((t, i) => { t3.position.set(t[0], t[6] + t[1] * s, t[2]); t3.scale.set(t[3], t[4] * s, t[5]); t3.updateMatrix(); im.setMatrixAt(i, t3.matrix); }); im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); }
+    for (const { im, list } of ctxInst) { list.forEach((t, i) => { t3.position.set(t[0], t[6] + t[1] * s, t[2]); t3.rotation.set(0, t[7] || 0, 0); t3.scale.set(t[3], t[4] * s, t[5]); t3.updateMatrix(); im.setMatrixAt(i, t3.matrix); }); im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); }
     invalidate(true);
   }
   const bbox = (pts) => { const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
   const bAnch = (opts0.anchors && opts0.anchors.buildings) || [];
   const bAnchor = (a) => { const xs = a.pts.map((q) => q[0]), ys = a.pts.map((q) => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); return bAnch.find((q) => q.near && q.near[0] > x0 && q.near[0] < x1 && q.near[1] > y0 && q.near[1] < y1) || null; };
   // 아파트 벽 그림 (facade.js: 한 층 높이 그림 9종). 화면을 닫을 때 mats와 함께 지움
+  // 준공 연도(단지 설정)가 2000년 전이면 구축 외벽 (베이지 도장·알루미늄 섀시·실외기, 옥상 태양광 없음, 끝벽 위쪽 큰 동 번호)
+  const OLD = !!(opts0.built && opts0.built < 2000);
   let facM = null;
   function facadeMats() {
     if (facM) return facM;
-    facM = Facade.materials(scene.environment); for (const [k, m] of Object.entries(facM)) mats.set('fac_' + k, m);
+    facM = Facade.materials(scene.environment, OLD ? 'old' : 'new'); for (const [k, m] of Object.entries(facM)) mats.set('fac_' + k, m);
     return facM;
   }
   function buildContext() {
@@ -618,6 +649,8 @@ export function mount(el, opts0) {
       stone: { c: 0xbdb4a4 }, trim: { c: 0xfdfcf8, sh: 1 }, vframe: { c: 0xffffff }, doorW: { c: 0x7a5236 }, brick: { c: 0xa0624a, sh: 1 }, ridge: { c: 0x6e3c2a },
     };
     const BK = {};
+    // 구축 외관 형상 (OLD): 발코니 슬래브 끝선·쇠 난간·실외기. [x, 높이, z, sx, sy, sz, 동 바닥, 방향]
+    const OX = { lip: [], railS: [], railL: [], ac: [] };
     // 필로티 차도 (앵커 passages 중 road: true): 그 구간은 2개층 높이(PH) 아래를 비움. 화면 좌표 사각형 [X0, X1, Z0, Z1]
     const PH = 2 * K.fh;
     // 통로마다 비우는 높이 h (기본 2개층), cols: 가운데 기둥 여부 (건물 1층 지하주차장 입구처럼 높이 3m·기둥 없음도 같은 방식)
@@ -726,6 +759,19 @@ export function mount(el, opts0) {
         const r = role(e), nb = Math.max(1, Math.round(e.L / 3.3)), bl = e.L / nb, gT = Math.max(1, Math.round(e.L / 6.5));
         const tiles = r === 'front' ? Math.max(1, Math.round(e.L / unitW)) : r === 'back' ? gT : r === 'core' ? 1 : nb;
         const kU = r === 'front' ? 'frontU' : r === 'back' ? 'backU' : r === 'core' ? 'coreU' : 'sideU', kB = kU.slice(0, -1) + 'B', gnd = r === 'front' || r === 'back';
+        if (OLD && (r === 'front' || r === 'back')) {   // 그림 한 장(세대) 자리마다 2층부터: 앞면은 슬래브 끝선 + 발코니 난간 + 실외기, 뒷면은 받침대 실외기
+          const spec = r === 'front' ? Facade.OLD_FRONT : Facade.OLD_BACK, nT = r === 'front' ? tiles : gT, Wt = e.L / nT, sc = Wt / spec.W, yaw = Math.atan2(e.n[0], -e.n[1]);
+          const at = (sAlong, off) => P(e.A[0] + e.d[0] * sAlong + e.n[0] * off, e.A[1] + e.d[1] * sAlong + e.n[1] * off);
+          for (let f = 1; f < NF; f++) {
+            const y0 = f * fh;
+            if (r === 'front') { const [X, Z] = at(e.L / 2, 0.15); OX.lip.push([X, y0 + 0.08, Z, e.L, 0.2, 0.3, base, yaw]); }
+            for (let t = 0; t < nT; t++) {
+              const S = (xs) => (t + (t % 2 ? 1 - xs / spec.W : xs / spec.W)) * Wt;   // 거울상 되풀이 (그림과 같게)
+              if (r === 'front') for (const [x, w] of spec.balc) { const [X, Z] = at(S(x + w / 2), 0.29); (w > 4 ? OX.railL : OX.railS).push([X, y0 + 0.7, Z, sc, 1, 1, base, yaw]); }
+              spec.ac.forEach(([x, h, off, pr], j) => { if (hash(e.A[0] * 0.13 + t * 1.7 + j * 0.37 + e.A[1] * 0.07, f * 2.31 + e.B[0] * 0.011) >= pr) return; const [X, Z] = at(S(x), off); OX.ac.push([X, y0 + h + 0.32, Z, 1, 1, 1, base, yaw]); });
+            }
+          }
+        }
         for (let k = 0; k < nb; k++) {
           const A = [e.A[0] + e.d[0] * bl * k + e.n[0] * 0.05, e.A[1] + e.d[1] * bl * k + e.n[1] * 0.05], B = [A[0] + e.d[0] * bl, A[1] + e.d[1] * bl], c = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2];
           const u0 = (k / nb) * tiles, u1 = ((k + 1) / nb) * tiles;
@@ -735,9 +781,9 @@ export function mount(el, opts0) {
           if (f0 < fl) quad(kB, A, B, e.n, f0 * fh, fl * fh, u0, u1, f0, fl);
           if (NF > fl) quad(kU, A, B, e.n, Math.max(f0, fl) * fh, H, u0, u1, Math.max(f0, fl), NF);
         }
-        if (r === 'end' && name) {   // 끝벽 화강석 위쪽에 큰 동 번호 (짙은 회색)
-          const c = [(e.A[0] + e.B[0]) / 2 + e.n[0] * 0.09, (e.A[1] + e.B[1]) / 2 + e.n[1] * 0.09], [X, Z] = P(c[0], c[1]), w = Math.min(e.L * 0.44, 3.8), yy = Math.min(H - 3, 5.5 * fh);
-          const cv2 = document.createElement('canvas'); cv2.width = 256; cv2.height = 128; const g2 = cv2.getContext('2d'); g2.fillStyle = '#34363a'; g2.font = '600 104px Pretendard, sans-serif'; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillText(String(name), 128, 68);
+        if (r === 'end' && name) {   // 끝벽 화강석 위쪽에 큰 동 번호 (짙은 회색). 구축은 꼭대기 층 쪽에 더 크게
+          const c = [(e.A[0] + e.B[0]) / 2 + e.n[0] * 0.09, (e.A[1] + e.B[1]) / 2 + e.n[1] * 0.09], [X, Z] = P(c[0], c[1]), w = OLD ? Math.min(e.L * 0.62, 6.5) : Math.min(e.L * 0.44, 3.8), yy = OLD ? H - w * 0.4 - 1.5 : Math.min(H - 3, 5.5 * fh);
+          const cv2 = document.createElement('canvas'); cv2.width = 256; cv2.height = 128; const g2 = cv2.getContext('2d'); g2.fillStyle = OLD ? '#3a3631' : '#34363a'; g2.font = `${OLD ? 800 : 600} 104px Pretendard, sans-serif`; g2.textAlign = 'center'; g2.textBaseline = 'middle'; g2.fillText(String(name), 128, 68);
           const tx = new THREE.CanvasTexture(cv2); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8; const pg = new THREE.PlaneGeometry(w, w / 2); ctxGeoms.push(pg);
           const nm = new THREE.Mesh(pg, own(new THREE.MeshBasicMaterial({ map: tx, transparent: true, depthWrite: false }))); nm.position.set(X, base + yy, Z); nm.rotation.y = Math.atan2(e.n[0], -e.n[1]); nm.userData.flat = { base, ly: yy }; ctx.add(nm);
         }
@@ -768,7 +814,7 @@ export function mount(el, opts0) {
         rbox('coping', m - 2.3, m + 2.3, backC, backC - dF * 2.4, 3.1, 0.24); for (const sg of [-1, 1]) rbox('plinth', m + sg * 2.05 - 0.17, m + sg * 2.05 + 0.17, backC - dF * 2.0, backC - dF * 2.34, 1.5, 3.0);
         rbox('glassD', m - 1.5, m + 1.5, backC - dF * 0.06, backC - dF * 0.12, 1.3, 2.5); rbox('frame', m - 0.04, m + 0.04, backC - dF * 0.12, backC - dF * 0.16, 1.3, 2.5);
       }
-      for (const off of [1.9, 4.5]) for (let sa = s0 + 2.2; sa + 3 < s1 - 2.2; sa += 6.6) rbox('solar', sa, Math.min(sa + 6.2, s1 - 2.2), frontC - dF * off, frontC - dF * (off + 2.0), H + 0.5, 0.07);
+      if (!OLD) for (const off of [1.9, 4.5]) for (let sa = s0 + 2.2; sa + 3 < s1 - 2.2; sa += 6.6) rbox('solar', sa, Math.min(sa + 6.2, s1 - 2.2), frontC - dF * off, frontC - dF * (off + 2.0), H + 0.5, 0.07);
     }
     function mall(F, a) {
       const nS = Math.max(2, Math.round(F.w / 6)), sw = F.w / nS;
@@ -842,7 +888,7 @@ export function mount(el, opts0) {
       const F = { X, Z, w, d };
       const rect = area(a.pts) / Math.max(1e-6, w * d) > 0.85;   // 직사각형이 아니면 외관 부품 없이 덩어리 + 층선
       let top = H;
-      if (kind === 'apt') { body(a, PAL.wall.c, H); aptFacade(a, H, NF, K.fh, (ab && ab.name) || null, !!(ab && ab.shops)); top = H + 5.0; }
+      if (kind === 'apt') { body(a, PAL.wall.c, H); aptFacade(a, H, NF, K.fh, (ab && ab.name) || (OLD && a.name ? String(a.name).replace(/\s*동$/, '') : null), !!(ab && ab.shops)); top = H + 5.0; }
       else if (!rect) { body(a, kind === 'mall' ? 0xf3ead8 : PAL.wall.c, H); for (let y = K.fh; y < H; y += K.fh) lines(a, y, C.buildingEdge); }
       else if (kind === 'mall') { mall(F, a); top = H + 1.9; }
       else top = H + villa(F, a);
@@ -852,6 +898,23 @@ export function mount(el, opts0) {
       for (const t of tops) { const sp = label(t.s); const [tx, tz] = P(t.x, t.y); sp.position.set(tx, top + 1.6 + lift, tz); sp.userData.flat = { base: lift, ly: top + 1.6 }; sp.scale.multiplyScalar(kind === 'apt' ? 2.2 : 1.6); ctx.add(sp); }
     });
     lift = 'ground'; skirtD = 0;
+    if (OLD && (OX.lip.length || OX.ac.length)) {   // 구축 외관 형상: 같은 것끼리 InstancedMesh 하나 (위에서 보기 납작하게도 ctxInst로)
+      const tm = new THREE.Object3D();
+      const inst = (geo, mat, list, shadow) => {
+        if (!list.length) return; ctxGeoms.push(geo);
+        const im = new THREE.InstancedMesh(geo, mat, list.length);
+        list.forEach((t, i) => { tm.position.set(t[0], t[1] + t[6], t[2]); tm.rotation.set(0, t[7], 0); tm.scale.set(t[3], t[4], t[5]); tm.updateMatrix(); im.setMatrixAt(i, tm.matrix); });
+        im.castShadow = shadow; im.receiveShadow = true; im.computeBoundingSphere(); ctx.add(im); ctxInst.push({ im, list });
+      };
+      inst(new THREE.BoxGeometry(1, 1, 1), own(new THREE.MeshStandardMaterial({ color: 0xcbc3b2, roughness: 0.92 })), OX.lip, true);
+      const rt = Facade.railTexture(); ctxGeoms.push(rt);
+      const railM = own(new THREE.MeshStandardMaterial({ map: rt, alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.55, metalness: 0.2 }));
+      const railG = (w) => { const g = new THREE.PlaneGeometry(w, 1.0), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * w / 0.11); return g; };
+      inst(railG(3.0), railM, OX.railS, true); inst(railG(6.0), railM, OX.railL, true);
+      const acm = Facade.acMaterials(); acm.textures.forEach((t) => ctxGeoms.push(t)); acm.list.forEach((m) => own(m));
+      inst(new THREE.BoxGeometry(0.86, 0.64, 0.34), acm.list, OX.ac, true);
+      el.__oldFacade = { lips: OX.lip.length, rails: OX.railS.length + OX.railL.length, ac: OX.ac.length };
+    }
     const unit = new THREE.BoxGeometry(1, 1, 1); ctxGeoms.push(unit);
     const tmp = new THREE.Object3D();
     for (const [k, list] of Object.entries(BK)) {
