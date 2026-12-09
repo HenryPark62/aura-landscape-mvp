@@ -172,6 +172,57 @@ export function entrySteps(pts, h) {
   return out;
 }
 
+// 도면 객체를 바꾸지 않고 현장 동선과 현관 계단의 범위를 구한다.
+export function clearanceLayout(model, anchors, height) {
+  const walkPolys = [];
+  for (const walk of anchors?.walks || []) {
+    const pts = walk.pts || [], halfWidth = (walk.w || 4) / 2;
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const [ax, ay] = pts[i], [bx, by] = pts[i + 1], length = Math.hypot(bx - ax, by - ay);
+      if (length < 0.01) continue;
+      const ux = (bx - ax) / length, uy = (by - ay) / length;
+      const start = i > 0 ? halfWidth : 0, end = i + 2 < pts.length ? halfWidth : 0;
+      const dx = -uy * halfWidth, dy = ux * halfWidth;
+      const x0 = ax - ux * start, y0 = ay - uy * start, x1 = bx + ux * end, y1 = by + uy * end;
+      walkPolys.push({ walk, poly: [[x0 + dx, y0 + dy], [x1 + dx, y1 + dy], [x1 - dx, y1 - dy], [x0 - dx, y0 - dy]] });
+    }
+  }
+  const stairs = [];
+  if (height) for (const area of model.areas) {
+    if (area.cls !== 'building' || !area.pts || area.pts.length < 3) continue;
+    let twiceArea = 0;
+    const pts = area.pts;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) twiceArea += pts[j][0] * pts[i][1] - pts[i][0] * pts[j][1];
+    if (Math.abs(twiceArea) < 300) continue;
+    for (const step of entrySteps(pts, height)) stairs.push({ ...step, building: area.name || null });
+  }
+  return { walkPolys, stairs };
+}
+
+export function clearanceProposals(layout, objects = [], stalls = []) {
+  const { walkPolys, stairs } = layout, proposals = [];
+  if (!walkPolys.length && !stairs.length) return proposals;
+  const walkAt = (poly) => walkPolys.find(w => overlaps(poly, w.poly))?.walk;
+  for (const o of objects) {
+    if (o.deleted) continue;
+    const poly = footprint(o);
+    if (!poly) continue;
+    const walk = walkAt(poly);
+    const stair = !walk && o.cat === 'tree' && stairs.find(s => overlaps(poly, s.poly));
+    if (!walk && !stair) continue;
+    const reason = walk ? `현장 ${walk.label || '보행 동선'}과 겹침` : `현관 계단과 겹침 (지형 단차 ${stair.drop.toFixed(1)}m)`;
+    proposals.push({ id: o.id, label: o.label || o.type, kind: 'object', stair: !!stair, reason, x: o.x, y: o.y });
+  }
+  for (const [index, stall] of stalls.entries()) {
+    if (!stall.pts || stall.pts.length < 3) continue;
+    const walk = walkAt(stall.pts);
+    if (!walk) continue;
+    const [a, , c] = stall.pts;
+    proposals.push({ id: null, label: '주차면', kind: 'stall', index, reason: `현장 ${walk.label || '보행 동선'}과 겹침`, x: (a[0]+c[0])/2, y: (a[1]+c[1])/2 });
+  }
+  return proposals;
+}
+
 export function build(model, opts = {}) {
   // 대지 밖 띠: 경계에서 VERGE m 바깥까지 (방음벽·담장·도로변 보도처럼 경계 바깥에 서는 것을 보여 주려고). 구획 규칙은 대지 안에서만
   const VERGE = opts.verge ?? 5, cell = opts.cell || 0.5, pad = VERGE + 2;
@@ -229,34 +280,15 @@ export function build(model, opts = {}) {
   const anchors = opts.anchors || {};
   // 겹침 판정 목록. foot: 앵커·규칙 시설 바닥 자리 (사용자 편집과의 충돌 판정에도 씀), occD: 도면 객체 (수목 줄기·시설)
   const foot = [], conflicts = [];
-  // 현장 앵커 walks: 현장에서 확인한 보행 동선 { pts: 꺾은선, w: 폭(기본 4m), label }. 동선이 우선:
-  //   동선 위 녹지는 포장으로, 동선과 겹치는 주차면은 없애고, 도면 수목·시설은 치움 (cleared: 3D에서 빼고 검토 목록에 '동선 확보'로 남김)
-  const walkPolys = [];
-  for (const wk of anchors.walks || []) { const pts = wk.pts || [], hw = (wk.w || 4) / 2;
-    for (let q = 0; q + 1 < pts.length; q++) { const a = pts[q], b = pts[q + 1], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 0.01) continue;
-      const ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, e = q + 2 < pts.length ? hw : 0, s0 = q > 0 ? hw : 0;   // 꺾이는 곳은 폭 절반만큼 늘여 이음
-      walkPolys.push({ wk, poly: [[a[0] - ux * s0 - uy * hw, a[1] - uy * s0 + ux * hw], [b[0] + ux * e - uy * hw, b[1] + uy * e + ux * hw], [b[0] + ux * e + uy * hw, b[1] + uy * e - ux * hw], [a[0] - ux * s0 + uy * hw, a[1] - uy * s0 - ux * hw]] }); } }
-  const onWalk = (poly) => walkPolys.find((w) => overlaps(poly, w.poly));
-  const cleared = [];   // { id, label, kind: 'object'|'stall', walk }
-  for (const o of model.objects || []) { if (o.deleted) continue; const fp = footprint(o), w = fp && onWalk(fp); if (w) cleared.push({ id: o.id, label: o.label || o.type, kind: 'object', walk: w.wk.label || '보행 동선', x: o.x, y: o.y }); }
-  // 현관 계단 (opts.height: 땅 높이 함수 h(x, y) m, 지형이 있을 때). 지형 단차로 꼭 있어야 하는 계단이라 계단 자리의 도면 수목은 치움 (cleared '계단 확보')
-  const stairs = [];
-  if (opts.height) for (const a of model.areas) {
-    if (a.cls !== 'building' || !a.pts || a.pts.length < 3) continue;
-    let ar = 0; for (let i = 0, j = a.pts.length - 1; i < a.pts.length; j = i++) ar += a.pts[j][0] * a.pts[i][1] - a.pts[i][0] * a.pts[j][1];
-    if (Math.abs(ar) / 2 < 150) continue;   // 경비실·부속동 제외
-    for (const st of entrySteps(a.pts, opts.height)) {
-      st.building = a.name || null; stairs.push(st);
-      for (const o of model.objects || []) { if (o.deleted || o.cat !== 'tree' || cleared.some((c) => c.id === o.id)) continue; const fp = footprint(o); if (fp && overlaps(fp, st.poly)) cleared.push({ id: o.id, label: o.label || o.type, kind: 'object', why: `현관 계단(지형 단차 ${st.drop.toFixed(1)}m) 자리라 치움`, x: o.x, y: o.y }); }
-    }
-  }
-  const clearedIds = new Set(cleared.map((c) => c.id));
-  const occD = (model.objects || []).filter((o) => !clearedIds.has(o.id)).map((o) => { const poly = footprint(o); return poly && { poly, x: o.x, y: o.y, r: Math.max(o.w || 0, o.d || 0, 1), id: o.id, tree: o.cat === 'tree', what: `${o.id} ${o.label || ''}`.trim() }; }).filter(Boolean);
+  const clearance = opts.clearance || clearanceLayout(model, anchors, opts.height);
+  const { walkPolys, stairs } = clearance;
+  const cleared = clearanceProposals(clearance, model.objects, model.stalls);
+  const occD = (model.objects || []).filter(o => !o.deleted).map((o) => { const poly = footprint(o); return poly && { poly, x: o.x, y: o.y, r: Math.max(o.w || 0, o.d || 0, 1), id: o.id, tree: o.cat === 'tree', what: `${o.id} ${o.label || ''}`.trim() }; }).filter(Boolean);
   const hitOf = (poly, list) => { const xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1]), mx = (Math.min(...xs) + Math.max(...xs)) / 2, my = (Math.min(...ys) + Math.max(...ys)) / 2, R = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
     for (const f of list) if (Math.abs(f.x - mx) < R + f.r && Math.abs(f.y - my) < R + f.r && overlaps(poly, f.poly)) return f; return null; };
   const hitAny = (poly) => hitOf(poly, occD) || hitOf(poly, foot);
   const addFoot = (o, poly) => { const xs = poly.map((q) => q[0]), ys = poly.map((q) => q[1]); foot.push({ poly, x: o.x, y: o.y, r: Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)), type: o.type, rule: o.rule, what: FOOT_LABEL[o.type] || o.type }); };
-  // 현관 계단 자리: 규칙 시설·자동 차도가 피함. 계단에 걸린 도면 시설(분리수거장 등)은 그대로 두고 충돌로 알림 (수목은 위에서 치움)
+  // 계단과 겹치는 수목은 정리 제안에, 나머지 시설은 충돌 목록에 남긴다.
   for (const st of stairs) {
     for (const f of occD) if (!f.tree && overlaps(st.poly, f.poly)) conflicts.push({ sev: '충돌', kind: '현관 계단·도면 겹침', a: f.id, b: null, msg: `${f.what}: 현관 계단(지형 단차 ${st.drop.toFixed(1)}m)과 겹침`, x: f.x, y: f.y, r: 1, cause: 'anchor' });
     addFoot({ type: 'stairs', x: st.x, y: st.y, poly: st.poly, rule: 'entry' }, st.poly);
@@ -345,7 +377,8 @@ export function build(model, opts = {}) {
       }
     }
   }
-  const stalls = (model.stalls || []).filter((s) => { const w = s.pts && s.pts.length >= 3 && onWalk(s.pts); if (w) { const q = s.pts; cleared.push({ id: null, label: '주차면', kind: 'stall', walk: w.wk.label || '보행 동선', x: (q[0][0] + q[2][0]) / 2, y: (q[0][1] + q[2][1]) / 2 }); } return !w; });
+  const blockedStalls = new Set(cleared.filter(p => p.kind === 'stall').map(p => p.index));
+  const stalls = (model.stalls || []).map((stall, index) => ({ ...stall, blocked: blockedStalls.has(index) }));
   for (const s of stalls) fill(s.pts, K.STALL, (c) => c === K.HARD);
   // 도로도 하나의 시설: 규칙이 만드는 차도(주차 통로·출입구 경로·폭 넓힘)는 도면 시설·수목 줄기(+0.5m)를 지나가지 않음. 여유 폭(clear)에서도 장애물로 봄
   const carBlock = new Uint8Array(N);
@@ -443,6 +476,7 @@ export function build(model, opts = {}) {
     // 규칙 2: 주차면 앞 통로. 주차면의 두 짧은 변 중 포장면이 열려 있는 쪽으로 6m
     const AISLE = opts.aisle || 6;
     for (const s of stalls) {
+      if (s.blocked) continue;
       const p = s.pts, l01 = Math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1]), l12 = Math.hypot(p[2][0] - p[1][0], p[2][1] - p[1][1]);
       const ends = l01 <= l12 ? [[p[0], p[1]], [p[2], p[3]]] : [[p[1], p[2]], [p[3], p[0]]];
       const mid = [(p[0][0] + p[2][0]) / 2, (p[0][1] + p[2][1]) / 2];
@@ -834,8 +868,8 @@ export function build(model, opts = {}) {
   const fz = props.filter((q) => q.type === 'firezone').length + haveFire, nbig = bigs.length;
   if (planted && nbig) checks.push({ id: 'fire-zone', label: LAW.fireZone.label, ok: haveFire ? fz >= nbig : fireCovered >= nbig, value: `동 ${nbig}곳 / 전용구역 ${fz}곳${haveFire ? '' : ` (규칙 배치${fireShared ? `, ${fireShared}개 동은 이웃 동과 공유` : ''})`}`, basis: LAW.fireZone.basis });
 
-  // 동선 확보로 치운 것: 허용(현장 동선이 우선)하되 검토 목록에 남김
-  for (const c of cleared) conflicts.push({ sev: '주의', kind: c.why ? '계단 확보' : '동선 확보', a: c.id, b: null, msg: `${c.id ? `${c.id} ` : ''}${c.label}: ${c.why || `현장 ${c.walk} 확보로 치움`}`, x: c.x, y: c.y, r: 1, cause: 'anchor' });
+  for (const c of cleared) conflicts.push({ sev: '주의', kind: c.stair ? '계단 확보' : '동선 확보', a: c.id, b: null,
+    msg: `${c.id ? `${c.id} ` : ''}${c.label}: ${c.reason} · 정리 제안`, x: c.x, y: c.y, r: 1, cause: 'anchor', clearance: true });
 
   const area = {}; for (let id = 0; id < N; id++) if (cls[id]) area[cls[id]] = (area[cls[id]] || 0) + cell * cell;
   const line = (cells) => cells.filter((_, q) => q % 4 === 0 || q === cells.length - 1).map((u) => [cx(u % nx), cy((u - (u % nx)) / nx)]);

@@ -95,7 +95,6 @@ export function solarFields(model, anchors, kind, props = [], surfaces = [], typ
   for (const o of [...model.objects, ...extraTrees(anchors, props)]) {
     if (o.cat !== 'tree' || o.deleted) continue;
     const override = dims.treeOv(o);
-    if (override?.remove && !o.anchorTree) continue;
     const evergreen = override?.as ? /소나무|해송|곰솔|적송|잣나무|전나무|주목|향나무/.test(override.as) : o.evergreen || o.type === 'conifer';
     trees.push({ id:o.id, label:o.label, x: o.x, y: o.y, r: dims.treeR(o), h: dims.treeTop(o), evergreen });
   }

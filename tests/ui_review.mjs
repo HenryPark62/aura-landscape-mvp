@@ -103,6 +103,86 @@ async function until(expr, what) {
 }
 
 
+async function verifyFieldHandoff(click) {
+  await send('Page.navigate', { url: url + '?handoff=1#set' });
+  await until("document.querySelector('[data-go=\"2\"]:not([disabled])') && document.body.innerText.includes('예시 단지 조경 도면 묶음')", '인계 검증용 도면');
+  const loaded = await js(`(async () => {
+    const names = ['BASE', 'L-01 식재계획도', 'L-02 시설물계획도'];
+    window.__drawings = await Promise.all(names.map(async name => ({
+      name, input: new Uint8Array(await (await fetch('static/sample/set/' + encodeURIComponent(name) + '.dxf')).arrayBuffer()),
+    })));
+    const model = AuraCad.loadSet(__drawings).model;
+    window.__target = model.objects.find(o => o.id === 'T61');
+    const field = document.querySelector('#file');
+    field.click = () => {};
+    document.querySelector('[data-act=addfile]').click();
+    const selection = new DataTransfer();
+    const tree = __target;
+    selection.items.add(new File([JSON.stringify({ walks: [{ pts: [[tree.x-1,tree.y],[tree.x+1,tree.y]], w: 2 }] })], '현장앵커.json'));
+    field.files = selection.files;
+    field.dispatchEvent(new Event('change'));
+    return tree.id;
+  })()`);
+  await until("document.querySelector('.f-anchor')?.innerText.includes('현장 앵커 시설 0')", '현장 앵커 불러오기');
+  await click('[data-go="2"]');
+  await click('button[role="tab"][data-tab="review"]');
+  const proposal = `[data-clearance="${loaded}"]`;
+  await until(`!!document.querySelector('${proposal}')`, '수목 정리 제안');
+  const treeCount = () => js("window.AuraSiteReview.result?.solar.trees");
+  const analyze = () => js("const trigger=document.querySelector('[data-analyze]');if(trigger)trigger.click();");
+  await analyze();
+  await until("Number.isFinite(window.AuraSiteReview.result?.solar.trees)", '제안 상태에서 기존 수목 포함');
+  const before = await treeCount();
+  await click(proposal);
+  await until(`window.AuraSiteReview.result?.solar.trees===${before-1}`, '제안을 적용한 뒤 수목 제외');
+
+  await click('[data-role="resident"]');
+  await click('[data-go="3"]');
+  await until("document.querySelector('[data-dl=asbuilt]').disabled && !document.querySelector('[data-dl=revised]').disabled && document.querySelector('[data-approve]').disabled", '승인 대기 중 준공 잠김');
+  await js(`HTMLAnchorElement.prototype.click = function () {
+    if (!this.download) return;
+    window.__dxf = fetch(this.href).then(r => r.arrayBuffer()).then(bytes => ({ name: this.download, input: new Uint8Array(bytes) }));
+  };`);
+  await click('[data-dl=revised]');
+  await until("!!window.__dxf", '검토용 수정 DXF 내려받기');
+  if (!(await js("window.__dxf.then(d => d.name.includes('_수정_'))"))) throw Error('수정 DXF 이름');
+  await click('[data-role="lh"]');
+  await click('[data-act="approve-all"]');
+  await until("!document.querySelector('[data-dl=asbuilt]').disabled", '승인 뒤 준공 열림');
+  await js('delete window.__dxf');
+  await click('[data-dl=asbuilt]');
+  await until("!!window.__dxf", '승인된 준공 DXF 내려받기');
+  const exported = await js(`window.__dxf.then(d => {
+    const files = __drawings.map(f => d.name.startsWith(f.name + '_') ? { name: f.name, input: d.input } : f);
+    const result = AuraCad.loadSet(files).model;
+    return d.name.includes('_준공_') && !result.objects.some(o => o.type === __target.type && o.x === __target.x && o.y === __target.y);
+  })`);
+  if (!exported) throw Error('승인된 수목 제거를 준공 DXF에서 확인하지 못함');
+
+  await click('[data-go="2"]');
+  await js("const area=document.querySelector('[data-site=siteArea]');area.value='11111';area.dispatchEvent(new Event('change',{bubbles:true}));");
+  const attach = await js(`(() => {
+    const s = JSON.parse(localStorage.getItem('aura-field-v1'));
+    localStorage.setItem('aura-mvp-v1:' + s.project, JSON.stringify({chosen:{key:'A',title:'이 단지 선택안'},votes:[]}));
+    localStorage.setItem('aura-mvp-v1', JSON.stringify({chosen:{key:'B',title:'독립 예시 의견'},votes:[]}));
+    return new URL(document.querySelector('.f-alt').href).searchParams.get('project') === s.project;
+  })()`);
+  await click('[data-go="3"]');
+  await until("document.querySelector('.f-voice').textContent.includes('이 단지 선택안')", '연결된 주민 의견');
+  await send('Page.reload',{});
+  await until("document.querySelector('.f-voice')?.textContent.includes('이 단지 선택안')", '새로고침 후 단지 연결 복원');
+  await click('[data-go="1"]');
+  await click('[data-act="reopen"]');
+  await click('[data-act="sample"]');
+  await until("document.querySelector('#app').innerText.includes('예시단지 중앙광장 조경 계획도')", '다른 도면 불러오기');
+  await click('[data-go="2"]');
+  await click('button[role="tab"][data-tab="review"]');
+  const emptySite = await js("document.querySelector('[data-site=siteArea]').value === ''");
+  await click('[data-go="3"]');
+  const emptyVoice = await js("!!document.querySelector('.f-voice.empty') && !document.querySelector('#app').textContent.includes('독립 예시 의견')");
+  return { exported, scoped: attach && emptySite && emptyVoice };
+}
+
 async function fieldReview() {
   await send('Runtime.enable');
   // 이 테스트는 검토 UI와 Worker를 확인한다. 외부 3D 모듈 다운로드와 WebGL 초기화 시간은 CI 환경에 따라 다르다.
@@ -174,8 +254,10 @@ async function fieldReview() {
   await click('[data-go="2"]');
   await click('[data-prof="kind"][data-v="villa"]');
   await until("!!document.querySelector('.f-sun-map') && document.querySelector('#site-analysis').innerText.includes('아파트 유형에서 계산')", '주택 유형으로 변경 뒤 자동 재계산');
+  const villa = await js("document.querySelector('#site-analysis').innerText");
+  const handoff = await verifyFieldHandoff(click);
   return { initial, differentSeasons: summerMap !== winterMap, editAndUndo: shadedTree === summerMap && treeRestored === summerMap && withoutRoof !== summerMap && restored === summerMap,
-    report, villa: await js("document.querySelector('#site-analysis').innerText") };
+    report, villa, handoff };
 }
 
 if (process.argv.includes('--field')) {

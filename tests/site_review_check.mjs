@@ -51,7 +51,7 @@ const treeFields = fields(planted);
 const ever = fields({ ...base, objects: [{ ...tree, type: 'conifer', evergreen: true }] });
 assert.ok(ever.periods.winter.mean < treeFields.periods.winter.mean && treeFields.periods.winter.mean < 6);
 assert.deepEqual(ever.periods.summer.hours, treeFields.periods.summer.hours);
-assert.equal(fields(planted, { trees: [{ near: [27, 17], remove: true }] }).trees, 0);
+assert.equal(fields(planted, { trees: [{ near: [27, 17], remove: true }] }).trees, 1);
 assert.equal(fields(base, { addTrees: [{ label: '소나무', x: 20, y: 20, h: 8, r: 3 }] }).trees, 1);
 const moved = fields(cad.applyChanges(planted, [{ op: 'move', id: 'T01', x: 10, y: 17 }]));
 assert.ok(moved.periods.summer.hours[at(27, 17)] > treeFields.periods.summer.hours[at(27, 17)]);

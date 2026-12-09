@@ -1237,9 +1237,7 @@ export function mount(el, opts0) {
 
   let lastConf = conflicts, lastSel = selected;
   let present = !!opts0.present;   // 발표 보기: 충돌 고리·선택·이동 표시를 숨기고 천천히 돌아봄
-  const clearedIds = new Set(zones.cleared.filter((c) => c.id).map((c) => c.id));   // 현장 보행 동선 확보로 치운 도면 객체
   function draw(m, conf, sel) {
-    if (clearedIds.size) m = { ...m, objects: m.objects.map((o) => (clearedIds.has(o.id) && !o.deleted ? { ...o, deleted: true, cleared: true } : o)) };
     needCompile = true;
     const tD0 = performance.now();
     invalidate(true);   // 장면이 바뀜: 다시 그리고 그림자도 다시
@@ -1253,7 +1251,6 @@ export function mount(el, opts0) {
     // 현장 앵커 addTrees: 도면에 없는 현장 나무 (원형 화단의 소나무 등). 화면에만 그리고 고르기·기준 판정에는 넣지 않음
     for (const o of [...m.objects, ...extraTrees(opts0.anchors, zones.props)]) {
       if (o.deleted) continue;
-      if (o.cat === 'tree' && !o.anchorTree && treeOv(o)?.remove) continue;   // 앵커 remove: 도면에는 있으나 현장에 없는 나무 (화면에서만 뺌)
       const [X, Z] = P(o.x, o.y);
       if (o.pts) {   // 매설관: 선
         const pts = o.pts.map(([x, y]) => { const [a, b] = P(x, y); return new THREE.Vector3(a, 0.1 + TY(a, b), b); });
@@ -1320,7 +1317,7 @@ export function mount(el, opts0) {
     for (const c of present ? [] : conf) {
       const o = c.a ? m.objects.find((q) => q.id === c.a) : null;
       if (o && o.deleted) continue;
-      if (!o && !(c.cause === 'anchor' && c.x != null && c.kind !== '동선 확보' && c.kind !== '계단 확보')) continue;   // 도면 객체가 아닌 충돌(앵커끼리 등)은 그 자리에 링 (치운 주차면은 링 없음)
+      if (!o && !(c.cause === 'anchor' && c.x != null)) continue;
       const [X, Z] = o ? P(o.x, o.y) : P(c.x, c.y);
       ring(X, Z, (o ? (o.r || Math.max(o.w, o.d) / 2) : (c.r || 2)) + 0.4, c.sev === '충돌' ? C.conflict : 0xe8b43a, 0.09, 0.18);
     }
@@ -1703,9 +1700,11 @@ export function mount(el, opts0) {
   return {
     update(m, opts = {}) { curModel = m; draw(m, opts.conflicts || [], opts.selected || null); ensure(m); },
     // 규칙 배치·현장 앵커와의 충돌: 앵커끼리·앵커와 도면, 겹쳐 놓은 소방구역 (zones.conflicts) + 사용자가 옮기거나 더한 객체가 그 시설과 겹침 (Zones.clash)
-    zoneConflicts: (m) => zones.conflicts.concat(Zones.clash(zones, (m || curModel).objects)),
+    zoneConflicts(m = curModel) {
+      const removed = new Set(m.objects.filter(o => o.deleted).map(o => o.id));
+      return zones.conflicts.filter(c => !c.clearance && !removed.has(c.a)).concat(Zones.clash(zones, m.objects));
+    },
     zoneHits: (o) => Zones.clash(zones, [{ ...o, origin: 'field' }]),
-    cleared: () => clearedIds,
     setView, focus, setGhost,
     setAnalysis(data, mode, door) {
       // 창틀·발코니가 분석면 앞을 덮지 않게 일조 모드에서는 층별 분석 외피와 기존 동 이름표를 그린다.
