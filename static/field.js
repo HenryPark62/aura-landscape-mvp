@@ -119,12 +119,11 @@
     if (!MODEL) {
       $app.innerHTML = `<section class="f-hero">
         <div class="f-hero-text">
-          <p class="f-kicker">공동주택 조경 설계·개선 의사결정 지원</p>
-          <h1>조경 도면을 올리면<br>3D로 세워 보고, 고친 내용은 도면으로 돌아감</h1>
-          <ol class="f-flow"><li><b>1</b>DWG·DXF 도면 올리기</li><li><b>2</b>3D에서 보고 고치기</li><li><b>3</b>수정 도면·준공도면 받기</li></ol>
+          <h1>조경 도면 올리기</h1>
+          <p class="f-lead">DWG·DXF를 올리면 3D로 세워 보고, 현장에서 고친 내용은 수정 도면·준공도면으로 받음</p>
           <div class="f-drop" id="drop">
             <input type="file" id="file" accept=".dxf,.dwg,.json,.zip,.shp,.dbf,.shx,.prj,.cpg" multiple hidden>
-            <p><b>DWG·DXF 파일을 여기에 끌어 놓기</b><br><span class="muted small">배경도와 식재·시설 도면을 한 번에 여러 장 · 외부참조로 묶인 도면은 같은 자리에 합침 · 수치지도(zip·SHP·DXF)를 함께 올리면 땅 높이까지</span></p>
+            <p><b>파일을 여기에 끌어 놓기</b><br><span class="muted small">배경도·식재·시설 도면을 여러 장 한 번에. 수치지도(zip·SHP·DXF)를 같이 올리면 땅 높이도 반영</span></p>
             <div class="f-drop-btns"><button class="btn primary f-pick" data-act="pick">파일 고르기</button><button class="btn" data-act="sampleset">예시 단지 묶음 3장</button><button class="btn" data-act="sampleset" data-set="old-before">노후 단지 현황</button><button class="btn" data-act="sampleset" data-set="old-after">노후 단지 리모델링 계획</button><button class="btn" data-act="sample">예시 광장 1장</button></div>
           </div>
           ${msg ? `<p class="f-msg warn">${esc(msg)}</p>` : ''}
@@ -341,6 +340,7 @@
           <div id="walk-detail" class="f-walk-detail" hidden></div>
           <div id="solar-detail" class="f-solar-detail" hidden></div>
           <p class="f-hint" id="hint"></p>
+          <p class="f-basis small muted">치수와 위치는 도면 값 그대로 · 나무는 심을 때 규격 높이라 자라면 더 커짐</p>
         </section>
         <aside class="f-side" id="side"></aside>
       </div>`;
@@ -459,7 +459,7 @@
   function analysisMenu(M) {
     const cur = analysisMode(), on = M.items.find(([k]) => k === cur);
     const state = on ? on[1].split(' · ')[0].replace(' 동선', '') : '끔';   // 켜져 있으면 아이콘 옆에 지금 값 (여름·보행·무장애)
-    return `<div class="f-viewmenu"><button class="f-viewbtn f-iconbtn" aria-haspopup="true" aria-pressed="${!!on}" aria-label="${M.name}: ${state}" title="${M.name}: ${state} · ${M.title}">${M.icon}${on ? `<span class="f-iconstate">${state}</span>` : ''} <span aria-hidden="true">▾</span></button>`
+    return `<div class="f-viewmenu"><button class="f-viewbtn" aria-haspopup="true" aria-pressed="${!!on}" aria-label="${M.name}: ${state}" title="${M.title}">${M.name}: ${state} <span aria-hidden="true">▾</span></button>`
       + `<div class="f-viewlist" role="menu">${M.items.map(([k, t]) => `<button role="menuitemradio" data-analysis="${k}" aria-pressed="${cur === k}" aria-checked="${cur === k}">${t}</button>`).join('')}`
       + `<button role="menuitemradio" class="f-viewpresent" data-analysis="" data-menu="${M.key}" aria-pressed="${!on}" aria-checked="${!on}">끄기</button></div></div>`;
   }
@@ -545,10 +545,10 @@
     const moved = o.moved ? r1(Math.hypot(o.x - o.x0, o.y - o.y0)) : 0;
     const badge = o.origin === 'field' ? ['field', '현장 추가'] : moved ? ['moved', `${moved}m 이동`] : ['design', '원 설계'];
     const name = o.label && o.label !== t.label ? o.label : t.label || o.label;
-    const meta = [o.label && o.label !== t.label ? t.label : null, o.spec, o.cat === 'tree' || o.cat === 'shrub' ? `수관 ø${r1(o.r ? o.r * 2 : o.w)}m` : o.w ? `${r1(o.w)}×${r1(o.d)}m` : o.r ? `ø${r1(o.r * 2)}m` : null].filter(Boolean).join(' · ');
+    const meta = [o.label && o.label !== t.label ? esc(t.label) : null, o.spec ? `${esc(C.specText(o.spec) || '')} <small class="f-spec">${esc(o.spec)}</small>` : null, o.cat === 'tree' || o.cat === 'shrub' ? `수관 ø${r1(o.r ? o.r * 2 : o.w)}m` : o.w ? `${r1(o.w)}×${r1(o.d)}m` : o.r ? `ø${r1(o.r * 2)}m` : null].filter(Boolean).join(' · ');
     const nc = sc.length && o.cat !== 'obstacle' ? C.nearestClear(CUR, o.id) : null;
     return `<section class="f-selcard ${sc.some((c) => c.sev === '충돌') ? 'bad' : sc.length ? 'mid' : ''}" aria-label="선택한 객체">
-      <header><i class="f-sw ${swOf(t, o.cat)}"></i><div class="f-selname"><b>${esc(name)}</b><span>${esc(o.id)}${meta ? ` · ${esc(meta)}` : ''}</span></div>
+      <header><i class="f-sw ${swOf(t, o.cat)}"></i><div class="f-selname"><b>${esc(name)}</b><span>${esc(o.id)}${meta ? ` · ${meta}` : ''}</span></div>
         <span class="f-badge ${badge[0]}">${badge[1]}</span><button class="f-x" data-act="unsel" aria-label="선택 해제">×</button></header>
       ${sc.length ? `<ul class="f-issues">${sc.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}"><b>${esc(c.kind)}</b> ${esc(c.msg.replace(/^[^:]*: /, ''))}</li>`).join('')}</ul>` : '<p class="f-ok">충돌 없음</p>'}
       ${whatIf(o)}

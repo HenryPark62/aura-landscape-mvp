@@ -83,6 +83,7 @@
           ${VOTES.map((o) => `<tr><th scope="row">${o.label}</th><td class="bar-cell"><span class="bar"><i style="width:${pct(P.counts[o.k])}%"></i></span><b>${P.counts[o.k]}</b><span class="muted">${pct(P.counts[o.k])}%</span></td></tr>`).join('')}
         </tbody></table>
         <p class="small muted" style="margin:10px 0 0">${closed ? '최종' : '지금까지'} ${P.n}명 · 참고용 선호 조사이며 법정 의결이 아님</p>
+        <p class="small muted" style="margin:6px 0 0">결과는 입주자대표회의·관리주체에 전달되고 조경 설계·시공 담당이 검토함 · 이름·연락처는 받지 않음</p>
         ${recent.length ? `<ul class="vote-comments">${recent.map((v) => `<li>${v.pin ? `<span class="pin-no">${v.pin}</span>` : ''}<span class="muted">${esc((VOTES.find((o) => o.k === v.k) || {}).label || '')}</span> ${esc(v.comment)}</li>`).join('')}</ul>` : ''}
       </section>`;
     const inp = document.getElementById('c');

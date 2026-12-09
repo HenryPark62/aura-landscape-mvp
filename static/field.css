@@ -363,3 +363,19 @@ button.f-stat:hover{border-color:var(--hair-strong)}
 .f-sun-period { display: flex; flex-wrap: wrap; gap: .35rem; }
 .f-sun-period button[aria-pressed="true"] { color: white; background: #325b43; }
 .f-sun-map { display: block; max-width: 100%; width: 100%; height: auto; max-height: 22rem; object-fit: contain; image-rendering: pixelated; }
+
+/* 12-09 다듬기: 숫자 칸은 흰 바탕에 숫자 색만, 첫 화면은 도구 제목 한 줄, 실선 업로드 칸, 태그는 글자만 */
+.f-stat.bad,.f-stat.mid,.f-stat.info{background:#fff;border-color:var(--hair)}
+.f-stat.bad{box-shadow:inset 3px 0 0 var(--warn)}
+.f-stat.mid{box-shadow:inset 3px 0 0 var(--sun)}
+.f-stat.info{box-shadow:inset 3px 0 0 var(--accent-line)}
+.f-stat.bad span,.f-stat.mid span{color:var(--muted)}
+.f-hero h1{font-size:26px;margin:0 0 6px}
+.f-lead{margin:0 0 18px;color:var(--muted);font-size:15px;line-height:1.55}
+.f-drop{border:1px solid var(--hair-strong,#D5DAD4);background:#fff}
+.f-drop.over{border-color:var(--accent-line);background:var(--tint-green)}
+.f-basis{margin:2px 0 0}
+.f-spec{color:var(--muted);font-weight:400}
+.f-advice li .tag,.f-advice li.law .tag,.f-advice li.age .tag{border:0;background:none;padding:0;margin-right:8px;font-size:12px;font-weight:700;color:var(--muted)}
+.f-advice li.law .tag{color:var(--warn)}
+.f-advice li.age .tag{color:var(--accent-text)}

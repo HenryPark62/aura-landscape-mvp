@@ -38,6 +38,15 @@
     });
     return out;
   }
+  // 규격 표기를 풀어 씀: "H4.0xR15" → "높이 4m · 밑동 지름 15cm" (설문: 도면 나무 높이 문항 정답률 49%)
+  function specText(spec) {
+    const p = parseSpec(spec), out = [];
+    if (p.H) out.push(`높이 ${p.H}m`);
+    if (p.R) out.push(`밑동 지름 ${p.R}cm`);
+    if (p.B) out.push(`가슴높이 줄기 지름 ${p.B}cm`);
+    if (p.W) out.push(`가지 폭 ${p.W}m`);
+    return out.join(' · ');
+  }
   // 조경기준 교목 산정: 낙엽 H4·B12(R15) → 2주, H5·B18(R20) → 4주, B25(R30) → 8주
   //                    상록 H4·W2 → 2주, H5·W3 → 4주, W5 → 8주. 규격 표기가 없으면 1주
   function creditOf(o) {
@@ -1282,7 +1291,7 @@
       villa: { label: '보는 위치', opts: [['low', '1층 거실', 1], ['mid', '2층 창', 2]] },
     },
     near: { label: '인근 시설', opts: [['school', '초등학교'], ['park', '공원'], ['shops', '상가'], ['station', '지하철역'], ['river', '하천']] },
-    life: { label: '생활 방식', opts: [['pet', '반려동물'], ['kids', '어린이'], ['senior', '고령자'], ['walk', '운동·산책'], ['quiet', '조용한 휴식']] },
+    life: { label: '생활 방식', opts: [['pet', '반려동물'], ['kids', '어린이'], ['senior', '고령자'], ['walk', '운동·산책'], ['quiet', '조용한 휴식'], ['night', '야간 산책'], ['smoke', '흡연 분리']] },
   };
   function advise(m, prof = {}, guide = GUIDE) {
     const ck = checks(m, guide), it = Object.fromEntries(ck.items.map((i) => [i.key, i]));
@@ -1376,6 +1385,17 @@
       const sp = findSpots(m, 'fitness', 1, { zone: 'lawn' }, guide);
       out.push({ key: 'walk', tag: '운동·산책', title: `산책 동선 약 ${Math.round(walkLen)}m · 운동기구 1곳 추가`, why: '짧은 순환 동선에 운동 거점', act: addAct('fitness', sp, '옵션: 운동 거점') });
     }
+    if (has('life', 'night')) {
+      const walkLen = m.areas.filter((a) => a.cls === 'paving').reduce((s, a) => s + perimeter(a.pts) / 2, 0);
+      const lamps = live.filter((o) => o.type === 'lamp').length, need = Math.max(0, Math.ceil(walkLen / 25) - lamps);
+      const sp = need && can('lamp') ? findSpots(m, 'lamp', Math.min(need, 4), { zone: 'lawn' }, guide) : [];
+      out.push({ key: 'night', tag: '야간 산책', title: need ? `보안등 ${Math.min(need, 4)}개 추가 (보행로 약 ${Math.round(walkLen)}m, 지금 ${lamps}개)` : `보안등 ${lamps}개 · 보행로 약 ${Math.round(walkLen)}m 기준 충분`,
+        why: '퇴근 뒤 산책·반려견 산책 요구. 25m 간격은 검토용 가정값이라 조명 설계 기준으로 다시 확인', act: addAct('lamp', sp, '옵션: 야간 보행 조명') });
+    }
+    if (has('life', 'smoke')) {
+      out.push({ key: 'smoke', tag: '흡연 분리', title: '흡연 구역을 놀이터·쉼터·저층 창에서 떨어진 곳으로 분리 검토',
+        why: '설문 서술형에서 반복된 요구. 단지 금연구역 지정은 거주 세대 절반 이상 동의로 신청 (국민건강증진법 제9조 · 원문 확인)' });
+    }
     if (has('life', 'quiet')) {
       const sh = live.find((o) => o.type === 'shelter');
       const sp = sh ? findSpots(m, 'shrub', 3, { zone: 'any', near: { x: sh.x, y: sh.y, min: 2.2, max: 4.5 } }, guide) : [];
@@ -1395,5 +1415,5 @@
     }));
   }
 
-  return { reviewSurfaces, GUIDE, TYPES, KINDS, detectKind, UI_CATS, PROFILE, advise, placeCheck, moveCheck, findSpots, nearestClear, LAYER_CLASSES, classifyLayer, blockType, decode, encode, readDoc, buildModel, buildSet, load, loadSet, applyChanges, conflicts, checks, exportDxf, exportSet, changeRows, creditOf, parseSpec, lineWalkWidths, geom: { area, inPoly, stripWidth, corners, distTo, isRound } };
+  return { reviewSurfaces, GUIDE, TYPES, KINDS, detectKind, UI_CATS, PROFILE, advise, placeCheck, moveCheck, findSpots, nearestClear, LAYER_CLASSES, classifyLayer, blockType, decode, encode, readDoc, buildModel, buildSet, load, loadSet, applyChanges, conflicts, checks, exportDxf, exportSet, changeRows, creditOf, parseSpec, specText, lineWalkWidths, geom: { area, inPoly, stripWidth, corners, distTo, isRound } };
 });
