@@ -8,6 +8,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as GLB from './glb.js';
 import * as Zones from './zones.js';
 import * as Roads from './roads.js';
+import * as Walk from './walknet.js';
 import * as Imp from './impostor.js';
 import * as Terrain from './terrain.js';
 import * as Cars from './cars.js';
@@ -258,6 +259,12 @@ export function mount(el, opts0) {
     if (n !== net0) roadNet = Roads.build(n);
   }
   el.__roads = roadNet ? { roads: roadNet.roads.length, junctions: roadNet.junctions.length, lanes: roadNet.lanes.length, checks: roadNet.checks, issues: roadNet.issues, edge: zones.edge } : null;
+  // 보행 네트워크 (walknet.js): 처음 읽을 때 한 번만 계산 (공동현관 → 단지 밖 보도·무장애 경로·우회율·둘레 우회거리). net: 경로·거리 필드 함수
+  let walk = null;
+  Object.defineProperty(el, '__walk', { configurable: true, enumerable: false, get: () => {
+    if (!walk) { const t0 = performance.now(), net = Walk.build(zones, model, { roadNet, height: TER ? TER.at : null, frame: Zones.aptFrame });
+      walk = { net, ms: Math.round(performance.now() - t0), metrics: net.metrics, checks: net.checks, issues: net.issues, gates: net.gates.map(({ cells, ...g }) => g), doors: net.doors, detour: net.detour() }; }
+    return walk; } });
   const hardBase = zones.planted;   // 녹지 면이 있는 도면: 건물도 녹지도 아닌 곳은 포장면 (실제 단지의 동 사이 보행로: 짙은 회색 블록 + 흩뿌림 무늬)
   surfs.push([slab(model.boundary, hardBase ? C.paving : C.site, 0.0), hardBase ? 'ground:block_dots' : 'lawn', 1]);   // 대지 바탕
   // 구획 면: 격자 마스크를 알파맵으로 쓴 판 한 장 (선형 보간 + alphaTest라 경계가 계단지지 않음). 재질은 불러온 뒤 applySurfaces에서 입힘
