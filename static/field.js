@@ -304,7 +304,7 @@
     else step3();
     save();
   }
-  function go(n) { if (n > 1 && !MODEL) return; pickingDrawing = false; S.step = n; S.tool = null; S.moving = false; render(); window.scrollTo(0, 0); }
+  function go(n) { if (n > 1 && !MODEL) return; pickingDrawing = false; S.step = n; S.tool = null; S.moving = false; roadDraft = null; render(); window.scrollTo(0, 0); }
 
   // ------------------------------------------------------------ 1. 도면 올리기
   function step1() {
@@ -572,14 +572,15 @@
     if (!floorSet().opts.some((o) => o[0] === P.floor)) P.floor = null;   // 상가·주택에는 고층이 없음
     if (S.tool && !C.TYPES[S.tool].kinds.includes(v)) S.tool = null;
   }
-  let viewerRequest = 0, viewerGates;
+  let viewerRequest = 0, viewerGates, keepView = null;
   function invalidateViewer() {
     viewerRequest++;
     if (viewer) viewer.dispose();
     viewer = null;
     document.getElementById('stage')?.remove();
   }
-  const gateKey = (m) => JSON.stringify(m.objects.filter((o) => !o.deleted && /^(pedgate|gate)$/.test(o.type)).map((o) => [o.type, o.x, o.y]));
+  // 3D를 다시 만들어야 하는 변경: 문주(출입구 경로)·현장 도로(도로망·구획)
+  const gateKey = (m) => JSON.stringify([m.objects.filter((o) => !o.deleted && /^(pedgate|gate)$/.test(o.type)).map((o) => [o.type, o.x, o.y]), (m.roads || []).filter((r) => !r.deleted).map((r) => [r.id, r.kind, r.pts])]);
   async function loadViewer() {
     const request = ++viewerRequest, box = document.getElementById('stage');
     viewerFailed = false;
@@ -590,6 +591,9 @@
       box.innerHTML = '';
       viewer = view3d.mount(box, { model: CUR, conflicts: ACTION(), selected: S.sel, onPick, onHover, kind: S.profile.kind, present: S.present, anchors: ANCHORS, parcels: S.parcelsOn !== false, cars: { perHousehold: S.site.carsPer, households: S.site.households }, built: S.site.built, remodeled: !!S.site.remodeled });
       viewerGates = gateKey(CUR);
+      drawDraft();
+      if (keepView && keepView !== 'oblique') { keepView === 'floor' ? viewer.setView('floor', floorOf()) : viewer.setView(keepView); setTimeout(renderViews, 0); }
+      keepView = null;
       if (S.present) viewer.setPresent(true);
       if (viewer.zoneConflicts(CUR).length || viewer.fire()?.placed) refresh();   // 규칙 배치·앵커 충돌을 개수·목록·3D 표시에 더함
       renderOverlay();
@@ -604,7 +608,7 @@
   function refresh(opts = {}) {
     recompute();
     if (viewer && viewerGates !== gateKey(CUR)) {
-      viewer.dispose(); viewer = null; loadViewer();
+      keepView = viewer.view(); viewer.dispose(); viewer = null; loadViewer();   // 도로·문주가 바뀌어 3D를 다시 만들어도 보던 시점은 그대로
     } else if (viewer) viewer.update(CUR, { conflicts: ACTION(), selected: S.sel });   // 3D 링은 고칠 것만 (원 설계 참고는 검토 탭에서)
     renderStatus(); renderSide(opts); save();
   }
@@ -815,15 +819,24 @@
       </div>`;
   }
   // 객체 분류 색: 3D·2D와 같은 계열
-  const SW = { tree: 'tree', shrub: 'shrub', facility: 'fac', obstacle: 'obs', building: 'bld', structure: 'fac', art: 'art' };
+  const SW = { tree: 'tree', shrub: 'shrub', facility: 'fac', obstacle: 'obs', building: 'bld', structure: 'fac', art: 'art', road: 'road' };
   const swOf = (t, cat) => (cat === 'shrub' ? 'shrub' : SW[t.ui] || SW[cat] || 'fac');
   const sizeOf = (t) => (t.r && !t.w ? `ø${r1(t.r * 2)}m` : `${r1(t.w)}×${r1(t.d)}m`);
   // 고치기: 추가 목록과 변경 기록 (선택한 객체는 패널 맨 위 카드)
+  const ROAD_NOTE = { car: '왕복 2차로 · 단지 안 도로', fire: '편도 1차로 · 소방차 진입', walk: '포장 보행로 · 녹지를 포장으로' };
+  function roadPane() {
+    const btn = ([k, t]) => `<button data-roadkind="${k}" aria-pressed="${roadDraft?.kind === k}"><i class="f-sw road ${k}"></i><span><b>${t.label}</b><small>폭 ${t.w}m · ${ROAD_NOTE[k]}</small></span></button>`;
+    const bar = roadDraft ? `<div class="f-toolbar road"><span><b>${esc(C.ROAD_KINDS[roadDraft.kind].label)}</b> 그리는 중 · 점 ${roadDraft.pts.length}개${roadDraft.pts.length >= 2 ? ` · ${r1(C.roadLen(roadDraft.pts))}m` : ''}<small>3D 바닥을 차례로 누름 · 처음·끝 점은 기존 도로 ${ROAD_SNAP}m 안이면 붙음 · Enter 완료 · Backspace 한 점 빼기 · Esc 그만</small></span>
+      <button class="btn sm primary" data-act="road-done"${roadDraft.pts.length < 2 ? ' disabled' : ''}>완료</button><button class="btn sm" data-act="road-back"${roadDraft.pts.length ? '' : ' disabled'}>한 점 빼기</button><button class="btn sm" data-roadkind="">그만</button></div>` : '';
+    return `<p class="small muted">그린 도로는 도로망·주차·소방·동선 판정을 다시 계산하고, 겹치는 나무·시설·건물은 충돌로 알림. 덮인 주차면과 식재지는 수량에서 빠짐</p>
+      <div class="f-items">${Object.entries(C.ROAD_KINDS).map(btn).join('')}</div>${bar}`;
+  }
   function editPane() {
     const items = Object.entries(C.TYPES).filter(([, t]) => t.ui === S.ui && t.kinds.includes(S.profile.kind));
-    return `<div class="f-group"><h3>추가하기 <small>고른 뒤 3D에서 놓을 자리를 누름</small></h3>
-        <div class="f-cats" role="tablist">${C.UI_CATS.map((c) => `<button role="tab" data-ui="${c.key}" aria-selected="${S.ui === c.key}"><i class="f-sw ${SW[c.key] || 'fac'}"></i>${c.label}</button>`).join('')}</div>
-        ${(() => {
+    const cats = [...C.UI_CATS, { key: 'road', label: '도로' }];
+    return `<div class="f-group"><h3>추가하기 <small>${S.ui === 'road' ? '종류를 고른 뒤 3D에서 점을 찍음' : '고른 뒤 3D에서 놓을 자리를 누름'}</small></h3>
+        <div class="f-cats" role="tablist">${cats.map((c) => `<button role="tab" data-ui="${c.key}" aria-selected="${S.ui === c.key}"><i class="f-sw ${SW[c.key] || 'fac'}"></i>${c.label}</button>`).join('')}</div>
+        ${S.ui === 'road' ? roadPane() : (() => {
           const btn = ([k, t]) => `<button data-tool="${k}" aria-pressed="${S.tool === k}"><i class="f-sw ${swOf(t, t.cat)}"></i><span><b>${t.label}</b><small>${sizeOf(t)}</small></span></button>`;
           if (!items.length) return '<div class="f-items"><span class="small muted">이 단지 종류에서 쓰는 항목 없음</span></div>';
           const grps = [...new Set(items.map(([, t]) => t.grp || ''))];
@@ -1061,8 +1074,46 @@
     S.sel = null; S.moving = false;
   }
 
+  // 고치기 탭 '도로': 3D 바닥을 차례로 눌러 중심선 점을 찍고 '완료'로 변경 기록 한 줄 (op 'road').
+  //   첫 점·마지막 점은 기존 도로 중심선(규칙 차도·도로망) ROAD_SNAP m 안이면 그 위로 붙여 교차로가 되게 함
+  let roadDraft = null;   // { kind, pts }
+  const ROAD_SNAP = 3;
+  function snapRoad(x, y) {
+    let best = null;
+    for (const L of (viewer && viewer.roadLines ? viewer.roadLines() : [])) for (let k = 1; k < L.length; k++) {
+      const [ax, ay] = L[k - 1], [bx, by] = L[k], vx = bx - ax, vy = by - ay, t = Math.max(0, Math.min(1, ((x - ax) * vx + (y - ay) * vy) / (vx * vx + vy * vy || 1)));
+      const q = [ax + vx * t, ay + vy * t], d = Math.hypot(q[0] - x, q[1] - y);
+      if (d < ROAD_SNAP && (!best || d < best.d)) best = { d, q };
+    }
+    return best ? [r1(best.q[0]), r1(best.q[1])] : [r1(x), r1(y)];
+  }
+  function drawDraft() { if (viewer && viewer.setDraft) viewer.setDraft(roadDraft ? roadDraft.pts : null, roadDraft ? C.ROAD_KINDS[roadDraft.kind].w : 0, roadDraft && roadDraft.kind); }
+  function roadStart(kind) {
+    roadDraft = kind && C.ROAD_KINDS[kind] ? { kind, pts: [] } : null;
+    S.tool = null; S.moving = false; if (viewer) viewer.setGhost(null);
+    drawDraft(); renderSide(); renderStatus();
+  }
+  function roadFinish() {
+    if (!roadDraft) return;
+    if (roadDraft.pts.length < 2) { flash('점을 두 개 이상 찍어야 도로가 됨'); return; }
+    const { kind } = roadDraft, pts = roadDraft.pts.slice();
+    pts[pts.length - 1] = snapRoad(...pts[pts.length - 1]);
+    if (!pts.some((p) => C.geom.inPoly(p, MODEL.boundary))) { flash('대지 안을 지나는 도로만 그릴 수 있음'); return; }
+    roadDraft = null; drawDraft();
+    pushChange({ op: 'road', kind, pts, w: C.ROAD_KINDS[kind].w, reason: '' });
+    recompute();
+    const added = S.changes[S.changes.length - 1], hits = CONF.filter((c) => c.a === added.id || c.b === added.id);
+    refresh();
+    flash(`${added.id} ${C.ROAD_KINDS[kind].label} ${r1(C.roadLen(pts))}m 추가${hits.length ? ` · 충돌·확인 ${hits.length}건: ${hits[0].msg}` : ' · 충돌 없음'}`);
+  }
+
   // 3D 누르기
   function onPick({ id, pt, receiver }) {
+    if (roadDraft) {
+      if (!pt) return;
+      roadDraft.pts.push(roadDraft.pts.length ? [r1(pt.x), r1(pt.y)] : snapRoad(pt.x, pt.y));
+      drawDraft(); renderSide(); return;
+    }
     if (receiver && !S.tool && !S.moving) {
       if (receiver.door != null) {
         walkTarget = walkTarget === receiver.door ? null : receiver.door; walkAt = walkTarget == null ? null : (lastTap || null);
@@ -1345,8 +1396,16 @@
       refresh(); if (proposed.length) flash(`제거 변경 ${proposed.length}건 추가 · 승인 대기`);
       return;
     }
-    if (d.ui) { S.ui = d.ui; S.tool = null; renderSide(); renderStatus(); return; }
-    if (d.tool != null) { S.tool = d.tool || null; S.moving = false; if (!S.tool && viewer) viewer.setGhost(null); renderSide(); renderStatus(); return; }
+    if (d.ui) { S.ui = d.ui; S.tool = null; if (d.ui !== 'road' && roadDraft) { roadDraft = null; drawDraft(); } renderSide(); renderStatus(); return; }
+    if (d.roadkind != null) { roadStart(d.roadkind === roadDraft?.kind ? null : d.roadkind); return; }
+    if (d.act === 'road-done') { roadFinish(); return; }
+    if (d.act === 'road-back') { if (roadDraft) { roadDraft.pts.pop(); drawDraft(); renderSide(); } return; }
+    if (d.tool != null) { S.tool = d.tool || null; S.moving = false; if (roadDraft) { roadDraft = null; drawDraft(); } if (!S.tool && viewer) viewer.setGhost(null); renderSide(); renderStatus(); return; }
+    if (d.selid && /^D\d+$/.test(d.selid)) {   // 현장 도로: 객체 선택 대신 그 도로 가운데로 화면 이동
+      const rd = (CUR.roads || []).find((q) => q.id === d.selid), m = rd && rd.pts[Math.floor((rd.pts.length - 1) / 2)];
+      if (viewer && m) { viewer.focus(m[0], m[1]); setTimeout(renderViews, 0); }
+      return;
+    }
     if (d.selid) {
       S.sel = d.selid;
       const o = CUR.objects.find((q) => q.id === d.selid);
@@ -1426,6 +1485,12 @@
   });
   window.addEventListener('keydown', (e) => {
     if (S.step !== 2 || e.target.closest('input,textarea,select')) return;
+    if (roadDraft) {   // 도로 그리는 중: Enter 완료 · Backspace 한 점 빼기 · Esc 그만
+      if (e.key === 'Enter') { e.preventDefault(); roadFinish(); }
+      else if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); roadDraft.pts.pop(); drawDraft(); renderSide(); }
+      else if (e.key === 'Escape') roadStart(null);
+      return;
+    }
     if (e.key === 'Escape') { S.tool = null; S.moving = false; if (viewer) viewer.setGhost(null); renderSide(); renderStatus(); }
     const k = { ArrowLeft: [-0.5, 0], ArrowRight: [0.5, 0], ArrowUp: [0, 0.5], ArrowDown: [0, -0.5] }[e.key];
     if (k && S.sel) { e.preventDefault(); const o = CUR.objects.find((q) => q.id === S.sel); if (o) { moveTo(o.id, o.x + k[0], o.y + k[1]); refresh(); } }

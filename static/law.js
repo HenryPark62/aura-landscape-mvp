@@ -106,7 +106,8 @@
     const planting = model.areas.filter((a) => a.cls === 'planting'), hedges = model.areas.filter((a) => a.cls === 'shrubmass');
     const paving = model.areas.filter((a) => a.cls === 'paving'), buildings = model.areas.filter((a) => a.cls === 'building');
     const sum = (arr) => arr.reduce((s, a) => s + a.area, 0);
-    const { total: plantA, natural, artificial } = Cad.plantingAreas(model.areas);
+    const pa = Cad.plantingAreas(model.areas), loss = Cad.roadPlantingLoss ? Cad.roadPlantingLoss(model) : { total: 0, natural: 0 };   // 현장 도로가 덮은 식재지는 뺌
+    const plantA = Math.max(0, pa.total - loss.total), natural = Math.max(0, pa.natural - loss.natural), artificial = Math.max(0, pa.artificial - (loss.total - loss.natural));
     const trees = live.filter((o) => o.cat === 'tree');
     const credit = trees.reduce((s, o) => s + creditOf(o), 0);
     const everCredit = trees.filter((o) => o.evergreen).reduce((s, o) => s + creditOf(o), 0);
@@ -233,7 +234,13 @@
     const M = measure(base), facA = base.objects.filter((o) => o.cat === 'facility').reduce((s, o) => s + (o.w || 0) * (o.d || 0), 0);
     const baseA = M.plantA + facA;
     let plants = 0, minor = 0, moved = 0, area = 0; const fac = [];
+    const RK = Cad.ROAD_KINDS || {};
     for (const c of changes) {
+      if (c.op === 'road') {   // 현장 도로: 포장 면적(길이 × 폭)을 시설 추가로 봄
+        const k = RK[c.kind] || {}, a = (c.pts && Cad.roadLen ? Cad.roadLen(c.pts) : 0) * (c.w || k.w || 0);
+        area += a; fac.push({ op: 'add', type: 'road', label: k.label || '도로', area: r1(a) }); continue;
+      }
+      if (/^D\d+$/.test(c.id || '') && !byId.has(c.id)) continue;   // 현장 도로 빼기는 추가를 되돌린 것
       const o = byId.get(c.id), type = c.type || (o && o.type), t = types[type] || {}, cat = (o && o.cat) || t.cat;
       if (cat === 'obstacle') continue;                       // 현장 확인 장애물 기록은 시설 변경이 아님
       if (cat === 'tree' || cat === 'shrub') { plants += 1; continue; }

@@ -235,7 +235,7 @@ button.f-stat:hover{border-color:var(--hair-strong)}
 /* 분류 색 점: 3D·2D 도면과 같은 계열 */
 .f-sw{display:inline-block;flex:none;width:10px;height:10px;border-radius:50%;background:#9AA39C}
 .f-sw.tree{background:#5DA85A}.f-sw.shrub{background:#9ACD7E}.f-sw.fac{background:#B08A5A}
-.f-sw.bld{background:#8C97A6;border-radius:2px}.f-sw.art{background:#D28AA0}.f-sw.obs{background:#C14828;border-radius:2px}
+.f-sw.bld{background:#8C97A6;border-radius:2px}.f-sw.road{background:#4A4B4F;border-radius:2px}.f-sw.road.car{background:#2F6FD6}.f-sw.road.fire{background:#D8453A}.f-sw.road.walk{background:#2F9A5A}.f-sw.art{background:#D28AA0}.f-sw.obs{background:#C14828;border-radius:2px}
 
 /* 선택한 객체 카드: 패널 맨 위 */
 .f-selcard{margin:12px 12px 0;padding:12px 14px 14px;border:1px solid var(--hair-strong);border-left:4px solid var(--accent-line);border-radius:10px;background:#fff}
@@ -286,6 +286,7 @@ button.f-stat:hover{border-color:var(--hair-strong)}
 .f-items button[aria-pressed=true]{border-color:var(--accent-line);background:var(--tint-green);box-shadow:inset 0 0 0 1px var(--accent-line)}
 .f-toolbar{position:sticky;bottom:8px;display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding:8px 8px 8px 12px;border-radius:8px;background:var(--ink-bg);color:#fff;font-size:14px}
 .f-toolbar .btn{background:#fff;border-color:#fff;color:var(--ink)}
+.f-toolbar.road{flex-wrap:wrap}.f-toolbar.road>span{flex:1 1 100%}.f-toolbar.road small{display:block;margin-top:2px;color:rgba(255,255,255,.8);font-size:12px;line-height:1.45}.f-toolbar.road .btn.primary{background:#ffd54a;border-color:#ffd54a}
 
 /* 변경 기록 */
 .f-log{margin:0;padding:0;list-style:none;font-size:14px;display:flex;flex-direction:column}

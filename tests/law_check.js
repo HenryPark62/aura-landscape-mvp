@@ -151,4 +151,18 @@ t('인출선 표기로 시설 세우기', () => {
   assert.equal(C.TYPES.seatwall.label, '앉음벽');
 });
 
+t('현장 도로: 덮은 식재지만큼 조경면적이 줄고, 변경 절차는 포장 면적(길이 × 폭)을 시설 추가로 봄', () => {
+  const pa = model.areas.filter((a) => a.cls === 'planting' && a.pts && a.pts.length >= 3).sort((a, b) => b.area - a.area)[0];
+  const xs = pa.pts.map((q) => q[0]), ys = pa.pts.map((q) => q[1]), cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const road = { op: 'road', kind: 'walk', pts: [[Math.min(...xs) - 5, cy], [Math.max(...xs) + 5, cy]], n: 1 };
+  const before = item(L.evaluate(cur), 'landscapeArea'), after = item(L.evaluate(C.applyChanges(model, [road])), 'landscapeArea');
+  const lost = C.roadPlantingLoss(C.applyChanges(model, [road])).total;
+  assert.ok(lost > 0);
+  assert.ok(Math.abs(parseFloat(before.value) - parseFloat(after.value) - lost) < 0.11, `${before.value} → ${after.value} (${lost}㎡)`);
+  const pr = L.procedure(model, [road], C.TYPES), len = C.roadLen(road.pts);
+  assert.ok(Math.abs(pr.area - Math.round(len * 3 * 10) / 10) < 0.11);
+  assert.ok(pr.reasons.some((r) => r.includes('보행로')));
+  assert.notEqual(pr.tier, 'minor');
+});
+
 console.log(`law ok ${n}`);

@@ -9,7 +9,7 @@
   let enabled = false, pending = null, settle = null;
 
   function sync(base, siteAnchors, siteKind, changes) {
-    const key = JSON.stringify(changes.map(({ op, id, type, x, y }) => [op, id, type, x, y]));
+    const key = JSON.stringify(changes.map(({ op, id, type, x, y, pts }) => [op, id, type, x, y, pts]));   // pts: 현장 도로
     if (base === drawing && siteAnchors === anchors && kind === siteKind && key === editKey) return;
     if (worker) worker.terminate();
     if (settle) settle(false);
