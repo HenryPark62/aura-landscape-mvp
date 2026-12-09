@@ -8,6 +8,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as GLB from './glb.js';
 import * as Zones from './zones.js';
 import * as Roads from './roads.js';
+import * as Walk from './walknet.js';
+import { analysisLayer } from './analysis-layer.js';
+import { buildLayout, KIND, buildingFloors, buildingAnchor, treeDimensions, extraTrees } from './site-layout.js';
 import * as Imp from './impostor.js';
 import * as Terrain from './terrain.js';
 import * as Cars from './cars.js';
@@ -243,21 +246,16 @@ export function mount(el, opts0) {
   const surfs = [];   // [바닥 메시, 포장 재질 키, 밝기]: 재질 GLB를 불러오면 색 대신 텍스처로 바꿈
   // 구획 계층 (zones.js): 도면에 면으로 그려지지 않은 포장면·차도·주차구획과 규칙 배치(볼라드·보안등)
   // 도로망 (roads.js): 앵커 roads(직접 그린 도로망)와 도로변 선 streets[].road(단지 밖 도로) → 차도·보도·교차로 면 + 노면표시. 구획 격자에도 차도·보도로 찍음
-  const net0 = Roads.fromAnchors(opts0.anchors || null, model.boundary);
-  let roadNet = net0 ? Roads.build(net0) : null;
-  const zones = Zones.build(model, { anchors: opts0.anchors || null, roadNet }); el.__zones = zones;   // anchors: 현장 앵커 (도면에서 알 수 없는 출입구·문주 등, 도면과 함께 올린 JSON)
-  // 단지 진입로: 출입구가 바깥 도로(수치지도·앵커 도로)에 닿은 경계로 나가면 그 도로까지 잇고 다시 만듦. 직접 그린 도로(앵커 roads)가 이미 12m 안에 닿아 있으면 그대로
-  if (net0) {
-    let n = net0;
-    zones.entrances.forEach((e, k) => {
-      if (!e.edge || !e.edge.road) return;
-      const at = e.edge.at, drawn = n.edges.some((ed) => !/^(map|street|gate)/.test(String(ed.id)) && [ed.a, ed.b].some((id) => { const q = n.nodes.find((z) => z.id === id); return q && Math.hypot(q.x - at[0], q.y - at[1]) < 12; }));
-      if (drawn) return;
-      const c = Roads.connect(n, [at[0] - e.edge.n[0], at[1] - e.edge.n[1]], { id: `gate${k}` }); if (c) n = c;
-    });
-    if (n !== net0) roadNet = Roads.build(n);
-  }
+  const hgt = (x, y) => TY(...P(x, y));   // 땅 높이 (도면 좌표 → 장면 높이 m): 현관 계단 계산용
+  const { roadNet, zones } = buildLayout(model, opts0.anchors, { height: TER ? hgt : null });
+  el.__zones = zones;
   el.__roads = roadNet ? { roads: roadNet.roads.length, junctions: roadNet.junctions.length, lanes: roadNet.lanes.length, checks: roadNet.checks, issues: roadNet.issues, edge: zones.edge } : null;
+  // 보행 네트워크 (walknet.js): 처음 읽을 때 한 번만 계산 (공동현관 → 단지 밖 보도·무장애 경로·우회율·둘레 우회거리). net: 경로·거리 필드 함수
+  let walk = null;
+  Object.defineProperty(el, '__walk', { configurable: true, enumerable: false, get: () => {
+    if (!walk) { const t0 = performance.now(), net = Walk.build(zones, model, { roadNet, height: TER ? TER.at : null, frame: Zones.aptFrame });
+      walk = { net, ms: Math.round(performance.now() - t0), metrics: net.metrics, checks: net.checks, issues: net.issues, gates: net.gates.map(({ cells, ...g }) => g), doors: net.doors, detour: net.detour() }; }
+    return walk; } });
   const hardBase = zones.planted;   // 녹지 면이 있는 도면: 건물도 녹지도 아닌 곳은 포장면 (실제 단지의 동 사이 보행로: 짙은 회색 블록 + 흩뿌림 무늬)
   surfs.push([slab(model.boundary, hardBase ? C.paving : C.site, 0.0), hardBase ? 'ground:block_dots' : 'lawn', 1]);   // 대지 바탕
   // 구획 면: 격자 마스크를 알파맵으로 쓴 판 한 장 (선형 보간 + alphaTest라 경계가 계단지지 않음). 재질은 불러온 뒤 applySurfaces에서 입힘
@@ -409,6 +407,7 @@ export function mount(el, opts0) {
   if (hardBase) {
     zoneLayer(Zones.K.VERGE, 'ground:block_beige', 0.006, 0xd9d2c4);   // 대지 밖 5m 띠: 도로변 보도 (방음벽·담장이 서는 곳)
     zoneLayer(Zones.K.BED, 'ground:groundcover', 0.018, 0x5f8f4e);   // 식재 섬 (외곽선만 그린 지피)
+    zoneLayer(Zones.K.PLANTING, 'ground:groundcover', 0.02, 0x5f8f4e, true);   // 설계 밖 빈 땅을 녹지로 본 칸 (zones.blankGreen): 도면 녹지 판과 같은 높이·재질
     zoneLayer(Zones.K.ROAD, 'ground:asphalt', 0.012, 0x4a4b4f);
     zoneLayer(Zones.K.ROAD, 'ground:asphalt', 0.036, 0x4a4b4f, true);       // 앵커가 도면 녹지를 차도로 바꾼 칸: 녹지 판(0.02)보다 위
     zoneLayer(Zones.K.HARD, 'ground:block_dots', 0.036, 0xcfcac0, true);   // 앵커가 녹지를 포장으로 바꾼 칸 (경사로 앞 등)
@@ -592,29 +591,25 @@ export function mount(el, opts0) {
   const pavingAreas = model.areas.filter((a) => a.cls === 'paving');
   const buildings = model.areas.filter((a) => a.cls === 'building');
   // 동 바닥 높이 (지형): 바닥면 꼭짓점·안쪽 표본의 땅 높이 중 가장 높은 곳에 세우고(top), 가장 낮은 곳(low)까지는 기단으로 메움
-  const bBase = buildings.map((a) => {
-    const xs = a.pts.map((q) => q[0]), ys = a.pts.map((q) => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-    const hs = a.pts.map(([x, y]) => TY(...P(x, y)));
-    for (let j = 0; j <= 4; j++) for (let i = 0; i <= 4; i++) { const x = x0 + ((x1 - x0) * i) / 4, y = y0 + ((y1 - y0) * j) / 4; if (ptIn([x, y], a.pts)) hs.push(TY(...P(x, y))); }
-    return { top: Math.max(...hs), low: Math.min(...hs) };
-  });
+  const bBase = buildings.map((a) => Zones.buildingBase(a.pts, hgt));   // zones.js와 같은 계산 (현관 계단도 이 높이 기준)
   // 도면 점이 어느 동 안이면 그 동 바닥 높이, 아니면 땅 높이 (동 1층에 붙은 지하주차장 입구 등)
   const groundAt = (x, y) => { const [X, Z] = P(x, y); if (TER) for (let i = 0; i < buildings.length; i++) { const a = buildings[i]; if (ptIn([x, y], a.pts)) return bBase[i].top; } return TY(X, Z); };
   // 단지 종류에 따라 건물 모양이 바뀜: 아파트 15층 / 상가 2층(유리 1층, 차양) / 주택 2층(박공지붕, 울타리)
-  const KIND = { apt: { floors: 15, fh: 3 }, mall: { floors: 2, fh: 4 }, villa: { floors: 2, fh: 3 } };
+
   let kind = KIND[opts0.kind] ? opts0.kind : 'apt';
   const ctx = new THREE.Group(); ctx.userData.isCtx = true; scene.add(ctx);
   let ctxGeoms = [], ctxMats = [], ctxInst = [], skirtD = 0;
   // '위에서' 보기: 고층 동을 배치도처럼 낮춤. 동마다 제 바닥(base)을 기준으로 누름 (지형이 있으면 동 바닥 높이가 서로 다름)
+  let analysis;
   function ctxFlatten(s) {
+    analysis?.setHeightScale(s);
     for (const o of ctx.children) { const f = o.userData.flat; if (!f) continue; o.position.y = f.base + f.ly * s; if (!o.isSprite) o.scale.y = s; }
     const t3 = new THREE.Object3D();
     for (const { im, list } of ctxInst) { list.forEach((t, i) => { t3.position.set(t[0], t[6] + t[1] * s, t[2]); t3.rotation.set(0, t[7] || 0, 0); t3.scale.set(t[3], t[4] * s, t[5]); t3.updateMatrix(); im.setMatrixAt(i, t3.matrix); }); im.instanceMatrix.needsUpdate = true; im.computeBoundingSphere(); }
     invalidate(true);
   }
   const bbox = (pts) => { const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
-  const bAnch = (opts0.anchors && opts0.anchors.buildings) || [];
-  const bAnchor = (a) => { const xs = a.pts.map((q) => q[0]), ys = a.pts.map((q) => q[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys); return bAnch.find((q) => q.near && q.near[0] > x0 && q.near[0] < x1 && q.near[1] > y0 && q.near[1] < y1) || null; };
+
   // 아파트 벽 그림 (facade.js: 한 층 높이 그림 9종). 화면을 닫을 때 mats와 함께 지움
   // 준공 연도(단지 설정)가 2000년 전이면 구축 외벽 (베이지 도장·알루미늄 섀시·실외기, 옥상 태양광 없음, 끝벽 위쪽 큰 동 번호)
   const OLD = !!(opts0.built && opts0.built < 2000);
@@ -734,22 +729,8 @@ export function mount(el, opts0) {
     const pilD = pilotis.map((q) => { const r = [q[0] + cx, q[1] + cx, cy - q[3], cy - q[2]]; r.h = q.h; return r; });
     function aptFacade(a, H, NF, fh, name, shops = false) {   // shops: 앞면 1층이 상가 (앵커 buildings)
       const T = facadeMats(), base = typeof lift === 'number' ? lift : 0, acc = {};
-      // 외곽선 정리: 겹친 점과 일직선 위의 점을 뺌 (한 면이 여러 변으로 쪼개져 있으면 그림이 끊김)
-      let pts = a.pts.filter((p, i, arr) => { const q = arr[(i + 1) % arr.length]; return Math.hypot(q[0] - p[0], q[1] - p[1]) > 0.05; });
-      pts = pts.filter((p, i, arr) => { const a0 = arr[(i + arr.length - 1) % arr.length], b0 = arr[(i + 1) % arr.length]; return Math.abs((p[0] - a0[0]) * (b0[1] - p[1]) - (p[1] - a0[1]) * (b0[0] - p[0])) > 0.02; });
-      const bb = bbox(pts), longX = bb.x1 - bb.x0 >= bb.y1 - bb.y0, ax = longX ? 0 : 1, cr = 1 - ax, lo = cr ? bb.y0 : bb.x0, hi = cr ? bb.y1 : bb.x1, s0 = ax ? bb.y0 : bb.x0, s1 = ax ? bb.y1 : bb.x1;
-      const E = pts.map((A, i) => {
-        const B = pts[(i + 1) % pts.length], L = Math.hypot(B[0] - A[0], B[1] - A[1]), d = [(B[0] - A[0]) / L, (B[1] - A[1]) / L]; let n = [d[1], -d[0]];
-        if (ptIn([(A[0] + B[0]) / 2 + n[0] * 0.3, (A[1] + B[1]) / 2 + n[1] * 0.3], pts)) n = [-n[0], -n[1]];
-        return { A, B, L, d, n, par: Math.abs(d[ax]) > Math.abs(d[cr]), c: (A[cr] + B[cr]) / 2 };
-      });
-      // 앞면: 긴 두 쪽 가운데 더 평평한 쪽 (계단실은 반대쪽으로 튀어나옴)
-      let fLo = 0, fHi = 0; for (const e of E) if (e.par) { if (Math.abs(e.c - lo) < 0.9) fLo += e.L; if (Math.abs(e.c - hi) < 0.9) fHi += e.L; }
-      const frontC = fLo >= fHi ? lo : hi, backC = fLo >= fHi ? hi : lo, frontTotal = Math.max(fLo, fHi), dF = Math.sign(frontC - backC);
-      const isCore = (e) => e.par && Math.abs(e.c - backC) < 1.6 && e.L >= 3 && e.L < (s1 - s0) * 0.6;   // 뒤로 튀어나온 면 (뒷면 전체가 아님)
-      const iv = E.filter(isCore).map((e) => [Math.min(e.A[ax], e.B[ax]), Math.max(e.A[ax], e.B[ax])]).sort((p, q) => p[0] - q[0]), cores = [];
-      for (const v of iv) { const l = cores[cores.length - 1]; if (l && v[0] - l[1] < 6) l[1] = Math.max(l[1], v[1]); else cores.push([...v]); }
-      if (!cores.length) { const n = Math.max(1, Math.round((s1 - s0) / 26)); for (let k = 0; k < n; k++) { const m = s0 + ((s1 - s0) * (k + 0.5)) / n; cores.push([m - 3.6, m + 3.6]); } }   // 반듯한 판상형: 26m마다 계단실 하나로 봄
+      // 평면 읽기 (zones.js aptFrame: 현관 계단 계산과 같은 결과): 겹친 점·일직선 위의 점을 뺀 외곽선, 긴 축, 앞면·뒷면, 계단실 구간
+      const { pts, bb, longX, ax, cr, lo, hi, s0, s1, E, frontC, backC, frontTotal, dF, isCore, cores } = Zones.aptFrame(a.pts);
       const unitW = frontTotal / (cores.length ? cores.length * 2 : Math.max(1, Math.round(frontTotal / 13)));   // 계단실 하나에 두 세대
       const role = (e) => (e.par ? (Math.abs(e.c - frontC) < 1.0 ? 'front' : isCore(e) ? 'core' : e.L >= 5 ? 'back' : 'side')
         : e.L >= 6 && (Math.abs(e.A[ax] - s0) < 0.5 || Math.abs(e.A[ax] - s1) < 0.5) ? 'end' : 'side');
@@ -813,6 +794,24 @@ export function mount(el, opts0) {
         const m = (c0 + c1) / 2;
         rbox('coping', m - 2.3, m + 2.3, backC, backC - dF * 2.4, 3.1, 0.24); for (const sg of [-1, 1]) rbox('plinth', m + sg * 2.05 - 0.17, m + sg * 2.05 + 0.17, backC - dF * 2.0, backC - dF * 2.34, 1.5, 3.0);
         rbox('glassD', m - 1.5, m + 1.5, backC - dF * 0.06, backC - dF * 0.12, 1.3, 2.5); rbox('frame', m - 0.04, m + 0.04, backC - dF * 0.12, backC - dF * 0.16, 1.3, 2.5);
+        // 현관 계단 (zones.stairs: 지형 단차로 현관이 떠 보이는 곳): 캐노피 아래 현관 바닥 높이의 석재 단 + 땅까지 계단, 높으면 난간
+        for (const st of zones.stairs) {
+          if (st.longX !== longX || Math.abs(st.backC - backC) > 0.01 || Math.abs(st.m - m) > 0.01) continue;
+          const L0 = st.landing, hL = -L0.ground + 0.3, SW = st.halfW;
+          rbox('plinth', m - L0.halfW, m + L0.halfW, L0.c0, L0.c1, -hL / 2, hL);
+          for (const q of st.steps) { const hS = q.top - q.ground + 0.3; rbox('plinth', m - SW, m + SW, q.c0, q.c1, q.top - hS / 2, hS); }
+          const XZ = (sa, ca) => P(...(longX ? [sa, ca] : [ca, sa]));
+          const rail = (sa, ca, ya, sb, cb, yb) => {   // 난간 손잡이 (지름 5cm 막대, 장면 좌표로 기울여 놓음) + 양끝·1.5m마다 기둥
+            const [xa, za] = XZ(sa, ca), [xb, zb] = XZ(sb, cb), Lh = Math.hypot(xb - xa, zb - za); if (Lh < 0.1) return;
+            const r = box(Math.hypot(Lh, yb - ya), 0.05, 0.05, 0x3a3d40, (xa + xb) / 2, (ya + yb) / 2 + 0.9, (za + zb) / 2);
+            r.rotation.order = 'YZX'; r.rotation.y = -Math.atan2(zb - za, xb - xa); r.rotation.z = Math.atan2(yb - ya, Lh);
+            const n = Math.max(1, Math.round(Lh / 1.5));
+            for (let k = 0; k <= n; k++) { const t = k / n; box(0.04, 0.9, 0.04, 0x3a3d40, xa + (xb - xa) * t, ya + (yb - ya) * t + 0.45, za + (zb - za) * t); }
+          };
+          const last = st.steps[st.steps.length - 1];
+          if (st.rail && last) for (const sg of [-1, 1]) rail(m + sg * (SW - 0.1), L0.c1, 0, m + sg * (SW - 0.1), last.c1 + st.dF * 0.16, last.top);
+          if (st.landRail) for (const sg of [-1, 1]) rail(m + sg * (L0.halfW - 0.1), L0.c0 - st.dF * 0.3, 0, m + sg * (L0.halfW - 0.1), L0.c1, 0);
+        }
       }
       if (!OLD) for (const off of [1.9, 4.5]) for (let sa = s0 + 2.2; sa + 3 < s1 - 2.2; sa += 6.6) rbox('solar', sa, Math.min(sa + 6.2, s1 - 2.2), frontC - dF * off, frontC - dF * (off + 2.0), H + 0.5, 0.07);
     }
@@ -881,8 +880,8 @@ export function mount(el, opts0) {
     }
 
     buildings.forEach((a, i) => {
-      const ab = bAnchor(a);   // 앵커 buildings: 동 번호·층수 (도면에 없을 때)
-      NF = kind === 'apt' && (a.floors || (ab && ab.floors)) ? (a.floors || ab.floors) : K.floors; H = NF * K.fh;
+      const ab = buildingAnchor(a, opts0.anchors);
+      NF = buildingFloors(a, ab, kind); H = NF * K.fh;
       lift = bBase[i].top; skirtD = bBase[i].top - bBase[i].low;   // 이 동의 부품은 모두 동 바닥 높이 기준
       const b = bbox(a.pts), [X, Z] = P((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), w = b.x1 - b.x0, d = b.y1 - b.y0;
       const F = { X, Z, w, d };
@@ -979,13 +978,7 @@ export function mount(el, opts0) {
   let padMat = null;
 
   // 조경 에셋 GLB: 종류·수종으로 고름. 없으면(불러오는 중·실패) 아래 코드 모형
-  const treeTop0 = (o) => o.type === 'conifer' ? (o.h && o.spec ? o.h : 4.4) : (o.h && o.spec ? o.h : 2.4 + (o.r || 1.5) * 1.6);
-  // 현장 앵커 trees: 도면 규격(심을 때 크기)과 다른 실제 나무 크기 (예: 정문 뒤 대형 이식 소나무 10~12.5m). 영역 안·이름이 맞는 나무에 결정론적으로
-  const treeAnch = ((opts0.anchors && opts0.anchors.trees) || []).map((t) => ({ ...t, r2: (t.radius || 6) ** 2 }));
-  const treeOv = (o) => { if (o._ov) return o._ov; for (const t of treeAnch) if (t.near && (o.x - t.near[0]) ** 2 + (o.y - t.near[1]) ** 2 <= t.r2 && (!t.label || (o.label || '').includes(t.label))) return t; return null; };
-  const lerpH = (v, a, f) => (Array.isArray(v) ? v[0] + (v[1] - v[0]) * f : v ?? a);
-  const treeTop = (o) => { const t = treeOv(o); return t && t.h ? lerpH(t.h, 0, hash(o.x * 3.1, o.y * 1.7)) : treeTop0(o); };
-  const treeR = (o) => { const t = treeOv(o); return t && t.r ? lerpH(t.r, 0, hash(o.y * 2.3, o.x * 0.7)) : (o.r || 1.5); };
+  const { treeOv, treeTop, treeR } = treeDimensions(opts0.anchors);
   const glbKey = (o) => {
     // 앵커 수종 바꾸기(as): 도면 수종과 현장 수종이 다를 때 (예: 도면 배롱나무 자리에 실제로는 키 큰 소나무 군식)
     const ov = (o.type === 'tree' || o.type === 'conifer') ? treeOv(o) : null;
@@ -1307,7 +1300,9 @@ export function mount(el, opts0) {
 
   let lastConf = conflicts, lastSel = selected;
   let present = !!opts0.present;   // 발표 보기: 충돌 고리·선택·이동 표시를 숨기고 천천히 돌아봄
+  const clearedIds = new Set(zones.cleared.filter((c) => c.id).map((c) => c.id));   // 현장 보행 동선 확보로 치운 도면 객체
   function draw(m, conf, sel) {
+    if (clearedIds.size) m = { ...m, objects: m.objects.map((o) => (clearedIds.has(o.id) && !o.deleted ? { ...o, deleted: true, cleared: true } : o)) };
     needCompile = true;
     const tD0 = performance.now();
     invalidate(true);   // 장면이 바뀜: 다시 그리고 그림자도 다시
@@ -1319,9 +1314,7 @@ export function mount(el, opts0) {
     heavy = m.objects.length > 300;
     const pb = parent, gb = gl; parent = dyn; gl = dynGeoms;
     // 현장 앵커 addTrees: 도면에 없는 현장 나무 (원형 화단의 소나무 등). 화면에만 그리고 고르기·기준 판정에는 넣지 않음
-    const extraTrees = ((opts0.anchors && opts0.anchors.addTrees) || []).map((t, i) => ({ id: `AT${i + 1}`, cat: 'tree', type: /소나무|잣|전나무|주목|향나무/.test(t.label || '') ? 'conifer' : 'tree', label: t.label || '', x: t.x, y: t.y, h: t.h, r: t.r, spec: '현장', anchorTree: true }))
-      .concat(zones.props.filter((q) => q.type === 'streettree').map((t, i) => ({ id: `ST${i + 1}`, cat: 'tree', type: 'tree', label: t.label, x: t.x, y: t.y, h: t.h, r: t.r, spec: '현장', anchorTree: true, stake: true })));   // 규칙 8 가로수 (삼발이 지주)
-    for (const o of [...m.objects, ...extraTrees]) {
+    for (const o of [...m.objects, ...extraTrees(opts0.anchors, zones.props)]) {
       if (o.deleted) continue;
       if (o.cat === 'tree' && !o.anchorTree && treeOv(o)?.remove) continue;   // 앵커 remove: 도면에는 있으나 현장에 없는 나무 (화면에서만 뺌)
       const [X, Z] = P(o.x, o.y);
@@ -1380,15 +1373,19 @@ export function mount(el, opts0) {
       }
       if (pr.type === 'crosswalk' || pr.type === 'hump') { roadMark(pr, X, Z); continue; }
       if (pr.type === 'fence') { fenceSegs.push(pr); continue; }
-      if (pr.type === 'streettree') continue;   // 수목 묶음에서 그림
+      if (pr.type === 'streettree' || pr.type === 'bgtree') continue;   // 수목 묶음에서 그림
       const gk = ruleKey(pr), pm = gk && GLB.get(gk) ? GLB.place(gk, { fit: 'native' }) : null; if (!pm) continue;
-      pm.position.set(X, groundAt(pr.x, pr.y), Z); pm.rotation.y = (pr.rot || 0) * Math.PI / 180; if (pr.scale) pm.scale.x = pr.scale; if (pr.mirror) pm.scale.z *= -1; dyn.add(pm);
+      pm.position.set(X, groundAt(pr.x, pr.y), Z); pm.rotation.y = (pr.rot || 0) * Math.PI / 180; if (pr.scale) pm.scale.x = pr.scale;
+      if (pr.s) { const sc = Array.isArray(pr.s) ? pr.s : [pr.s, pr.s, pr.s]; pm.scale.set(pm.scale.x * sc[0], pm.scale.y * sc[1], pm.scale.z * sc[2]); }   // 앵커 크기 배율 (현장 사진 비례)
+      if (pr.mirror) pm.scale.z *= -1; dyn.add(pm);
     }
     if (fenceSegs.length) fences(fenceSegs);
     for (const c of present ? [] : conf) {
-      const o = m.objects.find((q) => q.id === c.a); if (!o || o.deleted) continue;
-      const [X, Z] = P(o.x, o.y);
-      ring(X, Z, (o.r || Math.max(o.w, o.d) / 2) + 0.4, c.sev === '충돌' ? C.conflict : 0xe8b43a, 0.09, 0.18);
+      const o = c.a ? m.objects.find((q) => q.id === c.a) : null;
+      if (o && o.deleted) continue;
+      if (!o && !(c.cause === 'anchor' && c.x != null && c.kind !== '동선 확보' && c.kind !== '계단 확보')) continue;   // 도면 객체가 아닌 충돌(앵커끼리 등)은 그 자리에 링 (치운 주차면은 링 없음)
+      const [X, Z] = o ? P(o.x, o.y) : P(c.x, c.y);
+      ring(X, Z, (o ? (o.r || Math.max(o.w, o.d) / 2) : (c.r || 2)) + 0.4, c.sev === '충돌' ? C.conflict : 0xe8b43a, 0.09, 0.18);
     }
     if (sel && !present) {
       const o = m.objects.find((q) => q.id === sel);
@@ -1429,10 +1426,16 @@ export function mount(el, opts0) {
     }
     return P(best.x, my);
   };
+  let walkFrame = null, walkFrameData, walkFrameMode;
   const views = {
     oblique: () => { const tall = kind === 'apt' && (R > 120 || buildings.some((a) => a.floors));   // 큰 단지·층수 표기 도면: 고층 동이 조경을 가리지 않게 더 위에서
       const dir = new THREE.Vector3(-0.3, tall ? 2.6 : 1.15, tall ? 0.7 : 0.85), d = fit(SW + 6, SH + 6) * (camera.aspect < 1 ? 1.15 : 1.12); return { pos: dir.normalize().multiplyScalar(d).add(new THREE.Vector3(0, 0, 3)).toArray(), target: [0, 0, 3] }; },
-    top: () => ({ pos: [0, fit(SW + 2, SH + 2) + 1, 0.01], target: [0, 0, 0] }),
+    top: () => {
+      if (!walkFrame) return { pos: [0, fit(SW + 2, SH + 2) + 1, 0.01], target: [0, 0, 0] };
+      const { minX, maxX, minZ, maxZ } = walkFrame;
+      const x = (minX + maxX) / 2, z = (minZ + maxZ) / 2;
+      return { pos: [x, fit(maxX-minX+12, maxZ-minZ+12) + Math.max(5, (TER?.max - TER?.base) || 0), z+0.01], target: [x, 0, z] };
+    },
     eye: () => { const v = eyeSpot() || { pos: [0, 1.6, SH / 2 + (kind === 'villa' ? -1 : 2)], target: [0, 1.4, 0] }; v.pos[1] += TY(v.pos[0], v.pos[2]); v.target[1] += TY(v.target[0], v.target[2]); return v; },   // 땅 높이 + 눈높이   // 주택은 울타리 안쪽에서
     floor: (n = 3) => {
       const K = KIND[kind], y = Math.max(1.6, Math.min(n, kind === 'apt' ? maxFloors : K.floors) * K.fh - 1.4), front = frontAt();
@@ -1492,7 +1495,7 @@ export function mount(el, opts0) {
 
   // ---------- 누르기: 객체 고르기 / 땅 좌표
   const ray = new THREE.Raycaster(); ray.layers.enable(LABEL_LAYER); const ndc = new THREE.Vector2(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-  function hitAt(ev) {
+  function hitAt(ev, inspect = false) {
     const b = renderer.domElement.getBoundingClientRect();
     ndc.set(((ev.clientX - b.left) / b.width) * 2 - 1, -((ev.clientY - b.top) / b.height) * 2 + 1);
     ray.setFromCamera(ndc, camera);
@@ -1502,12 +1505,12 @@ export function mount(el, opts0) {
     let pt = ray.ray.intersectPlane(floor, g) ? { x: g.x + cx, y: cy - g.z } : null;
     if (pt && TER) for (let k = 0; k < 4; k++) { floor.constant = -TY(g.x, g.z); if (!ray.ray.intersectPlane(floor, g)) break; pt = { x: g.x + cx, y: cy - g.z }; }   // 지형: 땅 높이 면으로 몇 번 고쳐 맞춤
     floor.constant = 0;
-    return { id, pt };
+    return { id, pt, receiver: inspect ? analysis?.pick(ray, hit?.distance ?? Infinity) : null };
   }
   let down = null;
   const cv = renderer.domElement;
   const onDown = (ev) => { down = { x: ev.clientX, y: ev.clientY, t: performance.now() }; };
-  const onUp = (ev) => { if (!down) return; const mv = Math.hypot(ev.clientX - down.x, ev.clientY - down.y), dt = performance.now() - down.t; down = null; if (mv < 8 && dt < 700 && onPick) onPick(hitAt(ev)); };
+  const onUp = (ev) => { if (!down) return; const mv = Math.hypot(ev.clientX - down.x, ev.clientY - down.y), dt = performance.now() - down.t; down = null; if (mv < 8 && dt < 700 && onPick) onPick(hitAt(ev, true)); };
   const onMove = (ev) => { if (ev.pointerType === 'mouse' && !ev.buttons && onHover) { onHover(hitAt(ev)); invalidate(); } };
   cv.addEventListener('pointerdown', onDown); cv.addEventListener('pointerup', onUp); cv.addEventListener('pointermove', onMove);
 
@@ -1750,7 +1753,7 @@ export function mount(el, opts0) {
   function ensure(m) {
     GLB.loadSpecies().then(() => {   // 수종 목록을 읽은 뒤에 필요한 모형을 정함
       if (disposed) return;
-      const keys = [...surfs.map((q) => q[1]), ...zoneLayers.map((q) => q.key), ...new Set(zones.props.map(ruleKey).filter(Boolean)), ...m.objects.filter((o) => !o.deleted).map(glbKey).filter(Boolean), ...zones.props.filter((q) => q.type === 'streettree').map((q) => glbKey({ type: 'tree', label: q.label, x: q.x, y: q.y })).filter(Boolean), ...(m.objects.some((o) => o.type === 'play') ? ['ground:play_teal'] : []),
+      const keys = [...surfs.map((q) => q[1]), ...zoneLayers.map((q) => q.key), ...new Set(zones.props.map(ruleKey).filter(Boolean)), ...m.objects.filter((o) => !o.deleted).map(glbKey).filter(Boolean), ...zones.props.filter((q) => q.type === 'streettree' || q.type === 'bgtree').map((q) => glbKey({ type: /소나무/.test(q.label) ? 'conifer' : 'tree', label: q.label, x: q.x, y: q.y, h: q.h })).filter(Boolean), ...(m.objects.some((o) => o.type === 'play') ? ['ground:play_teal'] : []),
         ...(hedgeAreas.length ? ['ground:hedge', 'ground:mulch'] : []), ...(pavingAreas.length ? ['ground:curb'] : [])];
       const finish = () => { applySurfaces(); buildShrubs(); buildCurbs(); invalidate(true); };
       if (keys.every((k) => GLB.get(k))) { finish(); if (!el.__glbReady) { el.__glbReady = true; draw(curModel, lastConf, lastSel); } return; }   // 처음 한 번은 수종 형상으로 다시 그림
@@ -1758,10 +1761,33 @@ export function mount(el, opts0) {
     });
   }
   ensure(model);
+  analysis = analysisLayer(scene, P, TY, invalidate);
 
   return {
     update(m, opts = {}) { curModel = m; draw(m, opts.conflicts || [], opts.selected || null); ensure(m); },
+    // 규칙 배치·현장 앵커와의 충돌: 앵커끼리·앵커와 도면, 겹쳐 놓은 소방구역 (zones.conflicts) + 사용자가 옮기거나 더한 객체가 그 시설과 겹침 (Zones.clash)
+    zoneConflicts: (m) => zones.conflicts.concat(Zones.clash(zones, (m || curModel).objects)),
+    zoneHits: (o) => Zones.clash(zones, [{ ...o, origin: 'field' }]),
+    cleared: () => clearedIds,
     setView, focus, setGhost,
+    setAnalysis(data, mode, door) {
+      // 창틀·발코니가 분석면 앞을 덮지 않게 일조 모드에서는 층별 분석 외피와 기존 동 이름표를 그린다.
+      const facadeMode = !!data?.solar?.receivers.buildings.length && !!data.solar.periods[mode];
+      for (const part of ctx.children) if (!part.isSprite) part.visible = !facadeMode;
+      analysis.show(data, mode, door);
+      const walk = mode === 'walk' || mode === 'accessible' ? data?.walk : null;
+      if (walk !== walkFrameData || (walk && mode !== walkFrameMode)) {
+        const hadFrame = walkFrame;
+        walkFrameData = walk; walkFrameMode = mode; walkFrame = null;
+        for (const door of walk?.doors || []) for (const [x,y] of (mode === 'accessible' ? door.bfPath : door.path) || []) {
+          const [X,Z] = P(x,y);
+          walkFrame ||= { minX: -SW/2, maxX: SW/2, minZ: -SH/2, maxZ: SH/2 };
+          walkFrame.minX = Math.min(walkFrame.minX, X); walkFrame.maxX = Math.max(walkFrame.maxX, X);
+          walkFrame.minZ = Math.min(walkFrame.minZ, Z); walkFrame.maxZ = Math.max(walkFrame.maxZ, Z);
+        }
+        if (last === 'top' && (walkFrame || hadFrame)) setView('top');
+      }
+    },
     setStakes(on) { stakesOn = !!on; draw(curModel, lastConf, lastSel); },
     setParcels(on) { if (parcelLines) { parcelLines.visible = !!on; invalidate(); } },
     hasParcels: () => !!parcelLines,
@@ -1771,6 +1797,7 @@ export function mount(el, opts0) {
     view: () => last,
     snapshot: () => renderer.domElement.toDataURL('image/png'),
     dispose() {
+      analysis.dispose();
       cv.removeEventListener('pointerdown', onDown); cv.removeEventListener('pointerup', onUp); cv.removeEventListener('pointermove', onMove);
       renderer.setAnimationLoop(null); ro.disconnect(); controls.dispose();
       window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); window.removeEventListener('blur', onBlur); document.removeEventListener('pointerdown', onDocDown, true);

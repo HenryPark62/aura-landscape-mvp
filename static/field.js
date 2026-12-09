@@ -65,10 +65,12 @@
   function recompute() {
     S.changes.forEach((c, i) => { c.n = i + 1; });
     CUR = C.applyChanges(MODEL, S.changes);
+    const clr = viewer && viewer.cleared ? viewer.cleared() : null;   // 현장 보행 동선(앵커 walks) 확보로 치운 도면 객체: 기준 판정·충돌에서도 뺌
+    if (clr && clr.size) CUR = { ...CUR, objects: CUR.objects.map((o) => (clr.has(o.id) && !o.deleted ? { ...o, deleted: true, cleared: true } : o)) };
     // 법령 기준(law.js): 단지 설정(지자체·용도지역·세대수·대지면적)으로 의무 조경면적을 정하고, 도면 엔진도 같은 값으로 계산
     const base = C.checks(CUR), l0 = L.evaluate(CUR, S.site);
     GUIDE = { ...C.GUIDE, landscapeRatio: { ...C.GUIDE.landscapeRatio, value: base.site_m2 ? l0.duty_m2 / base.site_m2 : C.GUIDE.landscapeRatio.value } };
-    CONF = C.conflicts(CUR, GUIDE);
+    CONF = C.conflicts(CUR, GUIDE).concat(viewer && viewer.zoneConflicts ? viewer.zoneConflicts(CUR) : []);   // + 규칙 배치·현장 앵커와의 충돌 (3D를 연 뒤)
     CK = C.checks(CUR, GUIDE);
     LAW = L.evaluate(CUR, S.site, { walk: CK.items.find((i) => i.key === 'walkWidth') });
     const sk = JSON.stringify(S.site);   // 원 설계의 판정 (현장 변경 전후 비교용): 도면이나 단지 설정이 바뀔 때만 다시 계산
@@ -76,6 +78,7 @@
     PROC = L.procedure(MODEL, S.changes, C.TYPES);
     ADV = null;   // 옵션 탭을 열 때 계산
   }
+  const CAUSE = { field: '현장 변경', design: '원 설계', anchor: '현장 앵커·규칙 배치' };
   let GUIDE = C.GUIDE, LAW = null, LAW0 = null, LAW0key = null, LAW0site = '', PROC = null;
   const SPACING = ['buildingClear', 'utilityClear', 'treeSpacing'];   // 이격 기준(사내 가이드)은 도면 엔진 판정을 그대로 씀
   const spacing = () => CK.items.filter((i) => SPACING.includes(i.key));
@@ -93,6 +96,7 @@
   }
 
   // ------------------------------------------------------------ 헤더
+  function syncReview() { window.AuraSiteReview.sync(MODEL, ANCHORS, S.profile.kind, S.changes); }
   function renderTop() {
     document.getElementById('steps').innerHTML = STEPS.map(([n, t]) => `<li><button class="step ${S.step === n ? 'now' : S.step > n ? 'done' : ''}" data-go="${n}" ${n > 1 && !MODEL ? 'disabled' : ''}><span class="num">${n}</span>${t}</button></li>`).join('');
     document.getElementById('roles').innerHTML = ROLES.map(([k, t]) => `<button data-role="${k}" aria-pressed="${S.role === k}">${t}</button>`).join('');
@@ -230,7 +234,7 @@
       busy(null);
       if (viewer) { viewer.dispose(); viewer = null; }
       const st = document.getElementById('stage');
-      if (st && S.step === 2) { st.innerHTML = '<p class="viewer-msg">3D 불러오는 중…</p>'; loadViewer(); } else render();
+      if (st && S.step === 2) { st.innerHTML = '<p class="viewer-msg">3D 불러오는 중…</p>'; loadViewer(); renderSide(); } else render();
       return;
     }
     // 현장 앵커(.json): 도면에서 알 수 없는 출입구·문주·방음벽 위치 (구획 계층 zones.js가 씀). 도면과 함께 올리거나 따로 더함
@@ -241,7 +245,7 @@
         if (mapFiles.length && MODEL) { try { await applyMaps(mapFiles); } catch (e) { msg = `수치지도를 읽지 못함: ${e.message}`; } busy(null); }
         if (viewer) { viewer.dispose(); viewer = null; }
         const st = document.getElementById('stage');
-        if (st && S.step === 2) { st.innerHTML = '<p class="viewer-msg">3D 불러오는 중…</p>'; loadViewer(); } else render();
+        if (st && S.step === 2) { st.innerHTML = '<p class="viewer-msg">3D 불러오는 중…</p>'; loadViewer(); renderSide(); } else render();
         return;
       }
     } else if (!append) { ANCHORS = null; try { await IDB.put('anchors', null); } catch { /* 저장 못 해도 이번 화면에서는 씀 */ } }   // 새 도면 묶음: 다른 단지 앵커가 섞이지 않게
@@ -273,24 +277,44 @@
   }
   // 가상 예시 단지: 배경도 + 식재계획도 + 시설물계획도 (외부참조로 묶인 실무 구성)
   // 가상 노후 단지 (1990년 준공 가정) 전후: 현황 / 리모델링 조경 계획 (tools/make_old_set.py)
-  const SETS = {
-    set: { dir: 'set', names: ['BASE', 'L-01 식재계획도', 'L-02 시설물계획도'], label: '예시 단지 조경 도면 묶음' },
-    // 단지 설정도 함께: 504세대, 보유 차량 세대당 1.25대 (주차면 0.84대/세대라 현황은 차로에 이중주차, 계획은 지하주차장)
-    'old-before': { dir: 'old/before', names: ['BASE', 'L-01 식재현황도', 'L-02 시설물현황도'], label: '가상 노후 단지 현황 (1990년 준공 가정)', site: { households: 504, carsPer: 1.25, built: 1990 } },
-    'old-after': { dir: 'old/after', names: ['BASE', 'L-01 식재계획도', 'L-02 시설물계획도'], label: '가상 노후 단지 리모델링 조경 계획', site: { households: 504, carsPer: 1.25, built: 1990 } },
+  //   단지 설정도 함께: 504세대, 보유 차량 세대당 1.25대 (주차면 0.84대/세대라 현황은 차로에 이중주차, 계획은 지하주차장), 준공 1990 (구축 외벽)
+  //   예시 앵커: 단지 밖 도로 (남쪽 왕복 4차로, 서쪽 왕복 2차로) → 보행 분석·경계 처리
+  const SAMPLE_WALK = {
+    exampleWalk: true,
+    mapRoads: [{ pts: [[-6, -50], [-6, 130]], width: 8, lanes: 2, edge: [4, 4], walk: [3, 3] }],
+    objects: [{ type: 'pedgate', x: 0, y: 40 }],
   };
+  const OLD_WALK = {
+    exampleWalk: true,
+    mapRoads: [
+      { pts: [[-150, -12], [-8, -12]], width: 20, lanes: 4, edge: [10, 10], walk: [3, 3] },
+      { pts: [[-8, -12], [380, -12]], width: 20, lanes: 4, edge: [10, 10], walk: [3, 3] },
+      { pts: [[-8, -12], [-8, 330]], width: 12, lanes: 2, edge: [6, 6], walk: [3, 3] },
+    ],
+  };
+  const SETS = {
+    set: { dir: 'set', names: ['BASE', 'L-01 식재계획도', 'L-02 시설물계획도'], label: '예시 단지 조경 도면 묶음', anchors: SAMPLE_WALK },
+    'old-before': { dir: 'old/before', names: ['BASE', 'L-01 식재현황도', 'L-02 시설물현황도'], label: '가상 노후 단지 현황 (1990년 준공 가정)', anchors: OLD_WALK, site: { households: 504, carsPer: 1.25, built: 1990 } },
+    'old-after': { dir: 'old/after', names: ['BASE', 'L-01 식재계획도', 'L-02 시설물계획도'], label: '가상 노후 단지 리모델링 조경 계획', anchors: OLD_WALK, site: { households: 504, carsPer: 1.25, built: 1990 } },
+  };
+  async function setSampleAnchors(anchors = null) {
+    ANCHORS = anchors;
+    await IDB.put('anchors', anchors).catch(() => {});
+  }
   async function openSampleSet(key = 'set') {
     const st = SETS[key];
     busy(`${st.label} 도면 ${st.names.length}장 읽는 중`); await tick();
     const files = await Promise.all(st.names.map(async (n) => ({ name: n, input: new Uint8Array(await (await fetch(`static/sample/${st.dir}/${encodeURIComponent(n)}.dxf`)).arrayBuffer()) })));
     S.layerMap = {}; S.changes = []; S.sel = null; msg = null;
     if (st.site) S.site = { ...st.site };
+    await setSampleAnchors(st.anchors || null);
     openSet(files, st.label); await storeFiles();
     busy(null); render();
   }
   async function openSample() {
     const res = await fetch('static/sample/sample_site.dxf');
     S.layerMap = {}; S.changes = []; S.sel = null;
+    await setSampleAnchors();
     openDrawing(new Uint8Array(await res.arrayBuffer()), '예시단지 중앙광장 조경 계획도');
     await storeFiles();
     render();
@@ -306,7 +330,15 @@
           <div class="f-kindbar" id="kindbar" role="group" aria-label="단지 종류"></div>
           <div class="f-stats" id="status"></div>
           <div class="f-canvas-wrap"><div class="f-canvas" id="stage"><p class="viewer-msg">3D 불러오는 중…</p></div>
-          <div class="f-views" id="views"></div></div>
+          <div class="f-views" id="views"></div>
+          <label class="f-analysis-mode" hidden>분석 보기 <select id="analysis-mode">
+            <option value="">기본 3D</option>
+            <optgroup label="환산 일조시간"><option value="spring">봄 일조 · 3월 21일</option><option value="summer">여름 일조 · 6월 21일</option><option value="winter">겨울 일조 · 12월 21일</option></optgroup>
+            <optgroup label="현관 → 외부 보도"><option value="walk">보행 동선</option><option value="accessible">무장애 동선</option></optgroup>
+          </select></label></div>
+          <p id="analysis-legend" class="small" role="status" hidden></p>
+          <div id="walk-detail" class="f-walk-detail" hidden></div>
+          <div id="solar-detail" class="f-solar-detail" hidden></div>
           <p class="f-hint" id="hint"></p>
         </section>
         <aside class="f-side" id="side"></aside>
@@ -319,19 +351,32 @@
     const el = document.getElementById('kindbar'); if (!el) return;
     el.innerHTML = C.KINDS.map((k) => `<button data-prof="kind" data-v="${k.key}" aria-pressed="${S.profile.kind === k.key}">${k.label}</button>`).join('');
   }
+  let viewerRequest = 0, viewerGates;
+  const gateKey = (m) => JSON.stringify(m.objects.filter((o) => !o.deleted && /^(pedgate|gate)$/.test(o.type)).map((o) => [o.type, o.x, o.y]));
   async function loadViewer() {
-    const box = document.getElementById('stage');
+    const request = ++viewerRequest, box = document.getElementById('stage');
+    viewerFailed = false;
     try {
       view3d = view3d || await import('./site3d.js');
-      if (S.step !== 2 || !document.getElementById('stage')) return;
+      if (S.step !== 2 || request !== viewerRequest || document.getElementById('stage') !== box) return;
       box.innerHTML = '';
       viewer = view3d.mount(box, { model: CUR, conflicts: CONF, selected: S.sel, onPick, onHover, kind: S.profile.kind, present: S.present, anchors: ANCHORS, parcels: S.parcelsOn !== false, cars: { perHousehold: S.site.carsPer, households: S.site.households }, built: S.site.built });
+      viewerGates = gateKey(CUR);
       if (S.present) viewer.setPresent(true);
-    } catch (e) { box.innerHTML = '<p class="viewer-msg">이 기기에서는 3D를 열 수 없음. 인터넷 연결을 확인해 주세요.</p>'; }
+      if (viewer.zoneConflicts && viewer.zoneConflicts(CUR).length) refresh();   // 규칙 배치·앵커 충돌을 개수·목록·3D 표시에 더함
+      renderOverlay();
+    } catch (e) {
+      if (request !== viewerRequest || document.getElementById('stage') !== box) return;
+      viewerFailed = true;
+      box.innerHTML = '<p class="viewer-msg">이 기기에서는 3D를 열 수 없음. 인터넷 연결을 확인해 주세요.</p>';
+      renderOverlay();
+    }
   }
   function refresh(opts = {}) {
     recompute();
-    if (viewer) viewer.update(CUR, { conflicts: CONF, selected: S.sel });
+    if (viewer && viewerGates !== gateKey(CUR)) {
+      viewer.dispose(); viewer = null; loadViewer();
+    } else if (viewer) viewer.update(CUR, { conflicts: CONF, selected: S.sel });
     renderStatus(); renderSide(opts); save();
   }
   function renderStatus() {
@@ -342,11 +387,92 @@
     const hint = document.getElementById('hint');
     if (hint) hint.textContent = S.tool ? `${C.TYPES[S.tool].label}: 놓을 자리를 누름 · 다시 누르면 계속 놓음` : S.moving ? `${S.sel}: 옮길 자리를 누름` : (matchMedia('(pointer: fine)').matches ? '객체를 누르면 선택 · 끌어서 돌리기, 휠로 확대 · WASD 이동, Q/E 높이, 화살표 둘러보기(고른 객체는 옮기기), Shift 빠르게' : '객체를 누르면 선택 · 끌어서 돌리기, 두 손가락으로 확대');
   }
+  let overlayRequest = 0, viewerFailed = false;
+  let walkTarget = null, walkBase;
+  let solarTarget = 0, solarFloor = 1, solarSelection, solarBase, pickedSurface, pickedData;
+  async function renderOverlay() {
+    const control = document.getElementById('analysis-mode'), legend = document.getElementById('analysis-legend');
+    if (!control) return;
+    const mode = control.value, request = ++overlayRequest;
+    const detail = document.getElementById('solar-detail');
+    const walkDetail = document.getElementById('walk-detail');
+    detail.hidden = true;
+    walkDetail.hidden = true;
+    legend.hidden = !mode;
+    const review = window.AuraSiteReview;
+    if (!mode || !review.result) viewer?.setAnalysis(null, '');
+    if (!mode) return;
+    if (!review.result) legend.textContent = '도면 분석 중…';
+    if (!await review.ready(CUR, true) || request !== overlayRequest || !control.isConnected) return;
+    const data = review.result;
+    if (data !== pickedData) { pickedData = null; pickedSurface = null; }
+    if (walkBase !== MODEL) { walkBase = MODEL; walkTarget = null; }
+    if (walkTarget != null && !data?.walk.doors?.some(d => d.id === walkTarget)) walkTarget = null;
+    viewer?.setAnalysis(data, mode, walkTarget);
+    let text;
+    if (!data) text = review.failure || '분석 결과를 불러오지 못했습니다.';
+    else if (mode === 'walk' || mode === 'accessible') {
+      const w = data.walk;
+      const reached = mode === 'walk' ? w.metrics?.reached : w.metrics?.bf;
+      text = w.note ? (w.doors?.length ? '회색 표식은 추정 현관입니다. ' : '') + w.note :
+        `${w.example ? '가상 보도·출입구 · ' : ''}${reached}/${w.doors.length}곳 연결 · 번호 표식을 누르면 현관별 경로를 강조합니다.`;
+      if (!w.note && mode === 'accessible' && !w.hasTerrain) text += ' · 지형 미입력, 평지 가정';
+      walkDetail.innerHTML = review.walkOverlay(w, mode === 'accessible', walkTarget);
+      walkDetail.hidden = !walkDetail.innerHTML;
+    } else {
+      const p = data.solar?.periods[mode];
+      text = !p ? data.solarError :
+        `${{spring:'일출~일몰', summer:'10~16시', winter:'9~15시'}[mode]} 환산 일조 · 남색 0시간 → 노랑 ${p.daylight}시간 · 외벽이나 수목·시설 상단 표식을 눌러 시간 확인`;
+      if (p) {
+        const r = data.solar.receivers;
+        if (solarBase !== MODEL) { solarBase=MODEL; solarTarget=0; solarFloor=1; solarSelection=null; }
+        if (solarSelection !== S.sel) {
+          solarSelection = S.sel;
+          const i = S.sel ? r.tops.findIndex(o=>o.id===S.sel) : -1;
+          if (i>=0) solarTarget=r.buildings.length+i;
+        }
+        solarTarget=Math.min(solarTarget,Math.max(0,r.buildings.length+r.tops.length-1));
+        detail.innerHTML = review.receiverHtml(data.solar,mode,solarTarget,solarFloor);
+        if (pickedData === data && pickedSurface?.target === solarTarget && (pickedSurface.probe != null || pickedSurface.roof)) {
+          const value = pickedSurface.roof ? r.buildings[solarTarget].summary[mode].roof : r.periods[mode][pickedSurface.probe];
+          if (Number.isFinite(value)) text += ` · 선택한 ${pickedSurface.roof?'옥상':'외벽 구간'} ${value.toFixed(2)}시간`;
+        }
+        detail.hidden = !detail.innerHTML;
+      }
+    }
+    legend.textContent = viewerFailed ? '3D 표시를 열 수 없습니다. 검토 탭에서 분석을 확인하세요. ' + text : text;
+  }
+  // 분석 보기: 일조·동선 메뉴 (시점 메뉴와 같은 방식). 고른 값은 숨긴 #analysis-mode에 넣어 분석 표시·범례·검토 탭이 그대로 읽음.
+  //  3D 분석 표시는 한 번에 하나라 한쪽을 켜면 다른 쪽은 꺼짐
+  const ANALYSIS_MENUS = [
+    { key: 'sun', name: '일조', title: '계절별 환산 일조시간 (지면·외벽·시설 상단)', items: [['spring', '봄 · 3월 21일'], ['summer', '여름 · 6월 21일'], ['winter', '겨울 · 12월 21일']],
+      icon: '<span class="f-emoji" aria-hidden="true">☀️</span>' },
+    { key: 'walk', name: '동선', title: '공동현관 → 단지 밖 보도 경로', items: [['walk', '보행 동선'], ['accessible', '무장애 동선']],
+      icon: '<span class="f-emoji" aria-hidden="true">🚶</span>' },
+  ];
+  const analysisMode = () => (document.getElementById('analysis-mode') || {}).value || '';
+  function analysisMenu(M) {
+    const cur = analysisMode(), on = M.items.find(([k]) => k === cur);
+    const state = on ? on[1].split(' · ')[0].replace(' 동선', '') : '끔';   // 켜져 있으면 아이콘 옆에 지금 값 (여름·보행·무장애)
+    return `<div class="f-viewmenu"><button class="f-viewbtn f-iconbtn" aria-haspopup="true" aria-pressed="${!!on}" aria-label="${M.name}: ${state}" title="${M.name}: ${state} · ${M.title}">${M.icon}${on ? `<span class="f-iconstate">${state}</span>` : ''} <span aria-hidden="true">▾</span></button>`
+      + `<div class="f-viewlist" role="menu">${M.items.map(([k, t]) => `<button role="menuitemradio" data-analysis="${k}" aria-pressed="${cur === k}" aria-checked="${cur === k}">${t}</button>`).join('')}`
+      + `<button role="menuitemradio" class="f-viewpresent" data-analysis="" data-menu="${M.key}" aria-pressed="${!on}" aria-checked="${!on}">끄기</button></div></div>`;
+  }
+  function setAnalysis(mode) {
+    const s = document.getElementById('analysis-mode'); if (!s || s.value === mode) { renderViews(); return; }
+    s.value = mode; s.dispatchEvent(new Event('change', { bubbles: true }));   // 기존 처리(syncReview·renderOverlay)를 그대로 탐
+  }
   function renderViews() {
     const el = document.getElementById('views'); if (!el) return;
     const cur = viewer ? viewer.view() : 'oblique';
-    el.innerHTML = [['oblique', '비스듬히'], ['top', '위에서'], ['eye', '사람 눈높이'], ['floor', `${floorOf()}층${S.profile.kind === 'apt' ? ' 창' : ''}에서`]].map(([k, t]) => `<button data-view="${k}" aria-pressed="${cur === k}">${t}</button>`).join('')
-      + `<button data-act="present" aria-pressed="${!!S.present}" title="충돌·선택 표시를 숨기고 천천히 돌아봄">발표 보기</button>`;
+    // 시점 버튼 하나로 묶음: 마우스를 올리거나(키보드·터치는 눌러서 포커스) 아래로 네 시점이 펼쳐짐. 버튼 이름은 지금 시점
+    const views = [['oblique', '비스듬히'], ['top', '위에서'], ['eye', '사람 눈높이'], ['floor', `${floorOf()}층${S.profile.kind === 'apt' ? ' 창' : ''}에서`]];
+    const now = (views.find(([k]) => k === cur) || views[0])[1];
+    //  발표 보기(충돌·선택 표시를 숨기고 천천히 돌아봄)는 시점과 함께 켜고 끄는 모드라 목록 맨 아래 구분선 밑에 따로 둠. 켜짐은 항목 색으로만 표시
+    el.innerHTML = `<div class="f-viewmenu"><button class="f-viewbtn" aria-haspopup="true" title="시점 바꾸기">시점: ${now} <span aria-hidden="true">▾</span></button>`
+      + `<div class="f-viewlist" role="menu">${views.map(([k, t]) => `<button role="menuitemradio" data-view="${k}" aria-pressed="${cur === k}" aria-checked="${cur === k}">${t}</button>`).join('')}`
+      + `<button role="menuitemcheckbox" class="f-viewpresent" data-act="present" aria-pressed="${!!S.present}" aria-checked="${!!S.present}" title="충돌·선택 표시를 숨기고 천천히 돌아봄">발표 보기</button></div></div>`
+      + ANALYSIS_MENUS.map(analysisMenu).join('');
   }
   function renderSide(opts = {}) {
     const el = document.getElementById('side'); if (!el) return;
@@ -354,6 +480,9 @@
     el.innerHTML = `${selCard()}<div class="f-tabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${S.tab === k}">${t}${k === 'review' && CONF.length ? ` <span class="dot">${CONF.length}</span>` : ''}</button>`).join('')}</div>
       <div class="f-pane">${S.tab === 'option' ? optionPane() : S.tab === 'edit' ? editPane() : reviewPane()}</div>
       <div class="f-next"><button class="btn primary big" data-go="3">도면 받기 →</button></div>`;
+    syncReview();
+    renderOverlay();
+    if (S.tab === 'review') window.AuraSiteReview.draw(CUR);
     if (opts.focusReason) { const r = el.querySelector('#reason'); if (r) r.focus(); }
   }
 
@@ -442,11 +571,14 @@
   }
   function reviewPane() {
     const byCause = (k) => CONF.filter((c) => c.cause === k);
-    const list = (arr) => arr.length ? `<ul class="f-conf">${arr.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}"><button class="link" data-selid="${esc(c.a)}">${esc(c.a)}</button> <span class="tag">${esc(c.kind)}</span> ${esc(c.msg.replace(/^[^:]*: /, ''))}</li>`).join('')}</ul>` : '<p class="small muted">없음</p>';
+    const list = (arr) => arr.length ? `<ul class="f-conf">${arr.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}">${c.a ? `<button class="link" data-selid="${esc(c.a)}">${esc(c.a)}</button> ` : ''}<span class="tag">${esc(c.kind)}</span> ${esc(c.a ? c.msg.replace(/^[^:]*: /, '') : c.msg)}</li>`).join('')}</ul>` : '<p class="small muted">없음</p>';
     const design = byCause('design');   // 원 설계 충돌은 많을 수 있어 접어 둠
+    const site = byCause('anchor');     // 현장 앵커가 도면과 겹치거나, 법령상 꼭 놓아야 해서 겹쳐 놓은 규칙 배치 (허용하되 알림)
     const hard = CONF.filter((c) => c.sev === '충돌').length;
     return `${hard ? `<div class="f-resolve"><p><b>충돌 ${hard}건</b> <span class="small muted">나무·시설을 가장 가까운(10m 안) 충돌 없는 자리로 옮기고 변경 기록(검토중)으로 남김</span></p><button class="btn primary" data-act="resolveall">충돌 한 번에 정리</button></div>` : ''}
       <div class="f-group"><h3>현장 변경으로 생긴 충돌 ${byCause('field').length}</h3>${list(byCause('field'))}</div>
+      ${site.length ? `<div class="f-group"><h3>현장 앵커·규칙 배치 충돌 ${site.length}</h3>${list(site)}</div>` : ''}
+      <section class="f-group" id="site-analysis" aria-label="보행·일조 분석"></section>
       ${procBox()}
       <div class="f-group"><h3>법령 기준 <small>미달 ${LAW.counts.bad} · 확인 ${LAW.counts.check}</small></h3>${siteForm()}${lawDiff()}${checksTable(true)}</div>
       <div class="f-group">${design.length > 12 ? `<details class="f-fold"><summary><h3>원 설계에 있던 충돌 ${design.length}</h3></summary>${list(design)}</details>` : `<h3>원 설계에 있던 충돌 ${design.length}</h3>${list(design)}`}</div>`;
@@ -559,7 +691,16 @@
   }
 
   // 3D 누르기
-  function onPick({ id, pt }) {
+  function onPick({ id, pt, receiver }) {
+    if (receiver && !S.tool && !S.moving) {
+      if (receiver.door != null) {
+        walkTarget = walkTarget === receiver.door ? null : receiver.door;
+        renderOverlay(); return;
+      }
+      solarSelection=S.sel; solarTarget=receiver.target; solarFloor=receiver.floor || 1;
+      pickedSurface=receiver; pickedData=window.AuraSiteReview.result;
+      renderOverlay(); return;
+    }
     if (S.tool) {
       if (!pt || !C.geom.inPoly([pt.x, pt.y], MODEL.boundary)) { flash('대지 밖'); return; }
       addAt(S.tool, pt.x, pt.y);
@@ -596,7 +737,8 @@
     if (!pt) { viewer.setGhost(null); return; }
     const type = S.tool || (CUR.objects.find((o) => o.id === S.sel) || {}).type;
     const t = C.TYPES[type]; if (!t) return;
-    const bad = S.tool ? C.placeCheck(CUR, type, pt.x, pt.y) : C.moveCheck(CUR, S.sel, pt.x, pt.y);
+    const zh = viewer.zoneHits ? viewer.zoneHits(S.tool ? { id: '새 객체', type, cat: t.cat, w: t.w, d: t.d, r: t.r, x: pt.x, y: pt.y } : { ...CUR.objects.find((o) => o.id === S.sel), x: pt.x, y: pt.y }) : [];
+    const bad = (S.tool ? C.placeCheck(CUR, type, pt.x, pt.y) : C.moveCheck(CUR, S.sel, pt.x, pt.y)).concat(zh);   // 규칙 배치·앵커 시설과 겹쳐도 미리보기를 빨갛게
     viewer.setGhost({ x: pt.x, y: pt.y, r: t.r || Math.max(t.w, t.d) / 2, h: Math.min(t.h || 1, 4), ok: !bad.filter((c) => c.sev === '충돌').length });
   }
   let flashT = null;
@@ -643,7 +785,7 @@
           <h2 class="f-h2">기준 검토</h2>
           ${checksTable(false)}
           <h2 class="f-h2">남은 충돌 ${CONF.length}</h2>
-          ${CONF.length ? `<ul class="f-conf">${CONF.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}"><span class="tag">${c.cause === 'field' ? '현장 변경' : '원 설계'}</span> ${esc(c.msg)}</li>`).join('')}</ul>` : '<p class="small muted">없음</p>'}
+          ${CONF.length ? `<ul class="f-conf">${CONF.map((c) => `<li class="${c.sev === '충돌' ? 'bad' : 'mid'}"><span class="tag">${CAUSE[c.cause] || '원 설계'}</span> ${esc(c.msg)}</li>`).join('')}</ul>` : '<p class="small muted">없음</p>'}
           ${S.profile.age || S.profile.region || S.profile.floor || S.profile.near.length || S.profile.life.length ? `<h2 class="f-h2">거주자 옵션</h2><p class="small">${esc(profileText())}</p>` : ''}
         </section>
       </div>`;
@@ -657,7 +799,7 @@
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
   }
-  function exportFile(kind) {
+  async function exportFile(kind) {
     const base = (S.name || '도면').replace(/[\\/:*?"<>|]/g, '_'), d = today();
     if (kind === 'revised' || kind === 'asbuilt') {
       const outs = C.exportSet(DOCS, MODEL, S.changes, { mode: kind, date: d });
@@ -668,7 +810,10 @@
       const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
       const csv = ['번호,객체,종류,내용,사유,작성,시각,승인', ...rows.map((r, i) => [`R${r.n}`, r.id, S.changes[i].op, r.what, r.reason, r.by, r.at, r.approved ? '승인' : '검토중'].map(q).join(','))].join('\r\n');
       download(`${base}_변경내역_${d}.csv`, '﻿' + csv, 'text/csv');
-    } else if (kind === 'md') download(`${base}_검토보고서_${d}.md`, reportMd(), 'text/markdown');
+    } else if (kind === 'md') {
+      syncReview();
+      if (await window.AuraSiteReview.ready(CUR)) download(`${base}_검토보고서_${d}.md`, reportMd(), 'text/markdown');
+    }
     else if (kind === 'cover') download(`${base}_전달표지_${d}.md`, coverMd(), 'text/markdown');
   }
   function alertMsg(text) { const el = document.querySelector('.f-dl'); if (!el) return; let p = el.querySelector('.f-msg'); if (!p) { p = document.createElement('p'); p.className = 'f-msg small'; el.appendChild(p); } p.textContent = text; }
@@ -726,11 +871,13 @@
       ...rows.map((r) => `| R${r.n} | ${r.id} ${r.what} | ${r.reason || '—'} | ${r.approved ? '승인' : '검토중'} |`), ''].join('\n');
   }
   function reportMd() {
+    syncReview();
     const rows = C.changeRows(MODEL, S.changes);
     return [`# ${S.name} 현장 변경 검토 보고서`, '', `- 작성: ${today()} · ${roleName()}`, `- 도면: ${(S.files || [S.name]).join(', ')} (단위 ${MODEL.units}, 대지 ${CK.site_m2}㎡, 식재지 ${CK.planting_m2}㎡)`, `- 거주자 옵션: ${profileText()}`, '',
       `## 현장 변경 ${rows.length}건`, '', '| 번호 | 내용 | 사유 | 작성 | 승인 |', '|---|---|---|---|---|', ...rows.map((r) => `| R${r.n} | ${r.id} ${r.what} | ${r.reason || '—'} | ${r.by} ${r.at} | ${r.approved ? '승인' : '검토중'} |`), '',
+      ...window.AuraSiteReview.markdown(),
       '## 입주민 의견', '', ...voiceMd(), '',
-      `## 충돌 ${CONF.length}건`, '', ...(CONF.length ? CONF.map((c) => `- [${c.sev}·${c.cause === 'field' ? '현장 변경' : '원 설계'}] ${c.msg}`) : ['- 없음']), '',
+      `## 충돌 ${CONF.length}건`, '', ...(CONF.length ? CONF.map((c) => `- [${c.sev}·${CAUSE[c.cause] || '원 설계'}] ${c.msg}`) : ['- 없음']), '',
       '## 변경 절차 (공동주택관리법)', '', ...(PROC.tier === 'none' ? ['- 변경 없음'] : [`- 판정: **${PROC.label}** · ${PROC.how}`, ...PROC.reasons.map((r) => `- ${r}`), `- 근거: ${PROC.basis}`]), '',
       '## 법령 기준', '', `- 단지 설정: ${L.REGIONS[LAW.site.region].label}, ${L.ZONES[LAW.site.zone].label}, ${LAW.site.households ? `${LAW.site.households}세대` : '세대수 미입력'}, 대지 ${LAW.site_m2}㎡, 의무 조경면적 ${LAW.duty_m2}㎡ (${Math.round(LAW.ratio * 1000) / 10}%)`, '',
       '| 구분 | 항목 | 도면 값 | 기준 | 판정 | 근거 | 확인 수준 |', '|---|---|---|---|---|---|---|',
@@ -758,6 +905,7 @@
     if (d.act === 'print') { window.print(); return; }
     if (d.act === 'parcels') { S.parcelsOn = S.parcelsOn === false; if (viewer) viewer.setParcels(S.parcelsOn); renderSide(); save(); return; }   // 지적선 켜기·끄기 (앵커 parcels)
     if (d.act === 'present') { S.present = !S.present; if (viewer) viewer.setPresent(S.present); renderViews(); save(); return; }
+    if (d.analysis !== undefined) { const M = ANALYSIS_MENUS.find((q) => q.key === d.menu); if (d.analysis === '' && M && !M.items.some(([k]) => k === analysisMode())) { renderViews(); return; } setAnalysis(d.analysis); return; }   // '끄기'는 그 메뉴가 켜져 있을 때만
     if (d.view) { if (!viewer) return; d.view === 'floor' ? viewer.setView('floor', floorOf()) : viewer.setView(d.view); setTimeout(renderViews, 0); return; }
     if (d.tab) { S.tab = d.tab; renderSide(); save(); return; }
     if (d.prof) {
@@ -813,6 +961,17 @@
   });
   document.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.id === 'analysis-mode') { syncReview(); renderOverlay(); renderViews(); return; }
+    if (t.id === 'walk-entrance') {
+      walkTarget = t.value === '' ? null : +t.value;
+      renderOverlay().then(() => document.getElementById(t.id)?.focus()); return;
+    }
+    if (t.id === 'solar-target' || t.id === 'solar-floor') {
+      pickedSurface=null;
+      if (t.id === 'solar-target') { solarTarget=+t.value; solarFloor=1; }
+      else solarFloor=+t.value;
+      renderOverlay().then(()=>document.getElementById(t.id)?.focus()); return;
+    }
     if (t.dataset.site) {
       const k = t.dataset.site, v = t.value.trim();
       if (k === 'region' || k === 'zone') S.site[k] = v;

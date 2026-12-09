@@ -48,4 +48,12 @@ t('대지 경계 밖은 평균에 넣지 않음', () => {
   const r = T.build(m, { terrain: g }); assert.ok(r.base < 93 && r.max <= 95 + 1e-9);
 });
 
+t('동 바닥 높이: terrain.footprintHeights와 zones.buildingBase가 같음 (일조 분석과 3D·현관 계단이 같은 바닥)', () => {
+  const Zb = fs.readFileSync(path.join(ROOT, 'static/zones.js'));
+  return import('data:text/javascript;base64,' + Zb.toString('base64')).then((Zm) => {
+    const pts = [[0, 0], [40, 0], [40, 12], [25, 12], [25, 16], [0, 16]], g = (x, y) => Math.sin(x * 0.13) * 2 + y * 0.07;
+    assert.deepEqual(T.footprintHeights(pts, g), Zm.buildingBase(pts, g));
+  });
+});
+await new Promise((r) => setTimeout(r, 0));
 console.log(`terrain ok ${n}`);

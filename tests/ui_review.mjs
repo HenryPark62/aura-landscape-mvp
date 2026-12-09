@@ -100,7 +100,79 @@ async function until(expr, what) {
   throw new Error('기다리다 시간 초과: ' + what);
 }
 
-try {
+
+async function fieldReview() {
+  await send('Runtime.enable');
+  await send('Page.navigate', { url: url + '#set' });
+  await until("document.querySelector('[data-go=\"2\"]:not([disabled])') && document.body.innerText.includes('예시 단지 조경 도면 묶음')", '예시 도면 3장');
+  const click = (selector) => js(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  await click('[data-go="2"]');
+  const overlay = (mode) => js(`(() => { const s = document.querySelector('#analysis-mode'); s.value = ${JSON.stringify(mode)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  await overlay('summer');
+  await until("document.querySelector('#analysis-legend').innerText.includes('노랑 6시간')", '검토 탭 밖에서 여름 일조');
+  await until("document.querySelector('#solar-detail')?.innerText.includes('외벽 전체 평균')", '동별 외벽 결과');
+  await js("const fl=document.querySelector('#solar-floor'); fl.selectedIndex=fl.options.length-1; fl.dispatchEvent(new Event('change',{bubbles:true}))");
+  await until("document.querySelector('#solar-floor').selectedIndex>0 && document.querySelector('#solar-detail strong').innerText.endsWith(document.querySelector('#solar-floor').value+'층')", '고층 일조 결과');
+  await js("const st=document.querySelector('#solar-target'); st.selectedIndex=st.options.length-1; st.dispatchEvent(new Event('change',{bubbles:true}))");
+  await until("document.querySelector('#solar-detail strong')?.innerText.includes('상단')", '수목·시설 상단 결과');
+  await overlay('walk');
+  await until("document.querySelector('#analysis-legend').innerText.includes('3/3곳 연결') && document.querySelector('#walk-entrance')?.options.length===4", '예시 도면 보도 연결');
+  await js("const door=document.querySelector('#walk-entrance');door.value='0';door.dispatchEvent(new Event('change',{bubbles:true}))");
+  await until("/외부 보도까지 [0-9.]+m/.test(document.querySelector('.f-walk-result')?.innerText)", '현관별 보행 거리');
+  await overlay('accessible');
+  await until("document.querySelector('#analysis-legend').innerText.includes('평지 가정') && document.querySelector('.f-walk-arrow.accessible') && document.querySelector('#walk-entrance').value==='0'", '무장애 경로로 전환');
+  await overlay('');
+  await until("document.querySelector('#analysis-legend').hidden && document.querySelector('#walk-detail').hidden", '기본 3D 복원');
+  // 시점 옆 일조·동선 메뉴: 메뉴로 고르면 같은 분석이 켜지고, 한쪽을 켜면 다른 쪽은 꺼짐, '끄기'로 기본 3D
+  const menuText = "[...document.querySelectorAll('#views .f-viewbtn')].map((b) => b.getAttribute('aria-label') || b.innerText).join('|')";
+  await until("!document.querySelector('.f-analysis-mode') || document.querySelector('.f-analysis-mode').offsetParent === null", '분석 선택 상자는 숨김');
+  await click('[data-analysis="winter"]');
+  await until(`(${menuText}).includes('일조: 겨울') && document.querySelector('#analysis-legend').innerText.includes('9~15시')`, '일조 메뉴로 겨울 일조');
+  await click('[data-analysis="walk"]');
+  await until(`(${menuText}).includes('동선: 보행') && (${menuText}).includes('일조: 끔') && document.querySelector('#analysis-mode').value === 'walk'`, '동선 메뉴로 바꾸면 일조는 꺼짐');
+  await click('[data-analysis=""][data-menu="walk"]');
+  await until(`(${menuText}).includes('동선: 끔') && document.querySelector('#analysis-legend').hidden`, '동선 끄기');
+  await click('button[role="tab"][data-tab="review"]');
+  await until("!!document.querySelector('.f-sun-map')", '보행·일조 계산');
+  const initial = await js("document.querySelector('#site-analysis').innerText");
+  const trees = await js("window.AuraSiteReview.result.solar.trees");
+  const summerMap = await js("document.querySelector('.f-sun-map').toDataURL()");
+  await click('.f-conf [data-selid^="T"]');
+  await click('[data-act="del"]');
+  await until(`!!document.querySelector('.f-sun-map') && window.AuraSiteReview.result.solar.trees === ${trees-1}`, '교목 삭제 후 재계산');
+  // T61은 건물과 겹쳐 지면 그늘이 늘지 않는 수목이다. 수량은 바뀌고 지도는 같다.
+  const shadedTree = await js("document.querySelector('.f-sun-map').toDataURL()");
+  await click('button[role="tab"][data-tab="edit"]');
+  await click('[data-act="undo"]');
+  await click('button[role="tab"][data-tab="review"]');
+  await until(`!!document.querySelector('.f-sun-map') && window.AuraSiteReview.result.solar.trees === ${trees}`, '교목 복원 후 재계산');
+  const treeRestored = await js("document.querySelector('.f-sun-map').toDataURL()");
+  await js("document.querySelector('#site-analysis [data-selid=\"F01\"]').closest('details').open = true");
+  await click('#site-analysis [data-selid="F01"]');
+  await click('[data-act="del"]');
+  await until("!!document.querySelector('.f-sun-map') && document.querySelector('#site-analysis').textContent.includes('차양 0개')", '파고라 삭제 후 재계산');
+  const withoutRoof = await js("document.querySelector('.f-sun-map').toDataURL()");
+  await click('button[role="tab"][data-tab="edit"]');
+  await click('[data-act="undo"]');
+  await click('button[role="tab"][data-tab="review"]');
+  await until("!!document.querySelector('.f-sun-map') && document.querySelector('#site-analysis').textContent.includes('차양 1개')", '파고라 복원 후 재계산');
+  const restored = await js("document.querySelector('.f-sun-map').toDataURL()");
+  await click('[data-season="winter"]');
+  const winterMap = await js("document.querySelector('.f-sun-map').toDataURL()");
+  await click('[data-go="3"]');
+  await js(`HTMLAnchorElement.prototype.click = function () { if (this.download) window.__report = fetch(this.href).then(r => r.text()); }`);
+  await click('[data-dl="md"]');
+  const report = await js('window.__report');
+  await click('[data-go="2"]');
+  await click('[data-prof="kind"][data-v="villa"]');
+  await until("!!document.querySelector('.f-sun-map') && document.querySelector('#site-analysis').innerText.includes('아파트 유형에서 계산')", '주택 유형으로 변경 뒤 자동 재계산');
+  return { initial, differentSeasons: summerMap !== winterMap, editAndUndo: shadedTree === summerMap && treeRestored === summerMap && withoutRoof !== summerMap && restored === summerMap,
+    report, villa: await js("document.querySelector('#site-analysis').innerText") };
+}
+
+if (process.argv.includes('--field')) {
+  try { finish(0, await fieldReview()); } catch (e) { console.error(e.stack); finish(1); }
+} else try {
   await send('Runtime.enable');
   await send('Page.navigate', { url: url + 'static/resident.html#demo-review' });
   await until(`!!document.querySelector('[data-action="approve"]') && document.querySelectorAll('[data-input="status"]').length > 0`, '검토 화면');
