@@ -163,7 +163,7 @@ t('도로도 시설: 자동 차도(주차 통로)는 도면 수목·시설을 �
   assert.equal(at(z, 45, 12), Z.K.ROAD);   // 나무가 없으면 그 자리는 통로
   // 현장 앵커 차도 위 도면 객체는 그대로 두고 충돌로 알림
   const z7 = Z.build(site({ objects: [tr] }), { anchors: { passages: [{ pts: rect(40, 10, 50, 16), road: true, label: '앵커 차로' }] } });
-  assert.ok(z7.conflicts.some((c) => c.kind === '앵커 차도·도면 겹침' && c.a === 'T6' && c.sev === '충돌'));
+  assert.ok(z7.conflicts.some((c) => c.kind === '현장 차로 위의 도면 객체' && c.a === 'T6' && c.sev === '충돌'));
 });
 t('차도 중심선(경로)은 주차면을 가로지르지 않음', () => {
   // 주차면 두 줄 사이를 지나야 더 짧은 배치: 아래 줄(y 4~9)과 위 줄(y 17~22), 출입구는 오른쪽 끝
@@ -186,7 +186,7 @@ t('현관 계단: 현관 앞 땅이 낮으면 단·계단·난간, 자리는 규
   }
   assert.ok(z8.cleared.some((c) => c.id === 'T8') && z8.conflicts.some((c) => c.kind === '계단 확보' && c.a === 'T8' && c.sev === '기록'));   // 계단 자리 수목은 치움
   const s9 = site({ objects: [{ id: 'F8', type: 'recycle', cat: 'facility', label: '분리수거장', x: 40, y: 40.5, w: 3, d: 2, rot: 0 }] });
-  assert.ok(Z.build(s9, { height: h }).conflicts.some((c) => c.kind === '현관 계단·도면 겹침' && c.a === 'F8' && c.sev === '충돌'));   // 시설은 그대로 두고 충돌
+  assert.ok(Z.build(s9, { height: h }).conflicts.some((c) => c.kind === '현관 계단을 막는 도면 객체' && c.a === 'F8' && c.sev === '충돌'));   // 시설은 그대로 두고 충돌
   for (const p of z8.props) { const A = Z.footprint(p); if (A && p.type !== 'stairs') for (const st of z8.stairs) assert.ok(!Z.overlaps(A, st.poly), `${p.type}가 계단 위`); }
   for (const st of z8.stairs) assert.ok(z8.foot.some((f) => f.type === 'stairs' && Z.overlaps(f.poly, st.poly)));
   assert.equal(Z.build(s8).stairs.length, 0);   // 땅 높이가 없으면(지형 없음) 계단 없음

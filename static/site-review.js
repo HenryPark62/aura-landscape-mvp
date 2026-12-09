@@ -28,6 +28,7 @@
         if (worker !== job) return;
         job.terminate(); worker = null; result = data; failure = err;
         settle(true); pending = settle = null; draw(model);
+        document.dispatchEvent(new CustomEvent('aura-review-done'));   // 검토 탭 '동선·일조' 카드 갱신용
       };
       job.onmessage = (e) => finish(e.data, '');
       job.onerror = () => finish(null, '분석 모듈을 열지 못했습니다. 연결 상태를 확인하고 다시 계산해 주세요.');
@@ -44,7 +45,8 @@
   function walkText(w) {
     if (w.note) return w.note;
     const m = w.metrics;
-    const access = w.hasTerrain ? `폭·경사·계단 조건으로 연결 ${m.bf}/${m.doors}곳`
+    const access = m.slopeRef ? `폭·계단 조건으로 연결 ${m.bf}/${m.doors}곳 (지형이 착공 전 수치지형이라 경사는 참고: 반영하면 ${m.bfSlope}곳 · 현장 확인)`
+      : w.hasTerrain ? `폭·경사·계단 조건으로 연결 ${m.bf}/${m.doors}곳`
       : `지형 미입력 · 평지를 가정하면 폭·계단 조건으로 연결 ${m.bf}/${m.doors}곳`;
     return `${w.example ? '예시 도면의 가상 보도·출입구. ' : ''}추정 공동현관 ${m.doors}곳 중 외부 보도까지 연결 ${m.reached}곳. ${access}. 보행 출입구 ${m.gates}곳${w.estimatedGate ? ' (위치 추정)' : ''}.`;
   }
