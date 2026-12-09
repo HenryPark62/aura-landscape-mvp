@@ -114,6 +114,9 @@ export function clash(z, objects) {
     for (const f of z.foot) if (Math.abs(f.x - o.x) < f.r + 30 && Math.abs(f.y - o.y) < f.r + 30 && overlaps(A, f.poly)) {
       out.push({ sev: '충돌', kind: `${f.what} 겹침`, a: o.id, b: null, msg: `${o.id} ${o.label || ''}: ${f.what}${f.rule === 'anchor' ? '(현장 앵커)' : '(규칙 배치)'}와 겹침`, x: o.x, y: o.y, cause: 'field' });
     }
+    // 현장 앵커 차로(passages road): 옮기거나 더한 객체도 다시 판정 (처음 계산한 충돌은 원래 자리 기준이라)
+    for (const pg of z.roadPass || []) if (overlaps(A, pg.poly))
+      out.push({ sev: '충돌', kind: '현장 차로 위의 도면 객체', a: o.id, b: null, msg: `${o.id} ${o.label || ''}: 현장에서 확인한 차로${pg.label ? `(${pg.label})` : ''} 위`, x: o.x, y: o.y, cause: 'field' });
   }
   return out;
 }
@@ -938,6 +941,7 @@ export function build(model, opts = {}) {
   const line = (cells) => cells.filter((_, q) => q % 4 === 0 || q === cells.length - 1).map((u) => [cx(u % nx), cy((u - (u % nx)) / nx)]);
   return {
     grid: { x0, y0, nx, ny, cell }, cls, planted, stalls, entrances, issues, props, checks, foot, conflicts, cleared, stairs, blankGreen,
+    roadPass: (anchors.passages || []).filter((pg) => pg.road && (pg.pts || pg).length >= 3).map((pg) => ({ poly: pg.pts || pg, label: pg.label || '' })),
     fire: { placed: props.filter((q) => q.type === 'firezone').length, covered: fireCovered, buildings: bigs.length, shared: fireShared, drawn: haveFire },   // 소방구역 배치 결과 (법령 표가 씀)
     edge: { src: edgeSrc, runs: edgeRuns.map((r) => ({ kind: r.kind, len: Math.round(r.len * 10) / 10, road: r.road })),
       sides: Object.values(rim.reduce((o, r) => { const s = (o[r.k] ||= { k: r.k, a: r.p0.map((v) => Math.round(v)), len: 0, roads: {} }); s.len += Math.hypot(r.p1[0] - r.p0[0], r.p1[1] - r.p0[1]); if (r.face) s.roads[r.face.road] = Math.min(s.roads[r.face.road] ?? Infinity, Math.round(r.face.gap * 10) / 10); return o; }, {})).map((s) => ({ ...s, len: Math.round(s.len) })) },   // 경계 변마다 닿은 도로와 틈(m)   // 경계 처리: 자료 출처(anchor·drawing·map·boundary)와 구간

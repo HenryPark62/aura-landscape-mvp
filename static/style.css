@@ -493,3 +493,24 @@ svg.plot.pinnable{cursor:crosshair;touch-action:manipulation}
 /* 의견이 가는 곳 (설문: 의견 전달 방법을 모름 34명, 반영 여부 확인 어려움 19명) */
 .route{margin:10px 0 0;color:var(--muted);line-height:1.6}
 .route b{color:var(--ink);margin-right:6px}
+
+/* 주민 계획안 비교 (resident-plans.js) */
+.pp-plans{grid-template-columns:repeat(3,minmax(0,1fr));margin-top:20px}
+.pp-plan{width:100%;height:auto;border:1px solid var(--hair);border-radius:6px;display:block}
+.pp-card.rec{border-color:var(--accent-line)}
+.pp-card a.btn{color:var(--ink)}
+.pp-gains{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:6px;font-size:14px;min-height:28px}
+.pp-gains li{padding:3px 8px;border-radius:4px;background:var(--surface2)}
+.pp-gains li.up{color:var(--accent-text);background:var(--tint-green, #EEF7EC)}
+.pp-gains li.down{color:var(--warn)}
+.pp-gains li.base{color:var(--muted)}
+.pp-life h2,.pp-voice h2{font-size:18px;margin:0 0 10px}
+.pp-chips{display:flex;flex-wrap:wrap;gap:8px}
+.pp-chips .chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent-line);color:var(--on-accent);font-weight:700}
+.pp-table{max-width:none}
+.pp-plans + .legend.inline{margin:14px 0 20px}
+.pp-voice{display:flex;flex-direction:column;gap:10px;margin-top:20px}
+.pp-voice textarea{width:100%;font:inherit;padding:10px;border:1px solid var(--hair-strong);border-radius:6px}
+.pp-voice .btn{align-self:flex-start}
+.pp-link{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-top:20px}
+@media (max-width:980px){.pp-plans{grid-template-columns:minmax(0,1fr)}}
